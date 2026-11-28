@@ -788,10 +788,12 @@ const topeDe = prefs => [2, 3, 4, 5, 6, 7, 8].includes(+prefs.max) ? +prefs.max 
 function planDia(C, fecha) {
   const S = silencios(C, fecha), fin = aMs(masDias(fecha, 1), '00:00', C.tz), L = [];
   for (const c of candidatos(C, fecha)) {
+    if (enVacaciones(C.st, c.t, C.tz)) continue;
     let t = c.t, n = 0, s;
     // Un evento o bloque de la agenda que apareció después (o sin hora de alta) no cambia lo que ya salió en pasadas anteriores.
     while (n++ < 12 && (s = S.find(x => x.a <= t && t < x.b && x.propio !== c.tag && (!x.ag || c.t > C.desde || (x.org && x.org <= c.t))))) t = s.b;
     // Lo que espera al silencio sale al terminar; lo que tiene hora, solo si aún llega a tiempo.
+    if (c.t < C.reanudar && t >= C.reanudar) continue;
     if (t >= fin || (t !== c.t && (c.hasta ? t > c.hasta : c.limite ? t - c.t > c.limite * 60000 : false))) continue;
     if (enVacaciones(C.st, t, C.tz)) continue;   // 2.25.3 (VAC) · callado: no gasta sitio del tope
     // Lo que sale en esta pasada llega ahora: si ya no llega a tiempo (c.llega), no sale.
@@ -860,10 +862,20 @@ function vacDiaSrv(st, d) {
   return false;
 }
 function avisos(st, tz, prefs, desde, hasta) {
+  // Una pasada atrasada nunca entrega recordatorios anteriores a una pausa o a la vuelta.
+  if (enVacaciones(st, hasta, tz)) return [];
+  const V = st?.enfoque?.vacaciones;
+  let reanudar = 0;
+  for (const h of acota(V?.hist, 200)) if (+h?.f > reanudar && +h.f <= hasta) reanudar = +h.f;
+  if (V?.act && fechaOk(V.act.hasta)) {
+    const vuelta = aMs(masDias(V.act.hasta, 1), '00:00', tz);
+    if (vuelta > reanudar && vuelta <= hasta) reanudar = vuelta;
+  }
+  desde = Math.max(desde, reanudar - 1);
   st = iniUnir(st);
-  const C = { st: st && typeof st === 'object' ? st : {}, tz, prefs: prefs && typeof prefs === 'object' ? prefs : {}, desde, ahora: hasta, t0: performance.now() }, out = [];
+  const C = { st: st && typeof st === 'object' ? st : {}, tz, prefs: prefs && typeof prefs === 'object' ? prefs : {}, desde, reanudar, ahora: hasta, t0: performance.now() }, out = [];
   for (const fecha of [...new Set([fechaEn(desde, tz), fechaEn(hasta, tz)])])
-    for (const a of planDia(C, fecha)) if (a.t > desde && a.t <= hasta && !enVacaciones(C.st, a.t, tz)) { const { t, franja, seguro, ...x } = a; out.push(x); }   // 2.25.3 (VAC)
+    for (const a of planDia(C, fecha)) if (a.t > desde && a.t <= hasta && !enVacaciones(C.st, a.t, tz)) { const { t, franja, seguro, ...x } = a; out.push({ ...x, previsto: t }); }
   return out;
 }
 

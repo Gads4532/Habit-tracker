@@ -55,8 +55,22 @@ public class AvisoReceptor extends BroadcastReceiver {
     // La app está a la vista (MainActivity entre onResume y onPause).
     static volatile boolean appVisible = false;
 
+    static synchronized void silencioVacaciones(Context c, long inicio, long fin, long vuelta) {
+        SharedPreferences p = prefs(c);
+        p.edit().putLong("vac_desde", inicio).putLong("vac_fin", fin).putLong("vac_vuelta", vuelta).apply();
+        if (enSilencio(c, System.currentTimeMillis())) NotificationManagerCompat.from(c).cancelAll();
+    }
+
+    private static boolean enSilencio(Context c, long ms) {
+        SharedPreferences p = prefs(c);
+        long desde = p.getLong("vac_desde", 0), fin = p.getLong("vac_fin", 0);
+        return ms < p.getLong("vac_vuelta", 0) || (desde > 0 && ms >= desde && ms < fin)
+                || (fin > 0 && System.currentTimeMillis() >= fin && ms < fin);
+    }
+
     // ---------- Programar y quitar
     static synchronized void programar(Context c, String id, long cuando, String titulo, String texto, boolean sonido) {
+        if (enSilencio(c, cuando)) { cancelar(c, id); return; }
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         SharedPreferences p = prefs(c);
@@ -162,7 +176,7 @@ public class AvisoReceptor extends BroadcastReceiver {
         if (id == null) id = "";
         long cuando = in.getLongExtra(EXTRA_CUANDO, 0);
         boolean dormir = "su|bajar".equals(id);
-        if ((!dormir && appVisible) || !permitidos(c)) { quitarActiva(c, id); return; }
+        if ((!dormir && appVisible) || !permitidos(c) || enSilencio(c, cuando) || enSilencio(c, System.currentTimeMillis())) { quitarActiva(c, id); return; }
         String titulo = in.getStringExtra(EXTRA_TITULO);
         String texto = in.getStringExtra(EXTRA_TEXTO);
         boolean sonido = in.getBooleanExtra(EXTRA_SONIDO, true);

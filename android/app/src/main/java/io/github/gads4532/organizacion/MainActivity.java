@@ -464,6 +464,11 @@ public class MainActivity extends Activity {
             AvisoReceptor.cancelar(getApplicationContext(), corto(id, 300));   // vacío: todas
         }
 
+        @JavascriptInterface
+        public void silencioVacaciones(double inicio, double fin, double vuelta) {
+            if (enLaApp) AvisoReceptor.silencioVacaciones(getApplicationContext(), (long) inicio, (long) fin, (long) vuelta);
+        }
+
         // ¿El aviso nativo de esta clave y esta hora ya salió? La página no vuelve a sonar al abrirla.
         @JavascriptInterface
         public boolean avisoDado(String id, double cuando) {

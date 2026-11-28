@@ -614,6 +614,20 @@
     <button type="button" class="link" id="noche-accion" hidden>Justificar</button>
   </div>
 </aside>
+<dialog id="vac-pausa" aria-labelledby="vac-titulo" aria-describedby="vac-desc">
+  <div class="vac-descanso">
+    <svg class="vac-sol" viewBox="0 0 64 54" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M17 31a15 15 0 0 1 30 0M6 32h52M15 40h34M24 48h16M32 4v6M12 13l4 4M52 13l-4 4M4 24l5 1M60 24l-5 1"/></svg>
+    <h1 id="vac-titulo">Modo vacaciones</h1>
+    <p id="vac-desc">Tu agenda y tus avisos están en pausa. Tus rachas y tu progreso están guardados.</p>
+    <p id="vac-periodo"></p>
+    <button type="button" class="primary" id="vac-volver">Reanudar la app</button>
+    <details id="vac-editar"><summary>Cambiar duración</summary>
+      <label for="vac-fin">Último día de vacaciones</label><input type="date" id="vac-fin">
+      <button type="button" class="outline" id="vac-fecha-guardar">Guardar fecha</button>
+      <button type="button" class="link" id="vac-sin-fin">Dejar sin fecha</button>
+    </details>
+  </div>
+</dialog>
 <dialog id="noche-dialog" aria-labelledby="noche-titulo"></dialog>
 <main>
   <div class="upd" id="upd" hidden><span>Hay una versión nueva lista.</span><button class="primary" id="upd-go">Actualizar</button></div>
@@ -629,6 +643,7 @@
       <button class="g-ajustes" id="open-ajustes" type="button" aria-label="Ajustes" title="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
   </header>
+  <button type="button" class="link" id="vac-inicio">Modo vacaciones</button>
   <div id="view-inicio" hidden></div>
   <div id="view-rapido" hidden></div>   <!-- 2.25.1 (S) -->
   <div id="view-apartados" hidden></div>   <!-- 2.25.1 (S) -->
@@ -864,7 +879,7 @@
 
 <script>
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.29.0';
+const APP_VERSION = '2.30.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -943,6 +958,25 @@ let justDone = null;
 let nocheCopia = '', nochePermiso = null, nocheGesto = false;
 let state = load();
 const open = new Set();
+// Ventana de silencio del dispositivo. Una vuelta efectiva descarta los recordatorios que ya pasaron.
+function vacPeriodoAvisos() {
+  const v = state.enfoque?.vacaciones, a = v?.act;
+  const inicio = a?.desde ? Math.max(new Date(a.desde + 'T00:00:00').getTime(), Math.min(Number(a.t) || 0, Date.now())) : 0;
+  let fin = inicio ? Number.MAX_SAFE_INTEGER : 0;
+  if (inicio && a.hasta) {
+    const siguiente = new Date(a.hasta + 'T00:00:00');
+    siguiente.setDate(siguiente.getDate() + 1); fin = siguiente.getTime();
+  }
+  const corte = (Array.isArray(v?.hist) ? v.hist : []).reduce((m, x) => Math.max(m, +x?.f || 0), 0);
+  return { inicio, fin, corte, mod: Number(v?.u) || 0 };
+}
+function vacAdmiteHora(ms, p = vacPeriodoAvisos()) {
+  return ms >= p.corte && !(p.inicio && ms >= p.inicio && ms < p.fin) && !(p.fin && Date.now() >= p.fin && ms < p.fin);
+}
+function vacAdmiteEntrega(ms = Date.now()) {
+  const p = vacPeriodoAvisos();
+  return vacAdmiteHora(Date.now(), p) && vacAdmiteHora(ms, p);
+}
 function load() {
   let s;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch {}
@@ -1784,6 +1818,25 @@ function adReglaFusion(a, b) {
 // 2.25.3 (VAC) · Modo vacaciones. ES.vacaciones = { act, hist, u }: act (las de ahora) es la del cambio más reciente (u); el historial
 // se une por t (la hora de empezar), sin duplicados, con el final más tardío. Si la copia que pierde tenía otras vacaciones en curso que la
 // otra no conoce, no se pierden: pasan al historial, terminadas al hacerse el cambio que ganó.
+// Mismo calendario para los controles globales y los datos de una copia/importación.
+function vacActiva(estado = state) {
+  const a = estado?.enfoque?.vacaciones?.act;
+  if (!a || !/^\d{4}-\d\d-\d\d$/.test(a.desde)) return false;
+  const hoy = xpHoyK();
+  return a.desde <= hoy && (!/^\d{4}-\d\d-\d\d$/.test(a.hasta) || hoy <= a.hasta);
+}
+function vacDia(dia, estado = state) {
+  const v = estado?.enfoque?.vacaciones;
+  if (!v || !/^\d{4}-\d\d-\d\d$/.test(dia) || dia > xpHoyK()) return false;
+  const a = v.act;
+  if (a?.desde && a.desde <= dia && (!a.hasta || dia <= a.hasta || dia === agpDia(a.hasta, 1))) return true;
+  return Array.isArray(v.hist) && v.hist.some(h => h?.desde && h.desde <= dia && (dia <= h.hasta || dia === h.vuelta));
+}
+function vacCambiar(activar) {
+  if (activar === true && !vacActiva()) window.vacOpc.empezar('');
+  if (activar === false && vacActiva()) window.vacOpc.volver();
+  return vacActiva();
+}
 function vacFusion(a, b) {
   const ok = v => v && typeof v === 'object' && !Array.isArray(v), dia = d => /^\d{4}-\d\d-\d\d$/.test(d || '');
   const A = ok(a) ? a : {}, B = ok(b) ? b : {}, ua = Math.max(0, +A.u || 0), ub = Math.max(0, +B.u || 0);
@@ -1808,7 +1861,7 @@ function vacFusion(a, b) {
     const hasta = otra.hasta && otra.hasta < fin ? otra.hasta : fin;
     m.set(otra.t, { desde: otra.desde, hasta: hasta < otra.desde ? otra.desde : hasta, vuelta: hasta < otra.desde ? otra.desde : hasta, t: otra.t, f: Math.max(uw, otra.t) });
   }
-  return { act, hist: [...m.values()].sort((x, y) => y.t - x.t).slice(0, 200), u: uw };
+  return { act, hist: [...m.values()].sort((x, y) => y.t - x.t), u: uw };
 }
 // 2.26.0 (RA) · La racha manda. raXp(): ¿se ve el XP? Solo con ES.metrica = 'xp' (sin valor, para todos, manda la racha y el XP queda
 // oculto; se sigue calculando por dentro). ES.rachaAv = { roto, libre }: el último aviso visto de cada tipo (la fusión, el más reciente).
@@ -2937,7 +2990,10 @@ function toggleTimer(h) {
   navigator.vibrate?.(10);
   save(); render();
 }
+// También protege el primer render si la app estuvo cerrada hasta después del fin programado.
+function vacRelojSuspendido() { return !!state.enfoque?.vacaciones?.act; }
 function tickTimers() {
+  if (vacRelojSuspendido()) return;
   for (const h of state.habits) {
     const tm = state.timers[h.id];
     if (!tm?.start || mark(h, today())) continue;
@@ -7325,15 +7381,18 @@ function avisarAlTerminar(min) {
   clearTimeout(avisoT);
   if (!('Notification' in window)) return;
   if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  const fin = Date.now() + min * 60000;
   avisoT = setTimeout(async () => {
-    if (Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
+    if (!vacAdmiteEntrega(fin) || Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
     const reg = await navigator.serviceWorker?.getRegistration().catch(() => null);
     const txt = { body: 'Sesión de enfoque terminada. Al abrir la app la registras en un toque.', icon: 'icon-192.png', tag: 'enfoque' };
+    if (!vacAdmiteEntrega(fin)) return;
     try { reg ? reg.showNotification('Enfoque', txt) : new Notification('Enfoque', txt); } catch {}
   }, min * 60000);
 }
 function focusLeft() { const s = ES.sesion; return s ? s.min * 60 - (Date.now() - s.inicio) / 1000 : 0; }
 function showFocus() {
+  if (vacRelojSuspendido()) return;
   const s = ES.sesion; if (!s) return;
   $('#focus-body').innerHTML = `
     <p class="lead">${s.tipo === 'descanso' ? 'Descansando' : s.que ? 'Enfocado en' : 'Sesión de enfoque'}</p>
@@ -7362,6 +7421,7 @@ function showFocus() {
   clearInterval(focusTick); focusTick = setInterval(paintFocus, 500); paintFocus();
 }
 function paintFocus() {
+  if (vacRelojSuspendido()) return;
   const s = ES.sesion; if (!s) return;
   const left = focusLeft();
   if (left <= 0) { finishFocus(true); return; }
@@ -7370,6 +7430,7 @@ function paintFocus() {
   $('#f-ints').textContent = s.ints ? `${s.ints} ${s.ints === 1 ? 'interrupción' : 'interrupciones'}` : 'Sin interrupciones';
 }
 function finishFocus(completa) {
+  if (vacRelojSuspendido()) return;
   const s = ES.sesion; if (!s) return;
   avSilencio(0);   // 2.12 · termina el silencio de los avisos
   clearInterval(focusTick);
@@ -22691,11 +22752,13 @@ function dcReloj(r) {
 }
 function dcTickOn() { clearInterval(dcT); dcT = 0; if (dcFase(dcRun()) === 'corre') dcT = setInterval(dcTick, 1000); }
 function dcTick() {
+  if (vacRelojSuspendido()) return;
   const r = dcReloj(dcRun()), f = dcFase(r);
   if (f !== 'corre') { clearInterval(dcT); dcT = 0; if (f === 'listo') dcFin(r); return; }
   dcPintarHora(r);
 }
 function dcSync() {
+  if (vacRelojSuspendido()) return;
   const r = dcReloj(dcRun()), f = dcFase(r);
   if (f === 'listo') { dcFin(r); return; }
   if (f === 'corre') dcWake(true); else dcWake(false);
@@ -22980,12 +23043,24 @@ if (tzHost) { tzBody = document.createElement('div'); tzBody.className = 'tz-bod
 function tzD() { let D = ES.temporizador; if (!D || typeof D !== 'object' || Array.isArray(D) || !Array.isArray(D.ses)) { D = tzNorm(D); ES.temporizador = D; } return D; }
 function tzMinFase(f) { const D = tzD(), v = Math.round(+D[f]), [a, b, d] = tzRangos()[f] || [1, 180, 25]; return v >= a && v <= b ? v : d; }
 function tzCada() { const v = Math.round(+tzD().cada); return v >= 2 && v <= 12 ? v : 4; }
+function tzTiempoDeEspera(desde) {
+  const ahora = Date.now(), v = ES.vacaciones;
+  if (!v || ahora - desde <= 12 * 3600000) return ahora - desde;
+  let libreDesde = desde, descanso = 0;
+  const intervalos = [...(v.hist || []), ...(v.act ? [v.act] : [])].sort((a, b) => a.t - b.t);
+  for (const pausa of intervalos) {
+    const inicio = Math.max(libreDesde, +pausa.t || 0);
+    const fin = Math.min(ahora, pausa.f || (pausa.hasta ? new Date(agpDia(pausa.hasta, 1) + 'T00:00:00').getTime() : ahora));
+    if (fin > inicio) { descanso += fin - inicio; libreDesde = fin; }
+  }
+  return ahora - desde - descanso;
+}
 function tzRun() {
   try {
     const r = JSON.parse(localStorage.getItem(TZ_RUN_K) || 'null');
     if (!r || typeof r !== 'object' || !TZ_FASES.includes(r.fase)) return null;
     r.n = Math.max(0, Math.min(12, Math.round(+r.n) || 0));
-    if (r.espera) { if (+r.desde > 0 && Date.now() - +r.desde > 12 * 3600000) { tzRunPoner(null); return null; } return r; }   // lista desde hace más de 12 h: de cero
+    if (r.espera) { if (+r.desde > 0 && tzTiempoDeEspera(+r.desde) > 12 * 3600000) { tzRunPoner(null); return null; } return r; }
     if (!(+r.min >= 1 && +r.min <= 180) || !(+r.ini > 0) || !(+r.fin > 0 || +r.resta >= 0)) return null;
     return r;
   } catch { return null; }
@@ -23081,7 +23156,7 @@ function tzNat(r) {
   try {
     const A = OP_ANDROID ? window.OrgAndroid : null; if (!A) return;
     const viejo = (() => { try { return localStorage.getItem('tz-nat') || ''; } catch { return ''; } })();
-    if (r && tzFase(r) === 'corre' && typeof A.programarAviso === 'function') {
+    if (r && tzFase(r) === 'corre' && vacAdmiteHora(+r.fin) && typeof A.programarAviso === 'function') {
       const k = 'tz|' + r.sid, [ti, tx] = tzAvisoTxt(r);
       if (viejo && viejo !== k && typeof A.cancelarAviso === 'function') A.cancelarAviso(viejo);
       A.programarAviso(k, +r.fin, ti, tx, tempSonidoOn());
@@ -23089,11 +23164,11 @@ function tzNat(r) {
     } else if (viejo) { if (typeof A.cancelarAviso === 'function') A.cancelarAviso(viejo); try { localStorage.removeItem('tz-nat'); } catch {} }
   } catch {}
 }
-function tzNotificar(ti, tx) {
+function tzNotificar(ti, tx, fin) {
   if (OP_ANDROID) return;
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    tempReg().then(reg => reg?.showNotification?.(ti, { body: tx, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'tz', renotify: true, silent: !tempSonidoOn(), vibrate: [300, 120, 300], data: { url: './?v=temporizador' } })).catch(() => {});
+    tempReg().then(reg => vacAdmiteEntrega(fin) && reg?.showNotification?.(ti, { body: tx, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'tz', renotify: true, silent: !tempSonidoOn(), vibrate: [300, 120, 300], data: { url: './?v=temporizador' } })).catch(() => {});
   } catch {}
 }
 // ---------- El reloj: un toque por segundo solo para pintar; el tiempo sale de r.fin
@@ -23106,6 +23181,7 @@ function tzReloj(r) {
 }
 function tzTickOn() { clearInterval(tzT); tzT = 0; const f = tzFase(tzRun()); if (f === 'corre' || f === 'fin') tzT = setInterval(tzTick, 1000); }
 function tzTick() {
+  if (vacRelojSuspendido()) return;
   try {
     const r = tzReloj(tzRun()), f = tzFase(r);
     if (f === 'fin') { tzFin(r); return; }
@@ -23117,6 +23193,7 @@ function tzTick() {
   } catch (e) { console.warn('Temporizador', e); }
 }
 function tzSync() {
+  if (vacRelojSuspendido()) return;
   const r = tzReloj(tzRun()), f = tzFase(r);
   if (f === 'fin') { tzFin(r); return; }
   tzWake(f === 'corre'); tzTickOn(); tzNat(r);
@@ -23140,8 +23217,8 @@ function tzFin(r0) {
   tzWake(f === 'corre'); tzTickOn(); tzNat(r);
   if (ult) {
     const s = tzSig(ult), txt = `Terminó ${ult.fase === 'accion' ? 'la acción' : 'el descanso'}. ${f === 'corre' ? 'Empieza' : 'Sigue'}: ${TZ_NOM[s.fase].toLowerCase()} · ${tzMinFase(s.fase)} min.`;
-    if (document.visibilityState === 'visible') { if (now - ultFin < 120000) tzSonar(); }
-    else tzNotificar(...tzAvisoTxt(ult));
+    if (document.visibilityState === 'visible') { if (now - ultFin < 120000 && vacAdmiteEntrega(ultFin)) tzSonar(); }
+    else tzNotificar(...tzAvisoTxt(ult), ultFin);
     tzDecir(txt); tzUltTxt = txt;
   }
   tzRepintar(view === 'temporizador' ? '#tz-go' : '');
@@ -23620,14 +23697,14 @@ function suPonerHD(h, deshacer = true) {
 // ---------- Avisos de Android: bajar el ritmo y despertar (sus propias claves; nunca cancelarAviso(''))
 function suProx(hm, now = Date.now()) { const d = new Date(now), [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); return d.getTime(); }
 function suPushNoche() { try { const c = avCfg(); return !!c.on && (c.prefs || {}).noche !== false; } catch { return false; } }
-// 2.25.3 (VAC) · De vacaciones, sin el aviso de «bajar el ritmo» (la alarma de despertar, que pusiste tú, sigue); al volver, suNat lo pone.
-function suVacPausa() { try { const a = ES.vacaciones?.act, ok = d => /^\d{4}-\d\d-\d\d$/.test(d || ''); return !!a && typeof a === 'object' && ok(a.desde) && (!ok(a.hasta) || today() <= a.hasta); } catch { return false; } }
-function suAvisos(D = suD()) { const L = suAvisos0(D); return suVacPausa() ? L.filter(x => x && x.k !== 'su|bajar') : L; }
-function suAvisos0(D = suD()) {
-  const hd = suHD(), out = [];
-  if (D.avisoOn && !suPushNoche()) out.push({ k: 'su|bajar', at: suProx(suDeMin(suMin(hd) - D.avisoMin)), titulo: 'Se acerca la hora de dormir', texto: `Tienes previsto acostarte a las ${suH(hd)}.`, son: false });
+function suAvisos(D = suD()) {
+  const p = vacPeriodoAvisos(), ahora = Date.now(), hd = suHD(), out = [];
+  // Con una fecha final se arma el primer aviso posterior, incluso si la app sigue cerrada al volver.
+  if (!vacAdmiteHora(ahora, p) && p.fin === Number.MAX_SAFE_INTEGER) return out;
+  const base = !vacAdmiteHora(ahora, p) && p.fin > ahora ? p.fin - 1 : ahora;
+  if (D.avisoOn && !suPushNoche()) out.push({ k: 'su|bajar', at: suProx(suDeMin(suMin(hd) - D.avisoMin), base), titulo: 'Se acerca la hora de dormir', texto: `Tienes previsto acostarte a las ${suH(hd)}.`, son: false });
   if (D.alarmaOn && suHM(D.alarmaH)) { const c = Math.round(Math.max(0, suD0(hd, D.alarmaH) - (+D.latencia || 15)) / (+D.ciclo || 90) * 2) / 2;
-    out.push({ k: 'su|desp', at: suProx(D.alarmaH), titulo: 'Buenos días', texto: `${suCiclosTxt(c, true)} desde las ${suH(hd)}. Luz, agua y moverte un poco ayudan a despejarte.`, son: true }); }
+    out.push({ k: 'su|desp', at: suProx(D.alarmaH, base), titulo: 'Buenos días', texto: `${suCiclosTxt(c, true)} desde las ${suH(hd)}. Luz, agua y moverte un poco ayudan a despejarte.`, son: true }); }
   return out;
 }
 function suNat() {
@@ -29198,6 +29275,7 @@ function avisosSheet() {
   };
   $('#av-test')?.addEventListener('click', async () => {
     const reg = await navigator.serviceWorker.ready;
+    if (!vacAdmiteEntrega()) { toast('Los avisos están en pausa por vacaciones.'); return; }
     reg.showNotification('Organización Personal', { body: 'Así te llegarán los avisos. Puedes cerrar la app tranquilo.', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'prueba' });
   });
   $('#av-ok').onclick = async () => { await guardarPrefs(); closeSheet(); };
@@ -29301,6 +29379,7 @@ function tempHecho() {
 }
 function tempParo() { clearInterval(tempT); tempT = 0; clearTimeout(tempAvT); tempAvT = 0; tempChip(null); tempNativo('paro'); }   // 2.21.9 (T) · quita la alarma y el aviso
 function tempIniciar() {
+  if (vacRelojSuspendido()) return;
   clearInterval(tempT); clearTimeout(tempAvT);
   tempT = setInterval(tempTick, 1000);
   const l = tempLeft(); if (l > 0) tempAvT = setTimeout(tempTick, Math.ceil(l * 1000) + 60);
@@ -29310,6 +29389,7 @@ function tempIniciar() {
 function tempRepintar() { try { renderAg(); } catch {} try { iniRepintar(); } catch {} try { cadOtrosRepintar(); } catch {} try { const T = tempAct(); tempChip(T, tempLeft(T)); } catch {} }
 function tempRaices() { return [agW, iniW, ov, document.getElementById('list')].filter(Boolean); }   // 2.21.8 (H) · y Hábitos
 function tempTick() {
+  if (vacRelojSuspendido()) return;
   try {
     const T = tempAct(); if (!T) { tempParo(); return; }
     if (cadPausaTick(T)) return;   // 2.21 (H) · cadena en pausa durante una sesión de enfoque
@@ -29403,6 +29483,7 @@ function tempNatQuitar(T) {
 }
 // T: el que terminó. o.sig: el siguiente de la cadena. o.tarde: se cumplió hace más de un minuto (la página estuvo congelada).
 function tempFinAviso(T, o = {}) {
+  if (!vacAdmiteEntrega(+T.fin)) return;
   const vis = document.visibilityState === 'visible', dado = tempNatDado(T);
   if (OP_ANDROID && vis) tempNatQuitar(T);   // a la vista suena aquí (en segundo plano no se quita: con la alarma inexacta, la callaría)
   if (ES.sesion || !$('#focus')?.hidden) { T.avisado = 0; return; }   // en una sesión de enfoque, silencio: avisa al terminarla
@@ -29432,7 +29513,8 @@ function tempNotificar(T, N) {
   return tempNotCola(async () => {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     if (T.trig && T.trig === tempClave(T)) return;   // programado con showTrigger: ya lo muestra el sistema
-    const reg = await tempReg(), [titulo, op] = tempNotifOpts(T, N);
+    const reg = await tempReg(); if (!vacAdmiteEntrega(+T.fin)) return;
+    const [titulo, op] = tempNotifOpts(T, N);
     if (reg?.showNotification) { await reg.showNotification(titulo, op); return; }
     try { new Notification(titulo, { body: op.body, icon: op.icon, tag: op.tag, silent: op.silent }); } catch {}   // sin service worker (escritorio): sin botones; en Android Chrome no existe y se ignora
   });
@@ -29445,7 +29527,7 @@ function tempNativo(por) {
     if (OP_ANDROID) {
       const A = window.OrgAndroid; if (!A) return;
       if (corre && typeof A.programarAviso === 'function') {
-        const plan = tempNatPlan(T), ahora = Date.now(), nuevas = new Set(plan.map(p => p.k)), L = tempNatLista(), son = tempSonidoOn();
+        const plan = tempNatPlan(T).filter(p => vacAdmiteHora(+p.fin)), ahora = Date.now(), nuevas = new Set(plan.map(p => p.k)), L = tempNatLista(), son = tempSonidoOn();
         // Las que ya no tocan (la cadena cambió, +5 min): fuera. La de un paso que ya terminó se queda: su aviso puede no haber salido aún.
         for (const o of L) if (!nuevas.has(o.k) && +o.fin > ahora && typeof A.cancelarAviso === 'function') A.cancelarAviso(o.k);
         plan.forEach(p => A.programarAviso(p.k, p.fin, p.titulo, p.texto, son));
@@ -29460,7 +29542,7 @@ function tempNativo(por) {
       const conTrig = 'showTrigger' in Notification.prototype && typeof window.TimestampTrigger === 'function';
       for (const n of await reg.getNotifications(conTrig ? { tag: 'temporizador', includeTriggered: true } : { tag: 'temporizador' })) n.close();   // el «Se cumplió» viejo sale de la bandeja
       const X = tempAct();
-      if (!conTrig || !X || X.pausa || +X.fin <= Date.now() || X.avisado) return;
+      if (!conTrig || !X || !vacAdmiteHora(+X.fin) || X.pausa || +X.fin <= Date.now() || X.avisado) return;
       const [titulo, op] = tempNotifOpts(X, cadDe(X) ? cadDespues(X) : null);
       op.showTrigger = new window.TimestampTrigger(+X.fin);
       await reg.showNotification(titulo, op);
@@ -31354,7 +31436,7 @@ window.enfoqueArranque = () => {
   setTimeout(() => window.xpArranque?.(), 300);   // 2.19 (X) · sin cuenta, de una vez; con cuenta, espera a la nube
   renderE();
   try { tempArranque(); } catch (e) { console.warn('Temporizador', e); }   // 2.21 (G)
-  if (ES.sesion) { irA('enfoque'); if (focusLeft() <= 0) finishFocus(true); else { if (ES.sesion.fuera) { ES.sesion.ints++; ES.sesion.fuera = 0; guardar(); } showFocus(); } }
+  if (ES.sesion && !vacRelojSuspendido()) { irA('enfoque'); if (focusLeft() <= 0) finishFocus(true); else { if (ES.sesion.fuera) { ES.sesion.ints++; ES.sesion.fuera = 0; guardar(); } showFocus(); } }
   else if (ES.salida) { irA('enfoque'); checkSalida(true); }
 };
 window.enfoqueVisible = () => { if (!ES.bienvenida && !ES.sesion && enfPrimeraHecha()) welcome(); };   // 2.21 (C) · después de la primera sesión, no antes
@@ -31482,7 +31564,12 @@ function csEstado(c, d) {
 }
 // Los últimos 7 días (de hace 6 a hoy) y la mejor racha (días que tocaban, seguidos y cumplidos; hoy sin anotar no la corta).
 function csSemana(c, hasta = today()) {
-  const L = []; for (let i = 6; i >= 0; i--) { const d = csDiaMas(hasta, -i), r = csReg(c, d); L.push({ d, toca: csToca(c, d), ok: !!r?.ok, no: !!r && !r.ok }); }
+  const L = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = csDiaMas(hasta, -i), r = csReg(c, d), toca = csToca(c, d);
+    const pausa = toca && !r?.ok && vacDia(d);
+    L.push({ d, toca, pausa, cuenta: toca && !pausa, ok: !!r?.ok, no: !!r && !r.ok });
+  }
   return L;
 }
 function csN7(c, hasta = today()) { return csSemana(c, hasta).filter(x => x.toca && x.ok).length; }
@@ -31565,7 +31652,7 @@ function csCero(c) {
 
 // ---------- El apartado en la pestaña
 function csTarjeta(c) {
-  const t = today(), d = csDiaDe(c), st = csEstado(c, d), r = csReg(c, d), toca = csToca(c, d), S = csSemana(c), n7 = S.filter(x => x.toca && x.ok).length, programados = S.filter(x => x.toca).length, mej = csMejorRacha(c);
+  const t = today(), d = csDiaDe(c), st = csEstado(c, d), r = csReg(c, d), toca = csToca(c, d), S = csSemana(c), n7 = S.filter(x => x.toca && x.ok).length, programados = S.filter(x => x.cuenta).length, mej = csMejorRacha(c);
   let acc = '';
   if (!toca || (!r && csTemprano(c, d))) acc = '';
   else if (c.tipo === 'max' || c.tipo === 'min') {
@@ -31574,7 +31661,7 @@ function csTarjeta(c) {
   } else if (r) acc = `<button type="button" class="link cs-cambiar" data-cs-cambiar="${esc(c.id)}">Cambiar lo de ${d === t ? 'hoy' : csCuando(c, d)}</button>`;
   else if (c.tipo === 'antes') acc = `<button type="button" class="cs-si" data-cs-si="${esc(c.id)}">Lo cumplí</button><button type="button" class="cs-no" data-cs-no="${esc(c.id)}">Hoy no</button>`;
   else acc = `<button type="button" class="cs-si" data-cs-si="${esc(c.id)}">✓ Lo cumplí</button><button type="button" class="cs-no" data-cs-no="${esc(c.id)}">✗ Hoy no</button>`;
-  const dots = S.map(x => `<span class="cs-dot${!x.toca ? ' off' : x.ok ? ' ok' : x.no ? ' no' : ''}${x.d === t ? ' hoy' : ''}" title="${esc(fmtFecha(x.d))}: ${!x.toca ? 'no tocaba' : x.ok ? 'cumplida' : x.no ? 'anotado' : 'sin anotar'}"></span>`).join('');
+  const dots = S.map(x => `<span class="cs-dot${!x.cuenta ? ' off' : x.ok ? ' ok' : x.no ? ' no' : ''}${x.d === t ? ' hoy' : ''}" title="${esc(fmtFecha(x.d))}: ${x.pausa ? 'vacaciones' : !x.toca ? 'no tocaba' : x.ok ? 'cumplida' : x.no ? 'anotado' : 'sin anotar'}"></span>`).join('');
   return `<div class="cs-card" data-cs-card="${esc(c.id)}">
     <div class="cs-top"><div class="cs-t"><b>${esc(c.t)}</b>${csSub(c) ? `<small>${esc(csSub(c))}</small>` : ''}<small class="cs-st ${st.cls}">${esc(d !== t && st.txt.startsWith('Hoy') ? st.txt.replace(/^Hoy/, csCuando(c, d) === 'anoche' ? 'Anoche' : 'Ayer').replace('Mañana, otra', 'Hoy, otra') : st.txt)}</small></div>
       <button type="button" class="cs-ed" data-cs-ed="${esc(c.id)}" aria-label="Editar ${esc(c.t)}">⋯</button></div>
@@ -31990,14 +32077,14 @@ window.csRevHtml = () => {
   try {
     const L = csActivas(); if (!L.length) return '';
     const t = today();
-    return `<h3>Tus metas de consistencia</h3><div class="rows" id="rv-cs">${L.map(c => { const S = csSemana(c, t), n = S.filter(x => x.toca && x.ok).length, tot = S.filter(x => x.toca).length;
+    return `<h3>Tus metas de consistencia</h3><div class="rows" id="rv-cs">${L.map(c => { const S = csSemana(c, t), n = S.filter(x => x.toca && x.ok).length, tot = S.filter(x => x.cuenta).length;
       return `<div class="row"><span class="dot" style="--c:${n ? 'var(--green)' : 'var(--line)'}"></span><span class="t"><div>${esc(c.t)}</div><small>${n} de ${tot} ${tot === 1 ? 'día' : 'días'} esta semana</small></span></div>`; }).join('')}</div>
       <p class="meta">Una semana es una foto, no un juicio: lo que sigue cuenta igual.</p>`;
   } catch { return ''; }
 };
 function csToolUna(c) {
   const t = today(), r = csReg(c, csDiaDe(c));
-  return { id: c.id, meta: c.t, regla: csRegla(c), dias: c.dias.length === 7 ? 'todos' : c.dias.map(i => CS_DIAS[i]).join(' '), hoy: csToca(c, csDiaDe(c)) ? (r ? { cumplida: !!r.ok, valor: r.v } : 'sin anotar') : 'no toca', ultimos_7_dias: `${csN7(c, t)} de ${csSemana(c, t).filter(x => x.toca).length} días programados`, mejor_racha: csMejorRacha(c), archivada: !!c.archivada };
+  return { id: c.id, meta: c.t, regla: csRegla(c), dias: c.dias.length === 7 ? 'todos' : c.dias.map(i => CS_DIAS[i]).join(' '), hoy: csToca(c, csDiaDe(c)) ? (r ? { cumplida: !!r.ok, valor: r.v } : vacDia(csDiaDe(c)) ? 'vacaciones' : 'sin anotar') : 'no toca', ultimos_7_dias: `${csN7(c, t)} de ${csSemana(c, t).filter(x => x.cuenta).length} días programados`, mejor_racha: csMejorRacha(c), archivada: !!c.archivada };
 }
 function csToolVer() { return { metas_de_consistencia: csTodas().filter(c => c && !c.archivada).sort((a, b) => (+a.orden || 0) - (+b.orden || 0)).map(csToolUna), archivadas: csTodas().filter(c => c && c.archivada).map(c => c.t) }; }
 function csBuscar(q) {
@@ -32050,7 +32137,7 @@ window.csApi = { cbOk: csCbOk, cumple: csCumple };   // 2.22.5 (W) · la regla d
 let lastDay = today();
 setInterval(() => { if (today() !== lastDay) { lastDay = today(); renderE(); } }, 60000);
 // 2.21.7 (A) · El Atrás del sistema en la app Android: lo mismo que el Atrás de la app; sin nada que cerrar y en Inicio, devuelve false y la app se cierra.
-if (OP_ANDROID) window.opAtras = () => { try { if (!atrasHaceFalta()) return false; atrasPaso(); atrasSync(); return true; } catch { return false; } };
+if (OP_ANDROID) window.opAtras = () => { try { if (vacActiva()) return false; if (!atrasHaceFalta()) return false; atrasPaso(); atrasSync(); return true; } catch { return false; } };
 // 2.21.9 (I) · Para las pruebas: lo que decide si algo empuja las iniciativas (nada aquí cambia datos por sí solo).
 window.iniOpc = { ahora: () => { const a = ahoraSugerido(); return a ? { k: a.k, t: a.t, p: a.p } : null; }, interv: () => intervenciones().map(x => x.id), hoja: () => ini4Sheet(), tarde: () => xpTardeRevisar(),
   completa: () => { agCompleta(); return !!agenda().completa; }, marcar: (id, h) => { const it = agenda().items.find(x => x.id === id); if (it) agMarcar(it, h); return !!it; }, xp: () => xpTotal(),
@@ -33769,7 +33856,7 @@ function erCompletar(run, mins, o = {}) {
     try { localStorage.removeItem(ER_AV_K); } catch {}
     const L = r ? erBloques(r) : [], i = L.findIndex(y => y.b.id === b.id), sig = L.slice(i + 1).find(y => !y.hecho) || L.find(y => !y.hecho);
     erUltPoner({ ruta: b.ruta, id: b.id, n: i >= 0 ? L[i].n : 0, et, min: mins, sig: sig ? sig.b.id : '', en: Date.now() });
-    if (o.tiempo && !o.tarde && !yaAviso && !ES.sesion) erSonar(); else if (!o.tiempo) buzz(20);
+    if (o.tiempo && !o.tarde && !yaAviso && !ES.sesion && vacAdmiteEntrega(+r.fin)) erSonar(); else if (!o.tiempo) buzz(20);
     erPintar(); try { renderAg(); } catch {}
     const c = { id: b.id, et, mins, prev, t0, ruta: b.ruta, tiempo: !!o.tiempo };
     if (o.callado) return c;
@@ -33794,6 +33881,7 @@ function erSonar() { if (ES.sesion) return; try { tempSonar(); } catch {} buzz([
 // ---------- El reloj: marcas de tiempo; un intervalo solo para pintar y para cerrar el bloque al cumplirse.
 function erTickOn() { clearInterval(erT); erT = 0; const r = erRun(); if (r && !(+r.pausa > 0)) erT = setInterval(erTick, 1000); erChip(); }
 function erTick() {
+  if (vacRelojSuspendido()) return;
   try {
     const r = erRun(); if (!r) { erTickOn(); return; }
     const b = erBloqueVivo(r);
@@ -33832,20 +33920,24 @@ const erAvTxt = r => [`${erMay(erRunEt(r))} hecho`, `${r.tx || 'Estudio'} · ${f
 function erNativo() {
   try {
     const r = erRun(); if (!r || +r.pausa > 0) return;
+    if (!vacAdmiteHora(+r.fin)) { erNatQuitar(r); return; }
+    if (+r.fin <= Date.now()) return;
     const [ti, tx] = erAvTxt(r);
     if (OP_ANDROID) { const A = window.OrgAndroid; if (A && typeof A.programarAviso === 'function') A.programarAviso(erNatK(r), +r.fin, ti, tx, true); return; }
     if (!('Notification' in window) || Notification.permission !== 'granted' || !('showTrigger' in Notification.prototype) || typeof window.TimestampTrigger !== 'function') return;
-    tempReg().then(reg => { if (!reg?.showNotification) return; const x = erRun(); if (!x || x.ini !== r.ini || +x.pausa > 0) return; return reg.showNotification(ti, { body: tx, tag: 'er-bloque', data: { url: './' }, showTrigger: new window.TimestampTrigger(+x.fin) }); }).catch(() => {});
+    tempReg().then(reg => { if (!reg?.showNotification) return; const x = erRun(); if (!x || x.ini !== r.ini || +x.pausa > 0 || !vacAdmiteHora(+x.fin)) return; return reg.showNotification(ti, { body: tx, tag: 'er-bloque', data: { url: './' }, showTrigger: new window.TimestampTrigger(+x.fin) }); }).catch(() => {});
   } catch {}
 }
 // Se cumplió con la app en segundo plano: en el navegador, una notificación (una vez por bloque); en Android ya avisa su alarma.
 function erAvisoFondo(r) {
+  if (!vacAdmiteEntrega(+r.fin)) return;
   try { if (localStorage.getItem(ER_AV_K) === erNatK(r)) return; localStorage.setItem(ER_AV_K, erNatK(r)); } catch { return; }
   if (OP_ANDROID || ES.sesion) return;
   try { if (!('Notification' in window) || Notification.permission !== 'granted') return; } catch { return; }
   const [ti, tx] = erAvTxt(r);
   let son = true; try { son = tempSonidoOn(); } catch {}
   tempReg().then(reg => {
+    if (!vacAdmiteEntrega(+r.fin)) return;
     if (reg?.showNotification) return reg.showNotification(ti, { body: tx, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'er-bloque', renotify: true, silent: !son, vibrate: [300, 120, 300, 120, 500], data: { url: './' } });
     try { new Notification(ti, { body: tx, icon: 'icon-192.png', tag: 'er-bloque', silent: !son }); } catch {}
   }).catch(() => {});
@@ -35149,7 +35241,7 @@ window.adOpc = { fresco: () => adFresco, puede: () => adPuede(), conciliar: () =
 //   (arriba, después de Conexiones) y un mosaico en «Rápido» (llena el hueco junto a «Ajustes»: no añade filas).
 // Reglas: tuteo, corto, «», sin rayas largas. 2.25.2 guarda ES.vacaciones tal cual (no lo conoce) y no lo pierde al combinar.
 // ====================================================================
-var vacCache = { k: '', dias: null, vu: null }, vacUltDia = '';
+var vacCache = { k: '', vu: null }, vacUltDia = '';
 const vacOkDia = d => /^\d{4}-\d\d-\d\d$/.test(d || '');
 const vacFC = d => { try { return new Date(d + 'T12:00').toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', ''); } catch { return d; } };
 const vacFL = d => { try { return fechaLarga(d).replace(',', ''); } catch { return d; } };
@@ -35168,18 +35260,15 @@ function vacSet() {
   if (!a && !H.length) return null;
   const hk = h => h && typeof h === 'object' ? `${h.t}/${h.desde}/${h.hasta}/${h.vuelta}` : '', t = today(), k = `${t}|${+V.u || 0}|${H.length}|${hk(H[0])}|${hk(H[H.length - 1])}|${a ? `${a.t}|${a.desde}|${a.hasta}` : ''}`;
   if (vacCache.k === k) return vacCache;
-  const dias = new Set(), vu = new Map();
-  const rango = (d0, d1) => { for (let d = d0, i = 0; d <= d1 && i < 800; d = agpDia(d, 1), i++) dias.add(d); };
+  const vu = new Map();
   const vuelta = v => { if (!vu.has(v)) vu.set(v, v); const s = agpDia(v, 1); if (!vu.has(s)) vu.set(s, v); };
   // El día de volver también es tranquilo (con «Volver» ya es el último día; si terminaron solas, el día siguiente al último).
-  for (const h of H) if (h && vacOkDia(h.desde) && vacOkDia(h.hasta)) { const v = vacOkDia(h.vuelta) ? h.vuelta : agpDia(h.hasta, 1), fin = v > h.hasta ? v : h.hasta; rango(h.desde, fin < t ? fin : t); vuelta(v); }
-  if (a) { const fin = vacOkDia(a.hasta) ? agpDia(a.hasta, 1) : t; rango(a.desde, fin < t ? fin : t); if (vacOkDia(a.hasta)) vuelta(agpDia(a.hasta, 1)); }
-  vacCache = { k, dias, vu };
+  for (const h of H) if (h && vacOkDia(h.desde) && vacOkDia(h.hasta)) vuelta(vacOkDia(h.vuelta) ? h.vuelta : agpDia(h.hasta, 1));
+  if (a && vacOkDia(a.hasta)) vuelta(agpDia(a.hasta, 1));
+  vacCache = { k, vu };
   return vacCache;
 }
-function vacDia(d) { try { const S = vacSet(); return !!S && S.dias.has(d); } catch { return false; } }
 function vacVueltaDe(d) { try { const S = vacSet(); return S ? S.vu.get(d) || '' : ''; } catch { return ''; } }
-function vacActiva() { const V = vacLeer(), a = V && V.act; return !!(a && typeof a === 'object' && vacOkDia(a.desde) && (!vacOkDia(a.hasta) || today() <= a.hasta)); }
 // La regla de agendar: un día de vacaciones, el de volver y el siguiente cuentan como agendados.
 function vacAgendaLibre(d) { return vacDia(d) || !!vacVueltaDe(d); }
 // ¿No resta esta pérdida? Todo en un día de vacaciones; el día de volver y el siguiente, la regla de agendar y las tareas vencidas de antes.
@@ -35216,6 +35305,7 @@ function vacRevisar() {
   const vuelta = agpDia(a.hasta, 1), f = Math.max(+a.t || 0, new Date(vuelta + 'T00:00:00').getTime());
   vacD().hist = vacHistUnir([{ desde: a.desde, hasta: a.hasta < a.desde ? a.desde : a.hasta, vuelta, t: +a.t || f, f, auto: 1 }], V.hist);
   V.act = null;   // u no cambia: terminar solas sale de los datos, no es un cambio; así una extensión hecha en el otro teléfono gana al combinar
+  window.vacRelojes?.({ ...a, f }, 'volver');
   return true;
 }
 function vacHistUnir(L1, L2) {
@@ -35224,11 +35314,12 @@ function vacHistUnir(L1, L2) {
     if (!h || typeof h !== 'object' || !vacOkDia(h.desde) || !vacOkDia(h.hasta) || !(+h.t > 0)) continue;
     const p = m.get(+h.t); if (!p || (!!p.auto !== !!h.auto ? p.auto : (+h.f || 0) > (+p.f || 0))) m.set(+h.t, h);   // una vuelta real gana a un final automático
   }
-  return [...m.values()].sort((x, y) => +y.t - +x.t).slice(0, 200);
+  return [...m.values()].sort((x, y) => +y.t - +x.t);
 }
 // ---------- Empezar, cambiar la fecha y volver
 function vacTrasCambio() {
   vacCache.k = '';
+  nochePintar();
   try { vacDevolver(); } catch {}
   try { const R = adRegla(); adConciliar(R, today()); } catch (e) { console.warn('Vacaciones', e); }
   guardar();
@@ -35243,7 +35334,7 @@ function vacEmpezar(hasta) {
   const V = vacD(), ahora = Date.now(), t = today();
   const h = vacOkDia(hasta) && hasta >= t ? hasta : '';
   if (vacActiva()) { V.act = { ...V.act, hasta: h }; }
-  else { vacRevisar(); V.act = { desde: t, hasta: h, t: ahora }; }
+  else { vacRevisar(); V.act = { desde: t, hasta: h, t: Math.max(ahora, (+V.u || 0) + 1) }; window.vacRelojes?.(V.act, 'pausar'); }
   V.u = Math.max(ahora, (+V.u || 0) + 1);
   vacTrasCambio();
 }
@@ -35252,6 +35343,7 @@ function vacVolver() {
   const a = V.act, ahora = Date.now(), t = today();
   V.hist = vacHistUnir([{ desde: a.desde, hasta: t < a.desde ? a.desde : t, vuelta: t, t: +a.t || ahora, f: ahora }], V.hist);
   V.act = null; V.u = Math.max(ahora, (+V.u || 0) + 1);
+  window.vacRelojes?.({ ...a, f: ahora }, 'volver');
   try { localStorage.setItem('vac-bienv', String(+a.t || 0)); } catch {}
   vacTrasCambio();
   vacBienvenida({ ...a });
@@ -35262,6 +35354,7 @@ function vacSeguir(t, a) {
   V.hist = V.hist.filter(x => !(x && +x.t === +t));
   const hasta = a && vacOkDia(a.hasta) && a.hasta >= today() ? a.hasta : '';
   V.act = { desde: (a && a.desde) || h.desde, hasta, t: +t || Date.now() };
+  window.vacRelojes?.(V.act, 'pausar');
   V.u = Math.max(Date.now(), (+V.u || 0) + 1);
   vacTrasCambio();
   toast('Listo: sigues de vacaciones.');
@@ -35272,8 +35365,8 @@ function vacRangoTxt(h) { return h.desde === h.hasta ? vacFC(h.desde) : `${vacFC
 function vacSheet() {
   const V = vacLeer(), a = vacActiva() ? V.act : null, t = today(), conF = !!(a && vacOkDia(a.hasta));
   showSheet(`<div class="vac-h">
-    <h2>${a ? 'Estás de vacaciones' : 'Vacaciones'}</h2>
-    <p class="note" id="vac-txt">Tómate el tiempo que necesites. ${raXp() ? 'Mientras estés de vacaciones no se pierde XP ni rachas y los avisos se pausan.' : 'Mientras estés de vacaciones tu racha queda congelada y los avisos se pausan.'}</p>
+    <h2>Modo vacaciones</h2>
+    <p class="note" id="vac-txt">La app quedará en pausa. Se detendrán los temporizadores y los avisos. Tu progreso queda guardado y los días de descanso protegen tus rachas.</p>
     ${a ? `<p class="meta" id="vac-desde">Desde el ${esc(vacFL(a.desde))}, ${esc(vacHastaTxt(a))}.</p>` : ''}
     <p class="vac-k" id="vac-k">Hasta cuándo</p>
     <div class="vac-op" role="radiogroup" aria-labelledby="vac-k">
@@ -35281,8 +35374,8 @@ function vacSheet() {
       <button type="button" class="chip${conF ? ' on' : ''}" role="radio" aria-checked="${conF}" data-vac-h="fecha" data-sin-hecho>Hasta una fecha</button>
     </div>
     <div class="field" id="vac-f"${conF ? '' : ' hidden'}><label for="vac-d">Último día de vacaciones</label><input type="date" id="vac-d" min="${t}" value="${esc(conF ? a.hasta : agpDia(t, 6))}" data-sin-hecho></div>
-    <p class="meta">La app sigue a tu alcance: ${raXp() ? 'si haces algo, su XP cuenta como siempre' : 'lo que hagas se guarda como siempre'}. Puedes tomarlas las veces que quieras.</p>
-    <div class="actions"><button class="link" id="vac-no">${a ? 'Seguir así' : 'Ahora no'}</button><button class="primary" id="vac-si">${a ? 'Guardar' : 'Empezar ahora'}</button></div>
+    <p class="meta">Puedes reanudar la app cuando quieras.</p>
+    <div class="actions"><button class="link" id="vac-no">${a ? 'Seguir así' : 'Ahora no'}</button><button class="primary" id="vac-si">${a ? 'Guardar' : 'Activar modo vacaciones'}</button></div>
     ${a ? '<div class="actions"><button class="outline" id="vac-volver-s">Volver de vacaciones</button></div>' : ''}</div>`);
   const B = $('#sheet-body'); let modo = conF ? 'fecha' : '';
   B.querySelectorAll('[data-vac-h]').forEach(b => b.addEventListener('click', () => {
@@ -35327,22 +35420,24 @@ function vacBienvenidaAuto() {
   } catch (e) { console.warn('Vacaciones', e); }
 }
 function vacAbrir() { try { vacRevisar(); } catch {} vacSheet(); }
-// ---------- La banda de abajo (fija: no cambia el alto de «Rápido» ni «Apartados»)
+// La pantalla de descanso es la única superficie interactiva durante la pausa.
 const VAC_CSS = `
-  #vac-banda { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 15; display: flex; align-items: center; gap: 6px;
-    max-width: calc(100vw - 32px); width: max-content; box-sizing: border-box; padding: 4px 4px 4px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--text);
-    box-shadow: 0 6px 20px rgba(0,0,0,.10); font: 500 .9rem/1.25 var(--font); }
-  #vac-banda .vac-bt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-  #vac-banda .vac-bt i { font-style: normal; color: var(--muted); }
-  #vac-banda button { flex: none; min-height: 44px; min-width: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--text); color: var(--bg); font: 600 .9rem var(--font); cursor: pointer; }
-  body.vac-pad { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
-  /* Con el «+» flotante (abajo a la derecha), la banda se pega a la izquierda y le deja su sitio. */
-  body.qa-fab-on #vac-banda { left: max(16px, env(safe-area-inset-left, 0px)); transform: none; max-width: calc(100vw - 104px); }
-  @media (max-width: 359px) { #vac-banda { font-size: .84rem; padding-left: 12px; } #vac-banda button { padding: 0 12px; } }
-  @media print { #vac-banda { display: none; } }`;
+  main:has(#view-inicio[hidden]) #vac-inicio { display: none; }
+  #vac-inicio { min-height: 44px; margin: 0 0 8px; }
+  body.vac-en-pausa { overflow: hidden; }
+  body.vac-en-pausa > :not(#vac-pausa) { display: none !important; }
+  #vac-pausa[open] { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; box-sizing: border-box; border: 0; border-radius: 0; background: var(--bg); color: var(--text); overflow: auto; }
+  .vac-descanso { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: auto; max-width: 390px; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); text-align: center; }
+  .vac-sol { width: 56px; height: 48px; margin-bottom: 12px; }
+  #vac-titulo { margin: 4px 0 10px; font-size: clamp(1.7rem, 7vw, 2.25rem); }
+  #vac-desc { margin: 0; line-height: 1.5; }
+  #vac-periodo { margin: 12px 0 24px; color: var(--muted); font-size: .9rem; }
+  #vac-pausa button, #vac-editar summary { min-height: 44px; }
+  #vac-editar { margin-top: 8px; }
+  #vac-editar summary { cursor: pointer; line-height: 44px; }
+  #vac-editar input, #vac-editar label { display: block; margin: 8px auto; }
+  #vac-editar input { min-height: 44px; }`;
 const VAC_CSS_OV = `
-  :host(.vac-on) #toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
-  :host(.vac-on.qa-fab-on) #toast { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
   #s-vac-top { float: right; min-height: 44px; margin: 0 0 0 8px; padding: 0 2px; }
   .vac-h .vac-k { margin: 14px 0 6px; font-size: .85rem; font-weight: 600; color: var(--muted); }
   .vac-op { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -35356,38 +35451,125 @@ function vacCss() {
   try { if (!document.getElementById('vac-css')) { const st = document.createElement('style'); st.id = 'vac-css'; st.textContent = VAC_CSS; document.head.appendChild(st); } } catch {}
   try { if (ov && !ov.querySelector?.('#vac-css-ov')) { const st = document.createElement('style'); st.id = 'vac-css-ov'; st.textContent = VAC_CSS_OV; ov.appendChild(st); } } catch {}
 }
-function vacPad() {
+let vacFirmaAvisos = '';
+function vacSincronizarAvisos(forzar = false) {
+  const p = vacPeriodoAvisos(), ahora = Date.now();
+  p.cuenta = auth?.uid || '';
+  const callado = !vacAdmiteHora(ahora, p), firma = JSON.stringify([p, callado]);
+  if (!forzar && firma === vacFirmaAvisos) return;
+  const cambio = firma !== vacFirmaAvisos;
+  vacFirmaAvisos = firma;
   try {
-    const b = document.body; if (!b) return;
-    const on = !!document.getElementById('vac-banda');
-    if (!on) { b.classList.remove('vac-pad'); return; }
-    // El hueco abajo solo si hace falta: si la página ya se desplaza, o si lo de la pantalla llega hasta donde está la banda (una
-    // computadora de poca altura). Así la banda nunca tapa nada y, donde hay sitio, no crea desplazamiento.
-    b.classList.remove('vac-pad');
-    const el = document.getElementById('vac-banda'), top = el.getBoundingClientRect().top + scrollY;
-    let fin = 0;
-    for (const x of document.querySelectorAll('main > *')) {
-      if (x.hidden || x === el) continue;
-      const s = getComputedStyle(x); if (s.display === 'none' || s.position === 'fixed') continue;
-      const r = x.getBoundingClientRect(); if (r.height) fin = Math.max(fin, r.bottom + scrollY);
-    }
-    if (document.documentElement.scrollHeight > innerHeight + 1 || fin > top - 6) b.classList.add('vac-pad');
+    const A = OP_ANDROID ? window.OrgAndroid : null;
+    A?.silencioVacaciones?.(p.inicio, p.fin, p.corte);
+    if (cambio && callado) A?.cancelarAviso?.('');
   } catch {}
+  const sw = navigator.serviceWorker, mensaje = { tipo: 'silencio-vacaciones', periodo: p };
+  if (sw) {
+    sw.controller?.postMessage(mensaje);
+    sw.ready.then(reg => { if (vacFirmaAvisos === firma && reg.active !== sw.controller) reg.active?.postMessage(mensaje); }).catch(() => {});
+  }
+  if (cambio && (p.mod || p.inicio || p.corte)) {
+    try { tempNativo('cambio'); } catch {}
+    try { if (!OP_ANDROID) erNativo(); } catch {}
+  }
 }
+navigator.serviceWorker?.addEventListener('controllerchange', () => vacSincronizarAvisos(true));
+window.addEventListener('online', () => vacSincronizarAvisos(true));
+// Los relojes pausables conservan su tiempo. Las sesiones de enfoque y Agenda
+// en curso se detienen sin generar un registro de finalización ni otorgar XP.
+window.vacRelojes = function (a, fase) {
+  if (!a?.t) return false;
+  const inicio = +a.t, limite = fase === 'volver' ? (+a.f || inicio) : Date.now();
+  const enIntervalo = instante => +instante > 0 && +instante <= limite;
+  let cambio = false;
+  for (const reloj of Object.values(state.timers || {})) {
+    if (!enIntervalo(reloj?.start)) continue;
+    reloj.acum = (+reloj.acum || 0) + Math.max(0, inicio - reloj.start) / 1000;
+    reloj.start = 0; cambio = true;
+  }
+  if (enIntervalo(ES.sesion?.inicio)) {
+    ES.sesion = null; clearInterval(focusTick); clearTimeout(avisoT);
+    $('#focus').hidden = true; cambio = true;
+  }
+  if (enIntervalo(ES.temp?.ini)) {
+    ES.temp = null; tempParo(); cambio = true;
+  }
+  const ciclo = tzRun();
+  if (ciclo?.fin > 0 && enIntervalo(ciclo.ini)) {
+    ciclo.resta = tzResta(ciclo, inicio); ciclo.fin = 0; tzRunPoner(ciclo);
+    clearInterval(tzT); tzWake(false);
+  }
+  const descanso = dcRun();
+  if (descanso?.fin > 0 && enIntervalo(descanso.ini)) {
+    descanso.resta = dcResta(descanso, inicio); descanso.fin = 0; dcRunPoner(descanso);
+    clearInterval(dcT); dcWake(false);
+  }
+  const estudio = erRun();
+  if (estudio && !estudio.pausa && enIntervalo(estudio.ini)) {
+    estudio.pausa = Math.max(inicio, +estudio.ini); erRunPoner(estudio); clearInterval(erT);
+  }
+  return cambio;
+};
 function vacPintar() {
-  try {
-    vacCss();
-    let el = document.getElementById('vac-banda');
-    try { ov?.host?.classList.toggle('vac-on', vacActiva()); } catch {}
-    if (!vacActiva()) { if (el) el.remove(); vacPad(); return; }
-    if (!el) {
-      el = document.createElement('div'); el.id = 'vac-banda'; el.setAttribute('role', 'status'); el.setAttribute('aria-label', 'Modo vacaciones');
-      el.innerHTML = '<span class="vac-bt">De vacaciones <i>·</i> nada se pierde</span><button type="button" id="vac-volver" aria-label="Volver de vacaciones">Volver</button>';
-      el.querySelector('#vac-volver').addEventListener('click', () => vacVolver());
-      document.body.appendChild(el);
-    }
-    vacPad();
-  } catch (e) { console.warn('Vacaciones', e); }
+  const periodoActual = vacLeer();
+  const periodoVivo = periodoActual?.act;
+  const intervalo = periodoVivo || periodoActual?.hist?.[0];
+  // Si se reabre después de la fecha final, usa el final real y no la hora de apertura.
+  if (periodoVivo?.hasta && periodoVivo.hasta < today()) { if (vacRevisar()) guardar(); }
+  else if (intervalo && window.vacRelojes(intervalo, periodoVivo ? 'pausar' : 'volver')) guardar();
+  vacSincronizarAvisos();
+  vacCss();
+  const panel = document.getElementById('vac-pausa'), activo = vacActiva();
+  document.body.classList.toggle('vac-en-pausa', activo);
+  if (!activo) {
+    if (panel.open) panel.close();
+    return;
+  }
+  const a = vacLeer().act, ed = document.getElementById('vac-editar'), fecha = document.getElementById('vac-fin');
+  if (!panel.open) {
+    for (const modal of [...document.querySelectorAll('dialog[open]'), ...ov.querySelectorAll('dialog[open]')]) modal.close();
+    ed.open = false;
+    fecha.value = a.hasta || '';
+    panel.showModal();
+    document.getElementById('vac-volver').focus();
+  }
+  fecha.min = today();
+  if (!ed.open) fecha.value = a.hasta || '';
+  const texto = a.hasta ? 'Último día de descanso · ' + vacFL(a.hasta) : 'Hasta que decidas volver.';
+  const periodo = document.getElementById('vac-periodo');
+  if (periodo.textContent !== texto) periodo.textContent = texto;
+}
+{
+  const panel = document.getElementById('vac-pausa'), ed = document.getElementById('vac-editar');
+  document.getElementById('vac-inicio').onclick = vacAbrir;
+  panel.oncancel = e => e.preventDefault();
+  document.getElementById('vac-volver').onclick = () => vacVolver();
+  document.getElementById('vac-fecha-guardar').onclick = () => {
+    const f = document.getElementById('vac-fin'); f.required = true;
+    if (!f.reportValidity()) return;
+    ed.open = false; vacEmpezar(f.value);
+  };
+  document.getElementById('vac-sin-fin').onclick = () => { ed.open = false; vacEmpezar(''); };
+  // Incluye diálogos en el shadow DOM y accesos rápidos del teclado o de Android.
+  for (const raiz of [document, ov]) raiz.addEventListener('beforetoggle', e => {
+    if (e.newState === 'open' && e.target !== panel && e.target.tagName === 'DIALOG' && vacActiva()) e.preventDefault();
+  }, true);
+  for (const tipo of ['click', 'keydown', 'submit']) window.addEventListener(tipo, e => {
+    if (panel.open && !e.composedPath().includes(panel)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) vacPintar(); });
+  window.addEventListener('storage', e => {
+    if (e.key !== KEY || !e.newValue) return;
+    let recibido;
+    try { recibido = JSON.parse(e.newValue).enfoque?.vacaciones; } catch { return; }
+    if (!recibido) return;
+    const anterior = ES.vacaciones, unido = vacFusion(recibido, anterior);
+    if (anterior && JSON.stringify(unido) === JSON.stringify(anterior)) return;
+    ES.vacaciones = unido; vacCache.k = '';
+    vacPintar(); nochePintar();
+  });
+  vacPintar();
 }
 // ---------- Ajustes: arriba, la segunda sección (después de Conexiones, que va lo primero desde 2.25.1)
 function vacAjustesHtml() {
@@ -35412,7 +35594,7 @@ function vacAjustes() {
     const h2 = B.querySelector('h2');
     if (h2 && !B.querySelector('#s-vac-top')) {
       const t = document.createElement('button'); t.type = 'button'; t.className = 'link'; t.id = 's-vac-top';
-      t.textContent = vacActiva() ? 'De vacaciones' : 'Vacaciones'; t.setAttribute('aria-label', vacActiva() ? 'Estás de vacaciones: cambiar o volver' : 'Tomar vacaciones');
+      t.textContent = 'Modo vacaciones'; t.setAttribute('aria-label', vacActiva() ? 'Estás de vacaciones: cambiar o volver' : 'Tomar vacaciones');
       t.addEventListener('click', () => vacSheet());
       h2.before(t);
     }
@@ -35501,12 +35683,16 @@ rachaIni = function () { let n = iniHechasHoy() >= 1 ? 1 : 0; for (let i = 1; i 
 rachaMente = function () { let n = practicasHoy().some(x => x.tipo === 'mente') ? 1 : 0; for (let i = 1; i < 800; i++) { const k = dayKey(addDays(new Date(), -i)); if ((dayOf(k).mente || 0) > 0) n++; else if (vacDia(k)) continue; else break; } return n; };
 dcRacha = function () { const S = new Set(dcSes().map(z => z.d)); let d = new Date(today() + 'T12:00'), n = 0; if (!S.has(dayKey(d))) d = addDays(d, -1); for (let i = 0; i < 800 && n < 400; i++, d = addDays(d, -1)) { const k = dayKey(d); if (S.has(k)) n++; else if (!vacDia(k)) break; } return n; };
 csMejorRacha = function (c) {
-  const L = csLog(), dias = Object.keys(L).filter(d => L[d]?.[c.id]).sort(), t = today();
-  let d = dias[0] || t, run = 0, mejor = 0, k = 0;
-  for (; d <= t && k < 400; d = csDiaMas(d, 1), k++) {
-    if (!csToca(c, d)) continue;
-    const r = csReg(c, d);
-    if (r?.ok) { run++; mejor = Math.max(mejor, run); } else if (!r && vacDia(d)) continue; else if (r || d < t) run = 0;
+  const L = csLog(), t = today(), dias = Object.keys(L).filter(d => d <= t && L[d]?.[c.id] && csToca(c, d) && csReg(c, d)?.ok).sort();
+  let anterior, run = 0, mejor = 0;
+  for (const dia of dias) {
+    if (anterior) {
+      for (let d = csDiaMas(anterior, 1); d < dia; d = csDiaMas(d, 1)) {
+        if (csToca(c, d) && !vacDia(d)) { run = 0; break; }
+      }
+    }
+    anterior = dia;
+    mejor = Math.max(mejor, ++run);
   }
   return mejor;
 };
@@ -35547,12 +35733,11 @@ contCalcular = (f => function () {
 })(contCalcular);
 // Estudio: de vacaciones, el día de volver y el siguiente, lo que falta se lee «Por repartir», sin ámbar (lo usa el código de Estudio).
 function vacCalma() { try { return vacActiva() || vacDia(today()) || !!vacVueltaDe(today()); } catch { return false; } }
-// Android: el aviso de «bajar el ritmo» se pausa en suAvisos (suVacPausa, en el código de Sueño: corre ya al cargar). Al volver, suNat lo pone.
 // Ajustes y «Rápido»
 settings = (f => function () { const x = f.apply(this, arguments); vacAjustes(); return x; })(settings);
 try {
   TD_SVG.vac = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0z"/><path d="M12 4v15a2 2 0 0 1-4 0"/></svg>';
-  if (!TD_ATAJOS.some(x => x[0] === 'vacaciones')) { const i = TD_ATAJOS.findIndex(x => x[0] === 'ajustes'); TD_ATAJOS.splice(i < 0 ? TD_ATAJOS.length : i, 0, ['vacaciones', 'Vacaciones', 'vac', () => true]); }
+  if (!TD_ATAJOS.some(x => x[0] === 'vacaciones')) { const i = TD_ATAJOS.findIndex(x => x[0] === 'ajustes'); TD_ATAJOS.splice(i < 0 ? TD_ATAJOS.length : i, 0, ['vacaciones', 'Modo vacaciones', 'vac', () => true]); }
 } catch (e) { console.warn('Vacaciones', e); }
 tdAccion = (f => function (k) { if (k === 'vacaciones') { vacAbrir(); return; } return f.apply(this, arguments); })(tdAccion);
 // Después de combinar con la nube: lo que llegó del otro teléfono (empezó, volvió o cambió la fecha).
@@ -35563,7 +35748,7 @@ setInterval(() => {
     const t = today();
     if (vacRevisar()) { vacTrasCambio(); vacBienvenidaAuto(); }
     else if (t !== vacUltDia) { vacUltDia = t; vacPintar(); }
-    else vacPad();
+
   } catch (e) { console.warn('Vacaciones', e); }
 }, 60000);
 setTimeout(() => {
@@ -35573,8 +35758,7 @@ setTimeout(() => {
     vacPintar(); vacBienvenidaAuto();
   } catch (e) { console.warn('Vacaciones', e); }
 }, 900);
-addEventListener('resize', () => vacPad());
-document.addEventListener('click', () => setTimeout(vacPad, 420), true);
+
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { try { if (vacRevisar()) { vacTrasCambio(); vacBienvenidaAuto(); } else vacPintar(); } catch {} } });
 // Para las pruebas y la consola.
 window.vacOpc = { activa: () => vacActiva(), dia: d => vacDia(d), vuelta: d => vacVueltaDe(d), libreAgenda: d => vacAgendaLibre(d), exenta: (d, r) => vacPenExenta(d, r), empezar: h => vacEmpezar(h), volver: () => vacVolver(), abrir: () => vacAbrir(), revisar: () => vacRevisar(), devolver: () => vacDevolver(), pintar: () => vacPintar(), datos: () => JSON.parse(JSON.stringify(vacLeer())) };
@@ -35829,7 +36013,7 @@ function raCalc() {
   for (let d = raInicio(t), i = 0; d <= t && i < 800; d = agpDia(d, 1), i++) {
     const L = adLunes(d); if (L !== lun) { lun = L; libreUsado = false; }
     let e, g = d < t ? M[d] : '';
-    if (g && d < vivo) e = { k: K2[g], d, cerrado: true };
+    if (g && d < vivo && !(g === 'f' && vacDia(d))) e = { k: K2[g], d, cerrado: true };
     else {
       e = raEval(d);
       if (d < t) {
@@ -36596,7 +36780,7 @@ function csdpDia(d, may = true) { const x = new Date(d + 'T12:00'), s = d === to
 function csdpHay(c, d) { const r = csRaw(c, d); return !!r && (r.ok === true || r.ok === false || typeof r.v === 'number' || (typeof r.v === 'string' && r.v !== '') || csCbH(r) !== null || r.okc === true || r.okc === false); }
 function csdpEstado(c, d) {
   if (!csToca(c, d)) return c.creado && d < c.creado ? 'la meta aún no existía' : 'no tocaba';
-  if (!csdpHay(c, d)) return 'sin anotar';
+  if (!csdpHay(c, d)) return vacDia(d) ? 'vacaciones' : 'sin anotar';
   const r = csRaw(c, d), g = csReg(c, d), ok = g ? g.ok : null;
   if (c.tipo === 'max' || c.tipo === 'min') {
     const v = +r.v || 0, b = `${v} ${csUnidad(c, v)}`;
@@ -36608,7 +36792,7 @@ function csdpEstado(c, d) {
 function csdpDots(c) {
   const t = today();
   return `<span class="cs-dots" role="group" aria-label="Últimos 7 días, toca uno para anotarlo o cambiarlo">${csSemana(c).map(x => {
-    const cls = `cs-dot${!x.toca ? ' off' : x.ok ? ' ok' : x.no ? ' no' : ''}${x.d === t ? ' hoy' : ''}`;
+    const cls = `cs-dot${!x.cuenta ? ' off' : x.ok ? ' ok' : x.no ? ' no' : ''}${x.d === t ? ' hoy' : ''}`;
     return `<button type="button" class="cs-dotb${x.toca ? '' : ' off'}" data-csd="${esc(c.id)}" data-csd-d="${x.d}" aria-label="${esc(csdpDia(x.d))}: ${esc(csdpEstado(c, x.d))}"><span class="${cls}" title="${esc(fmtFecha(x.d))}: ${esc(csdpEstado(c, x.d))}"></span></button>`;
   }).join('')}</span>`;
 }
@@ -36854,7 +37038,7 @@ function nocheHorario(ahora, despertar) {
   if (!laborable && madrugada) return null;
   return { dia: dayKey(dia), laborable, cerrado: laborable && (madrugada || minutos >= 1320) };
 }
-function nocheActual() { return nocheHorario(new Date(), state.enfoque?.sueno?.despertar); }
+function nocheActual() { return vacActiva() ? null : nocheHorario(new Date(), state.enfoque?.sueno?.despertar); }
 function nocheGuardarLocal(exigirLocal) {
   const copia = JSON.stringify(state);
   try { localStorage.setItem(KEY, copia); } catch (e) { if (exigirLocal) throw e; }

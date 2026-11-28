@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin internet.
 // La página se pide a la red primero (así llegan las versiones nuevas) y, sin red, sale de la caché.
-const CACHE = 'habitos-v2.29.0';
+const CACHE = 'habitos-v2.30.0';
 const CORE = ['./', './index.html', './vendor/anthropic-sdk-0.134.0.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
@@ -9,6 +9,46 @@ self.addEventListener('install', e => {
 
 // La app avisa «versión nueva lista» y, al tocar Actualizar, pide activarla.
 self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
+
+// Conserva solo la ventana de silencio en la base de avisos existente, también sin una pestaña abierta.
+let silencioLocal = null;
+function silencioVigente(p, at) {
+  if (!p) return false;
+  return at < p.corte || (p.inicio > 0 && at >= p.inicio && at < p.fin) || (p.fin > 0 && Date.now() >= p.fin && at < p.fin);
+}
+function estadoSilencio(nuevo) {
+  return new Promise(fin => {
+    if (nuevo && (!silencioLocal || nuevo.cuenta !== silencioLocal.cuenta || nuevo.mod >= silencioLocal.mod)) silencioLocal = nuevo;
+    let r;
+    try { r = indexedDB.open('avisos-recibidos', 1); } catch { fin(silencioLocal); return; }
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      db.createObjectStore('recibidos', { autoIncrement: true });
+      db.createObjectStore('meta', { keyPath: 'k' }).put({ k: 'desde', desde: Date.now() });
+    };
+    r.onerror = () => fin(silencioLocal);
+    r.onsuccess = () => {
+      const db = r.result, tx = db.transaction('meta', nuevo ? 'readwrite' : 'readonly'), store = tx.objectStore('meta');
+      const leer = store.get('vacaciones');
+      leer.onsuccess = () => {
+        const previo = leer.result;
+        if (nuevo && (!previo || nuevo.cuenta !== previo.cuenta || nuevo.mod >= previo.mod)) {
+          silencioLocal = { ...nuevo, k: 'vacaciones' }; store.put(silencioLocal);
+        } else if (previo) silencioLocal = previo;
+      };
+      tx.oncomplete = tx.onerror = tx.onabort = () => { db.close(); fin(silencioLocal); };
+    };
+  });
+}
+self.addEventListener('message', e => {
+  if (e.data?.tipo !== 'silencio-vacaciones') return;
+  e.waitUntil(estadoSilencio(e.data.periodo).then(async periodo => {
+    if (!silencioVigente(periodo, Date.now())) return;
+    for (const n of await self.registration.getNotifications({ includeTriggered: true })) {
+      if (silencioVigente(periodo, n.showTrigger?.timestamp || Date.now())) n.close();
+    }
+  }));
+});
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -35,7 +75,10 @@ self.addEventListener('push', e => {
   // Cada tipo se repite cada día con su tag (h-leer, resumen…): el de hoy reemplaza al de ayer en la bandeja, pero vuelve a
   // sonar y vibrar (sin renotify, Android lo cambia en silencio). renotify exige tag.
   if (d.tag) op.renotify = true;
-  e.waitUntil(Promise.all([self.registration.showNotification(d.title || 'Organización Personal', op), anotarRecibido(d.tag)]));
+  e.waitUntil(estadoSilencio().then(p => {
+    if (silencioVigente(p, Date.now()) || silencioVigente(p, +d.previsto || Date.now())) return;
+    return Promise.all([self.registration.showNotification(d.title || 'Organización Personal', op), anotarRecibido(d.tag)]);
+  }));
 });
 // Cada aviso que llega se anota en este teléfono (IndexedDB, los últimos 30 días): la app solo dice que un aviso «lleva
 // 3 días sin servir» si de verdad sonó esos días. Si algo falla, el aviso se muestra igual.
