@@ -879,7 +879,7 @@
 
 <script>
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.30.0';
+const APP_VERSION = '2.30.1';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2111,7 +2111,7 @@ function renderAccount() {
   try { if (view === 'inicio') window.pintarCuentaInicio?.(); } catch {}   // 2.19.1
 }
 
-function accountForm(mode = 'in') {
+function accountForm(mode = 'in', alEntrar) {
   showMsg(`<h2>${mode === 'up' ? 'Crear cuenta' : 'Iniciar sesión'}</h2>
     ${mode === 'up' ? `<div class="field"><label>Nombre (sin apellido)</label><input id="a-name" maxlength="30" autocomplete="given-name" placeholder="¿Cómo te llamas?"></div>` : ''}
     <div class="field"><label>Correo</label><input id="a-email" type="email" autocomplete="email" placeholder="tu@correo.com"></div>
@@ -2122,7 +2122,7 @@ function accountForm(mode = 'in') {
       <button class="primary" id="a-go">${mode === 'up' ? 'Crear cuenta' : 'Entrar'}</button>
     </div>`);
   ($('#a-name') || $('#a-email')).focus();
-  $('#a-switch').onclick = () => accountForm(mode === 'up' ? 'in' : 'up');
+  $('#a-switch').onclick = () => accountForm(mode === 'up' ? 'in' : 'up', alEntrar);
   $('#a-forgot')?.addEventListener('click', async () => {
     const email = $('#a-email').value.trim(); if (!email) { $('#a-email').focus(); return; }
     try { await supa('/auth/v1/recover', { method: 'POST', body: { email }, token: SUPA_KEY }); $('#a-msg').textContent = 'Te mandamos un correo para cambiar la contraseña.'; }
@@ -2142,6 +2142,7 @@ function accountForm(mode = 'in') {
       if (!ses) { $('#a-msg').textContent = 'Cuenta creada. Confirma tu correo (mira la bandeja de entrada) y luego entra.'; $('#a-go').disabled = false; return; }
       if (!state.nombre && ses.nombre) { state.nombre = ses.nombre; save(); renderTitle(); }
       saveAuth(ses); $('#msg-dialog').close(); renderAccount(); connectCloud();
+      if (typeof alEntrar === 'function') alEntrar();
     } catch (e) { $('#a-msg').textContent = AUTH_MSG(e); $('#a-go').disabled = false; }
   };
 }
@@ -6515,6 +6516,7 @@ const ENFOQUE_CSS = `
     margin: -22px calc(-1 * max(20px, env(safe-area-inset-left, 0px))) 6px; padding: 6px max(14px, env(safe-area-inset-left, 0px)) 4px;
     background: var(--bg); border-bottom: 1px solid transparent; }
   .hecho-bar.sombra { border-bottom-color: var(--line); }
+  .sheet .hecho-bar .cx-atajo { margin-inline-end: auto; min-height: 44px; text-align: start; color: var(--text); font-weight: 600; }
   .sheet .hecho-bar .grab { position: absolute; left: 50%; top: 8px; margin: 0 0 0 -18px; }
   .hecho-btn { min-height: 44px; min-width: 92px; padding: 0 22px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; flex: none; }
   .hecho-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -6982,7 +6984,11 @@ const sheet = $('#sheet');
 function showSheet(html) {
   $('#sheet-body').innerHTML = `<div class="grab"></div>${html}`;
   if (!sheet.open) sheet.showModal();
-  hechoMontar(sheet, $('#sheet-body'));   // 2.17.2 (H)
+  const cuerpo = $('#sheet-body');
+  hechoMontar(sheet, cuerpo);   // 2.17.2 (H)
+  if (cuerpo.querySelector('#s-nt, #nw-entrar, #nt-tok, #nw-pags, .nw-pasos, #nt-avz')) {
+    cuerpo.scrollTop = 0; sheet.scrollTop = 0;
+  }
 }
 const closeSheet = () => sheet.open && sheet.close();
 sheet.addEventListener('click', e => { if (e.target === sheet && !(typeof rcAtras === 'function' && rcAtras()) && !euWizAtras() && !euTerAtras()) closeSheet(); });   // 2.21.8 (K) · rcAtras   // 2.17.1 (U) · en «Nueva ruta», un paso atrás
@@ -7057,6 +7063,14 @@ function hechoMontar(dlg, body, soloPoner = false) {
     const grab = body.querySelector(':scope > .grab'); if (grab) b.appendChild(grab);
     const x = document.createElement('button'); x.type = 'button'; x.className = 'hecho-btn'; x.textContent = 'Hecho'; x.setAttribute('aria-label', 'Hecho, guardar y cerrar');
     x.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); hechoTocar(dlg, body); });
+    const notion = dlg === sheet && body.querySelector('#s-nt');
+    if (notion) {
+      const acceso = document.createElement('button');
+      acceso.type = 'button'; acceso.className = 'link cx-atajo'; acceso.id = 's-nt-atajo';
+      acceso.textContent = notion.textContent;
+      acceso.onclick = () => notion.click();
+      b.appendChild(acceso);
+    }
     b.appendChild(x); body.prepend(b); hechoSombra(dlg, body);
   } else if (!quiere && bar) { const grab = bar.querySelector('.grab'); if (grab) body.prepend(grab); bar.remove(); }
 }
@@ -8655,7 +8669,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Ajustes
 function settings() {
   showSheet(`<h2>Ajustes</h2>
-    ${(() => { try { return cxAjustesHtml(); } catch (e) { console.warn('Conexiones', e); return `<div class="set-row"><span>Notion<small>${ntCfg().token ? 'Conectado' : 'Journaling, estudio, tareas e ideas'}</small></span><button class="link" id="s-nt">${ntCfg().token ? 'Ver' : 'Conectar'}</button></div>`; } })()}   <!-- 2.25.0 (C) · Conexiones; 2.25.1 (G) · lo primero -->
+    ${(() => { try { return cxAjustesHtml(); } catch (e) { console.warn('Conexiones', e); return `<div class="set-row"><span>Notion<small>${ntCfg().token ? 'Conectado' : 'Journaling, estudio, tareas e ideas'}</small></span><button class="link" id="s-nt">${ntCfg().token ? 'Configurar Notion' : 'Conectar Notion'}</button></div>`; } })()}   <!-- 2.25.0 (C) · Conexiones; 2.25.1 (G) · lo primero -->
     <h3 id="s-enf">Enfoque</h3>   <!-- 2.25.1 (G) -->
     <div class="set-row"><span>Aperturas al día<small>Después, hay que escribir una frase</small></span>
       <select id="s-lim">${Array.from({ length: 10 }, (_, i) => i + 1).map(n => `<option ${n === ES.limite ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -8709,7 +8723,7 @@ function settings() {
   $('#s-texacto')?.addEventListener('click', () => { try { window.OrgAndroid?.permitirExacto?.(); } catch {} });
   if (OP_CHROME_ANDROID && !opApkSi()) opApkVer().then(si => { if (si) ['#s-apk-row', '#s-apk-nota'].forEach(k => { const e = $(k); if (e) e.style.display = ''; }); });   // 2.21.7 (A)
   // 2.20.1 (N) · lo cambiado en Ajustes se aplica antes de pasar a Notion (si no, se perdía sin aviso).
-  $('#s-nt').onclick = () => { aplicarAjustes(); renderE(); window.xmBono?.(); notionSheet(); };
+  $('#s-nt').onclick = () => { aplicarAjustes(); renderE(); window.xmBono?.(); cxAbrirNotion(); };
   const aplicarAjustes = () => {   // 2.20.1 (N) · lo de «Listo», también al pasar a Notion
     try { const v = $('#s-inicio').value; if (!(v === 'rapido' && localStorage.getItem('habit-inicio') === 'todo')) localStorage.setItem('habit-inicio', v); } catch {}   // 2.25.1 (S)
     ES.limite = +$('#s-lim').value; ES.espera = +$('#s-wait').value;
@@ -10483,12 +10497,24 @@ function ntGuia(foco = '', rehacer = false, paso = 1) {
 function ntGuiaCuenta() {
   ntParar();
   showSheet(`<h2 data-sin-hecho>Notion</h2>
-    <p class="note">Notion se conecta a través de tu cuenta de la app: así el secreto viaja protegido. Entra en tu cuenta y vuelve aquí.</p>
+    <p class="note">Inicia sesión en Organización Personal para continuar con la conexión a Notion.</p>
+    <p class="meta" id="nw-servicio" role="status" hidden></p>
     <button class="primary nw-big" id="nw-entrar">Iniciar sesión</button>
     <button class="outline nw-big" id="nw-cuenta">Crear cuenta</button>
     <div class="actions"><button class="link" id="nw-cerrar">Cerrar</button></div>`);
-  $('#nw-entrar').onclick = () => { closeSheet(); accountForm('in'); };
-  $('#nw-cuenta').onclick = () => { closeSheet(); accountForm('up'); };
+  const entrar = modo => { closeSheet(); accountForm(modo, cxAbrirNotion); };
+  $('#nw-entrar').onclick = () => entrar('in');
+  $('#nw-cuenta').onclick = () => entrar('up');
+  const estado = $('#nw-servicio');
+  fetch(`${SUPA_URL}/functions/v1/notion`, { credentials: 'omit', cache: 'no-store' })
+    .then(async respuesta => {
+      if (respuesta.status !== 404 || !estado.isConnected) return;
+      const info = await respuesta.json();
+      if (info?.code === 'NOT_FOUND') {
+        estado.textContent = 'Falta activar la conexión con Notion en el servidor de la app.';
+        estado.hidden = false;
+      }
+    }).catch(() => {});
   $('#nw-cerrar').onclick = closeSheet;
 }
 // Paso 1: crear la integración y pegar el secreto.
@@ -32731,7 +32757,7 @@ function cxAjustesHtml() {
       <div class="cx-puente" id="cx-puente"${n.malo === 'puente' ? `><b>Falta un paso técnico, una sola vez.</b> ${NT_PUENTE_PASOS}` : ' hidden>'}</div>
       ${c.token ? '<div class="cx-acc"><button class="link red" id="s-nt-off">Desconectar</button></div>' : ''}`;
   }
-  const btnNt = n.k === 'ok' ? 'Ver' : !c.token ? 'Conectar' : 'Seguir';
+  const btnNt = n.k === 'ok' ? 'Configurar Notion' : !c.token ? 'Conectar Notion' : 'Continuar con Notion';
   // Google
   const gBtn = (e, id, okTxt) => `<button class="link" id="${id}">${e.k === 'ok' ? okTxt : e.t === 'Falta renovar el permiso' ? 'Renovar' : e.t === 'Falta el permiso de Calendar' ? 'Dar permiso' : 'Conectar'}</button>`;
   const viejo = !gc.ok && cxGViejo();
@@ -32752,8 +32778,7 @@ function cxAjustesWire(aplicar) {
   const ap = () => { try { aplicar?.(); } catch {} };
   B.querySelector('#s-nt-traer')?.addEventListener('click', () => { ap(); cxTraerSheet('notion'); });
   B.querySelector('#s-nt-off')?.addEventListener('click', () => { if (!confirm('¿Desconectar Notion en este teléfono?')) return; ap(); ntSetCfg({}); try { renderPizarras(); renderJournal(); } catch {} try { tdRepintar(); } catch {} cxAjustes('notion'); toast('Notion desconectado en este teléfono.'); });
-  B.querySelector('#s-cx-cuenta')?.addEventListener('click', () => { ap(); closeSheet(); accountForm('in'); });
-  { const sn = B.querySelector('#s-nt'); if (sn && cxNtEstado().malo === 'secreto') sn.onclick = () => { ap(); try { renderE(); } catch {} ntGuia('', false, 1); }; }   // a pegar el secreto otra vez
+  B.querySelector('#s-cx-cuenta')?.addEventListener('click', () => { ap(); closeSheet(); accountForm('in', cxAbrirNotion); });
   const g = cxGEstado();
   const gAcc = async (e, que) => {
     ap();
@@ -32773,9 +32798,19 @@ function cxAjustes(k = '') {
   const B = $('#sheet-body'); if (!B) return;
   const blq = B.querySelector(k === 'google' ? '#cx-g' : k === 'notion' ? '#cx-nt' : '#s-cx');
   if (blq && k) { blq.classList.add('cx-foco'); blq.setAttribute('tabindex', '-1'); }
-  setTimeout(() => { try { (B.querySelector('#s-cx') || blq)?.scrollIntoView({ block: 'start' }); } catch {} try { if (blq && k) blq.focus({ preventScroll: true }); } catch {} }, 60);
+  setTimeout(() => {
+    if (!blq?.isConnected) return;
+    blq.scrollIntoView({ block: 'start' });
+    if (k) blq.focus({ preventScroll: true });
+  }, 60);
 }
 window.cxAjustes = cxAjustes;
+function cxAbrirNotion() {
+  if (vacActiva()) return;
+  if (cxNtEstado().malo === 'secreto') ntGuia('', false, 1);
+  else notionSheet();
+}
+window.cxAbrirNotion = cxAbrirNotion;
 
 // ---------- Registro de lo traído (ES.cxImp): { [clave]: { d: destino, en: ms } } o { x: 1, en } si se deshizo. Unión por clave (cxImpFusion).
 function cxImpL() { const v = ES.cxImp; if (v && typeof v === 'object' && !Array.isArray(v)) return v; ES.cxImp = {}; return ES.cxImp; }
@@ -37241,7 +37276,12 @@ render();
 document.querySelector(`.tabs .tab[data-view="${vistaDeEntrada()}"]`).click();
 window.enfoqueArranque();
 // Al tocar una notificación se abre la pestaña que indica (?v=...).
-const abrirVista = url => { let v = new URL(url, location.href).searchParams.get('v'); if (v === 'todo') v = 'rapido';   /* 2.25.1 (S) */ if (v) document.querySelector(`.tabs .tab[data-view="${v}"]`)?.click(); };
+const abrirVista = url => {
+  let v = new URL(url, location.href).searchParams.get('v');
+  if (v === 'notion') { window.cxAbrirNotion?.(); return; }
+  if (v === 'todo') v = 'rapido';
+  if (v) document.querySelector(`.tabs .tab[data-view="${CSS.escape(v)}"]`)?.click();
+};
 window.iaDesdeEnlace?.();
 abrirVista(location.href);
 window.avAbierto?.(location.href, false);   // 2.12 · anota el aviso que abriste (y lo apaga si tocaste su botón)
