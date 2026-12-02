@@ -5603,7 +5603,7 @@ const fmtFecha = d => { const x = new Date(d + 'T12:00'), t = today(); if (d ===
 const G_API = 'https://tasks.googleapis.com/tasks/v1/';
 // ID de cliente OAuth del proyecto de Google Cloud de la app (es público por diseño; no es un secreto).
 const G_CLIENT = '277700122013-1e7f2kblecbu6e1pebaem9j335e1psqp.apps.googleusercontent.com';
-const gCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem('habit-gtasks')) || {}; } catch {} return { ...c, clientId: c.clientId || G_CLIENT }; };
+const gCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem('habit-gtasks')) || {}; } catch {} if (c.grantOwner && c.grantOwner !== auth?.uid) return { clientId: G_CLIENT }; return { ...c, clientId: c.clientId || G_CLIENT }; };
 const gSetCfg = c => { try { localStorage.setItem('habit-gtasks', JSON.stringify(c)); } catch {} };
 // 2.21.7 (A) · La app Android (android/: un WebView con paquete propio, para que Android cuente su tiempo de uso) se identifica en el
 // user agent. Chrome en Android, sin WebView ni otros navegadores basados en Chromium: ahí se ofrece descargarla.
@@ -5629,6 +5629,21 @@ async function opApkVer() {
 }
 let gSyncing = false, gAutoT = 0;
 const gValid = () => { const c = gCfg(); return c.token && c.exp > Date.now() + 60000; };
+async function gGrantApi(action, datos, uid) {
+  if (!uid || !(await ensureToken()) || auth?.uid !== uid) throw new Error('Entra en tu cuenta de la app para mantener conectado Google Tasks.');
+  const r = await fetch(SUPA_URL + '/functions/v1/google-tasks', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + auth.access_token, apikey: SUPA_KEY,
+      'Content-Type': 'application/json', 'X-Requested-With': 'XmlHttpRequest' },
+    body: JSON.stringify({ action, ...datos }),
+  });
+  const result = await r.json();
+  if (!r.ok) {
+    const mensajes = { invalid_grant: 'Google pide que vuelvas a autorizar Tasks.', consent_required: 'Google no dio el permiso duradero. Revisa el acceso de la app en tu cuenta de Google.',
+      tasks_scope: 'Activa el permiso para Google Tasks.', configuration: 'La conexión duradera aún no está configurada.' };
+    throw Object.assign(new Error(mensajes[result.error] || 'La renovación de Google Tasks no está disponible ahora.'), { code: result.error });
+  }
+  return result;
+}
 function gLoad() {
   return new Promise((res, rej) => {
     if (window.google?.accounts?.oauth2) return res();
@@ -5738,8 +5753,9 @@ async function gToken(interactive, cal = false) {
 // ---------- Google Calendar (calendario principal): ver y crear eventos.
 const CAL_API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 async function gCalFetch(url, opt = {}) {
-  const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + gCfg().token, 'Content-Type': 'application/json' } });
-  if (r.status === 401) { gNatCaduco(); gSetCfg({ ...gCfg(), token: '', exp: 0 }); throw new Error('El permiso de Google caducó. Toca «Conectar Google Calendar».'); }
+  const token = gCfg().token;
+  const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } });
+  if (r.status === 401) { if (gCfg().token === token) { gNatCaduco(); gSetCfg({ ...gCfg(), token: '', exp: 0 }); } throw new Error('El permiso de Google caducó. Toca «Conectar Google Calendar».'); }
   if (r.status === 403) { gSetCfg({ ...gCfg(), cal: false }); throw new Error('Falta el permiso de Calendar. Toca «Conectar Google» y acepta Calendar.'); }
   if (!r.ok) throw new Error(`Google Calendar respondió ${r.status}.`);
   return r.json();
@@ -5773,7 +5789,7 @@ async function gSync(interactive) {
     const tok = await gToken(interactive); if (!tok) return;
     const api = async (path, opt = {}) => {
       const r = await fetch(G_API + path, { ...opt, headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' } });
-      if (r.status === 401) { gNatCaduco(); gSetCfg({ ...gCfg(), token: '', exp: 0 }); throw new Error('El permiso de Google caducó. Vuelve a sincronizar.'); }
+      if (r.status === 401) { if (gCfg().token === tok) { gNatCaduco(); gSetCfg({ ...gCfg(), token: '', exp: 0 }); } throw new Error('El permiso de Google caducó. Vuelve a sincronizar.'); }
       if (!r.ok) throw new Error(`Google respondió ${r.status}.`);
       return r.status === 204 ? null : r.json();
     };
@@ -5859,7 +5875,7 @@ document.addEventListener('click', () => {
     if (c.renovar && gNat()) { if (gRenovarIntento) return; gRenovarIntento = true; gToken(true, !!c.cal).then(t => { if (t) gVivo(true); }).catch(() => {}); return; }
     gNatRenovar(); return;
   }
-  if (!c.ok || gValid() || gRenovarIntento || gSyncing) return;
+  if (!c.ok || c.grantOwner || gValid() || gRenovarIntento || gSyncing) return;
   gRenovarIntento = true;
   gToken(true, !!c.cal).then(t => { if (t) gVivo(true); }).catch(() => {});
 }, true);
@@ -5889,7 +5905,8 @@ function gtasksSheet() {
     if (OP_ANDROID) {   // 2.22.2 (G) · sin el script de Google: revoca por la API de OAuth y Google Play olvida el token
       try { if (c.token) { window.OrgAndroid?.googleOlvidar?.(c.token); fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(c.token), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}); } } catch {}
       gNatFallo = 0; gNatRech = ''; gNatTarde.clear();
-    } else { try { google?.accounts?.oauth2?.revoke?.(c.token, () => {}); } catch {} }
+    } else if (c.grant) { gGrantApi('disconnect', { grant: c.grant }, c.grantOwner).catch(() => toast('Desconectado en este dispositivo. Puedes revocar el permiso en tu cuenta de Google.')); }
+  else { try { google?.accounts?.oauth2?.revoke?.(c.token, () => {}); } catch {} }
     localStorage.removeItem('habit-gtasks'); $('#msg-dialog').close(); renderTareas();
   };
 }
@@ -32924,7 +32941,8 @@ function cxGOff() {
   if (OP_ANDROID) {
     try { if (c.token) { window.OrgAndroid?.googleOlvidar?.(c.token); fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(c.token), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}); } } catch {}
     try { gNatFallo = 0; gNatRech = ''; gNatTarde.clear(); } catch {}
-  } else { try { google?.accounts?.oauth2?.revoke?.(c.token, () => {}); } catch {} }
+  } else if (c.grant) { gGrantApi('disconnect', { grant: c.grant }, c.grantOwner).catch(() => toast('Desconectado en este dispositivo. Puedes revocar el permiso en tu cuenta de Google.')); }
+  else { try { google?.accounts?.oauth2?.revoke?.(c.token, () => {}); } catch {} }
   try { localStorage.removeItem('habit-gtasks'); } catch {}
   cxGCuentaYa = false;
   try { if (view === 'tareas') renderTareas(); } catch {}
@@ -32964,11 +32982,18 @@ function cxAjustesHtml() {
       <div class="set-row"><span>Google Calendar${st(g.cal)}</span>${viejo ? '' : gBtn(g.cal, 's-gcal', 'Traer')}</div>
       ${g.cal.k !== 'ok' && g.cal.paso && !viejo ? `<p class="cx-paso">${esc(g.cal.paso)}</p>` : ''}
       <div class="set-row"><span>Google Tasks${st(g.tasks)}</span>${viejo ? '' : gBtn(g.tasks, 's-gt', 'Ver')}</div>
+      ${!OP_ANDROID && gc.clientId === G_CLIENT ? gc.grant ? '<p class="cx-det">Renovación automática activa</p>' : '<button type="button" class="link" id="s-g-duradero">Mantener Google Tasks conectado</button>' : ''}
       ${gPie}</div>`;
 }
 function cxAjustesWire(aplicar) {
   const B = $('#sheet-body'); if (!B || !B.querySelector('#s-cx')) return;
   const ap = () => { try { aplicar?.(); } catch {} };
+  B.querySelector('#s-g-duradero')?.addEventListener('click', async e => {
+    if (!auth) { ap(); closeSheet(); accountForm('in', () => cxAjustes('google')); return; }
+    const boton = e.currentTarget; boton.disabled = true;
+    try { await gGrantConectar(!!gCfg().cal); cxAjustes('google'); }
+    catch (err) { toast(err.message); } finally { boton.disabled = false; }
+  });
   B.querySelector('#s-nt-traer')?.addEventListener('click', () => { ap(); cxTraerSheet('notion'); });
   B.querySelector('#s-nt-off')?.addEventListener('click', () => { if (!confirm('¿Desconectar Notion en este teléfono?')) return; ap(); ntSetCfg({}); try { renderPizarras(); renderJournal(); } catch {} try { tdRepintar(); } catch {} cxAjustes('notion'); toast('Notion desconectado en este teléfono.'); });
   B.querySelector('#s-cx-cuenta')?.addEventListener('click', () => { ap(); closeSheet(); accountForm('in', cxAbrirNotion); });
@@ -34954,6 +34979,31 @@ const gaHint = () => { const c = gCfg(); const s = String(c.hint || c.cuenta || 
 // Errores que de verdad piden algo tuyo (no la red ni una espera).
 const GA_DURO = ['interaction_required', 'consent_required', 'login_required', 'access_denied', 'necesita_permiso', 'popup_failed_to_open', 'popup_closed', 'invalid_grant'];
 const gaGestoActivo = () => { try { if (navigator.userActivation) return !!navigator.userActivation.isActive; } catch {} return Date.now() - gaUltGesto < 4000; };
+async function gGrantConectar(cal) {
+  const antes = gCfg(), uid = auth?.uid;
+  if (!uid) throw new Error('Entra en tu cuenta de la app para mantener conectado Google Tasks.');
+  await gLoad();
+  const code = await new Promise((resolve, reject) => {
+    const client = google.accounts.oauth2.initCodeClient({ client_id: G_CLIENT, ux_mode: 'popup',
+      scope: 'https://www.googleapis.com/auth/tasks' + (cal ? ' ' + G_CAL : ''), include_granted_scopes: true,
+      ...(gaHint() ? { hint: gaHint() } : {}),
+      callback: r => r.code ? resolve(r.code) : reject(new Error('Google no concedió el permiso.')),
+      error_callback: () => reject(new Error('No se completó el permiso de Google.')),
+    });
+    client.requestCode();
+  });
+  const r = await gGrantApi('connect', { code }, uid);
+  if (auth?.uid !== uid || (antes.ok && !gCfg().ok)) return null;
+  gGrantGuardar(r, uid);
+  gaExito('Conexión duradera de Google Tasks activada.');
+  return r.access_token;
+}
+function gGrantGuardar(r, uid) {
+  const c = gCfg();
+  gSetCfg({ ...c, ok: true, token: r.access_token, exp: Date.now() + r.expires_in * 1000,
+    grant: r.grant, grantOwner: uid, tocar: false, renovar: false,
+    cal: typeof r.scope === 'string' ? r.scope.split(' ').includes(G_CAL) : !!c.cal });
+}
 function gaGuardarTok(r) {
   const c = gCfg(); let cal = !!c.cal;
   try { if (google?.accounts?.oauth2?.hasGrantedAllScopes) cal = google.accounts.oauth2.hasGrantedAllScopes(r, G_CAL) || cal; } catch {}
@@ -34971,12 +35021,25 @@ function gaExito(txt) {
 // Renueva sin pedir nada (si Google lo permite). gesto: dentro de un toque tuyo (en el navegador, la única forma). Devuelve el token o null.
 function gaSilencio(gesto = false) {
   if (gaP) return gaP;
-  const c = gCfg(); if (!c.ok) return Promise.resolve(null);
+  const c = gCfg(); if (!c.ok || (c.grantOwner && !c.grant)) return Promise.resolve(null);
+  if (c.grant && !gesto && Date.now() < gaProx) return Promise.resolve(null);
   if (navigator.onLine === false) return Promise.resolve(null);   // sin red: ni se intenta ni cuenta como fallo
-  if (!OP_ANDROID && !gesto && !gaGestoActivo()) return Promise.resolve(null);   // sin un toque, Google bloquea su ventana: espera al siguiente
+  if (!OP_ANDROID && !c.grant && !gesto && !gaGestoActivo()) return Promise.resolve(null);   // sin un toque, Google bloquea su ventana: espera al siguiente
   const conToque = !!c.tocar;
   gaP = (async () => {
     if (OP_ANDROID) { if (!gNat()) return null; const t = await gNatToken(false, !!c.cal).catch(() => null); return t || { err: gCfg().renovar ? 'necesita_permiso' : 'sin_respuesta' }; }
+    if (c.grant) {
+      try {
+        const r = await gGrantApi('refresh', { grant: c.grant }, c.grantOwner);
+        if (auth?.uid !== c.grantOwner || gCfg().grant !== c.grant) return null;
+        gGrantGuardar(r, c.grantOwner); return r.access_token;
+      } catch (e) {
+        if (e.code === 'invalid_grant' && gCfg().grant === c.grant) {
+          gSetCfg({ ...gCfg(), grant: '', tocar: true, token: '', exp: 0 });
+        }
+        return { err: e.code || 'sin_respuesta' };
+      }
+    }
     try { await gLoad(); } catch { return { err: 'sin_script' }; }
     return await new Promise(res => {
       let fin = false; const done = v => { if (fin) return; fin = true; clearTimeout(t); res(v); };
@@ -34991,6 +35054,7 @@ function gaSilencio(gesto = false) {
     });
   })().then(r => {
     if (typeof r === 'string') { gaExito(conToque ? 'Permiso de Google renovado con un toque.' : 'Permiso de Google renovado solo.'); return r; }
+    if (!gCfg().ok) return null;
     const err = r?.err || ''; gaUltErr = err;
     gaFallos++; gaProx = Date.now() + Math.min(600000, 30000 * 2 ** (gaFallos - 1));
     const c2 = gCfg();
@@ -35006,6 +35070,10 @@ function gaDespues() { gaBanner(); setTimeout(() => { try { if (!gSyncing) gSync
 const GA_MSG = { popup_closed: 'Cerraste la ventana de Google.', access_denied: 'Google no dio el permiso.', tiempo: 'Google no respondió. Prueba otra vez.' };
 gToken = (f => async function (interactive, cal = false) {
   const c = gCfg();
+  if (!OP_ANDROID && interactive && auth?.uid && c.clientId === G_CLIENT && (!c.ok || (c.grantOwner && (!c.grant || (cal && !c.cal))))) {
+    if (!gaInter) gaInter = gGrantConectar(cal || !!c.cal).finally(() => { gaInter = null; });
+    return gaInter;
+  }
   if (!interactive && c.ok && !gValid() && !OP_ANDROID) { const t = await gaSilencio(false); return typeof t === 'string' && (!cal || gCfg().cal) ? t : null; }
   // Renovar con un toque (en el navegador): el mismo permiso de antes, sin pantalla de consentimiento (aunque falte Calendar).
   if (interactive && !OP_ANDROID && c.ok && !gValid() && (!cal || c.cal)) {
@@ -35057,7 +35125,8 @@ function gaTick() {
       gNatToken(false, !!c.cal).then(t => { if (t && gCfg().exp !== c.exp) { gaExito('Permiso de Google renovado solo.'); } else if (!t) { gaFallos++; gaProx = Date.now() + Math.min(600000, 30000 * 2 ** (gaFallos - 1)); const c2 = gCfg(); if (c2.ok && !gValid() && c2.renovar && !c2.tocar && navigator.onLine !== false) { gSetCfg({ ...c2, tocar: true }); cxhPon({ s: 'google', k: 'err', txt: 'Google pide tu permiso otra vez: toca el aviso para seguir conectado.' }); } gaBanner(); } }).catch(() => {});
       return;
     }
-    if (!c.tocar && gaGestoActivo()) gaSilencio(true);
+    if (c.grant) gaSilencio(false);
+    else if (!c.tocar && gaGestoActivo()) gaSilencio(true);
     else gaBanner();
   } catch {}
 }
@@ -35117,9 +35186,9 @@ gtasksSheet = (f => function () {
   try {
     const c = gCfg(); if (!c.ok) return r;
     const M = document.querySelector('#msg-dialog'), off = M?.querySelector('#g-off'); if (!off) return r;
-    M.querySelectorAll('p.meta').forEach(p => { p.innerHTML = p.innerHTML.replace('Los cambios se sincronizan solos mientras el permiso esté activo (una hora); después, un toque aquí lo renueva.', 'Los cambios se sincronizan solos y la conexión se renueva sola.').replace('Google pide tu permiso otra vez: toca «Sincronizar ahora» para renovarlo.', 'Google pide tu permiso otra vez: toca «Sincronizar ahora» para seguir conectado.'); });
+    M.querySelectorAll('p.meta').forEach(p => { p.innerHTML = p.innerHTML.replace('Los cambios se sincronizan solos mientras el permiso esté activo (una hora); después, un toque aquí lo renueva.', (OP_ANDROID || c.grant) ? 'La conexión se renueva automáticamente mientras usas la app.' : 'Para renovar automáticamente, activa «Mantener Google Tasks conectado» en Conexiones.').replace('Google pide tu permiso otra vez: toca «Sincronizar ahora» para renovarlo.', 'Google pide tu permiso otra vez: toca «Sincronizar ahora» para seguir conectado.'); });
     const det = document.createElement('details'); det.className = 'cx-mas';
-    det.innerHTML = '<summary>Más opciones</summary><p class="meta">Tasks queda conectado siempre. Desconectar solo sirve para quitarle a la app el permiso de Google.</p>';
+    det.innerHTML = '<summary>Más opciones</summary><p class="meta">Al desconectar, este dispositivo dejará de sincronizar tus tareas.</p>';
     const f0 = off.onclick; off.onclick = e => { if (!confirm('¿Desconectar Google Tasks en este teléfono? Se deja de sincronizar.')) return; f0?.call(off, e); };
     det.appendChild(off);
     const acc = M.querySelector('.dialog-actions'); acc?.parentNode?.insertBefore(det, acc);
