@@ -1,0 +1,98 @@
+"""Verifica los nombres de hábitos desde el formulario publicado con datos locales."""
+from pathlib import Path
+from shutil import which
+from playwright.sync_api import sync_playwright, expect
+
+APP = "https://app.test/?v=hoy"
+HTML = (Path(__file__).resolve().parents[1] / "index.html").read_text()
+
+
+def probar(browser, ancho):
+    ctx = browser.new_context(viewport={"width": ancho, "height": 844}, service_workers="block",
+                              timezone_id="America/Caracas")
+    p = ctx.new_page()
+    p.set_default_timeout(6000)
+    errores = []
+    p.on("pageerror", lambda e: errores.append(str(e)))
+    p.route("**/*", lambda r: r.fulfill(body=HTML, content_type="text/html") if r.request.url.startswith("https://app.test/?v=") else r.abort())
+    p.clock.set_fixed_time("2026-12-04T15:00:00Z")
+    p.goto(APP)
+    p.locator("#add").click()
+    campo = p.locator("#hb-edit-nombre")
+    vista = p.locator("#hb-nombre-vista")
+    guardar = p.locator("#form button[type=submit]")
+    guardar.click()
+    expect(campo).to_be_focused()
+    campo.fill("Leer 5 páginas")
+    p.locator("#hb-edit-horario > summary").click()
+    p.locator('[data-op="despues"]').click()
+    p.locator('[data-senal="Después del café"]').click()
+    esperado = "Leer 5 páginas después del café"
+    expect(vista).to_contain_text(esperado)
+    guardar.click()
+    expect(p.locator("#form-dialog")).to_be_hidden()
+    assert p.evaluate("state.habits.at(-1).nombre") == esperado
+    p.reload()
+    p.get_by_role("button", name="Editar " + esperado, exact=True).click()
+    expect(campo).to_have_value("Leer 5 páginas")
+    p.locator("#hb-edit-detalles > summary").click()
+    p.locator('[name=lugar]').fill("en el sofá")
+    expect(vista).to_contain_text("Leer 5 páginas en el sofá después del café")
+    p.locator("#hb-nombre-modo").click()
+    campo.fill("Mi lectura")
+    guardar.click()
+    assert p.evaluate("state.habits.at(-1).nombre") == "Mi lectura"
+    p.get_by_role("button", name="Editar Mi lectura", exact=True).click()
+    expect(campo).to_have_value("Mi lectura")
+    expect(vista).to_be_hidden()
+    p.locator("#cancel").click()
+    p.locator("#add-routine").click()
+    campo.fill("Por la mañana")
+    expect(p.locator("#hb-nombre-modo")).to_be_hidden()
+    guardar.click()
+    rutina = p.evaluate("state.habits.at(-1).id")
+    p.locator(f'[data-hv="{rutina}"] .check').click()
+    p.locator(f'[data-act=add-in][data-id="{rutina}"]').click()
+    campo.fill("Meditar")
+    p.locator("#hb-medicion > summary").click()
+    p.locator("#hb-medicion label").filter(has_text="Cronómetro").click()
+    p.locator("[name=meta]").fill("5")
+    expect(vista).to_contain_text("Meditar 5 minutos")
+    guardar.click()
+    assert p.evaluate("state.habits.at(-1).nombre") == "Meditar 5 minutos"
+    p.goto("https://app.test/?v=agenda")
+    p.locator("#ag-hb-ir").click()
+    expect(p.locator("#view-hoy")).to_be_visible()
+    # El acceso de la agenda vuelve a la misma rutina y conserva el nombre.
+    if not p.get_by_role("button", name="Editar Meditar 5 minutos", exact=True).is_visible():
+        p.locator(f'[data-hv="{rutina}"] .check').click()
+    expect(p.get_by_role("button", name="Editar Meditar 5 minutos", exact=True)).to_be_visible()
+    # Solo la versión mínima indicada por la persona también sirve de acción concreta.
+    p.locator("#add").click()
+    p.locator("#hb-edit-detalles > summary").click()
+    p.locator("[name=minima]").fill("Abrir el cuaderno")
+    expect(vista).to_contain_text("Abrir el cuaderno")
+    guardar.click()
+    assert p.evaluate("state.habits.at(-1).nombre") == "Abrir el cuaderno"
+    # La cantidad cero es una regla válida y el título manual conserva su redacción.
+    p.locator("#add").click()
+    campo.fill("Tomar café")
+    p.locator("#hb-medicion > summary").click()
+    p.locator("#hb-edit-meta > summary").click()
+    p.locator("#hb-mt-tipos label").filter(has_text="Como máximo").click()
+    p.locator("#hb-mt-n").fill("0")
+    p.locator("#hb-mt-u").fill("tazas")
+    expect(vista).to_contain_text("Tomar café como máximo 0 tazas al día")
+    guardar.click()
+    assert p.evaluate("state.habits.at(-1).tipoMeta.n") == 0
+    assert not errores, errores
+    ctx.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"))
+        for ancho in [320, 390, 1280]:
+            probar(browser, ancho)
+            print(ancho, "nombres automáticos, manuales, rutina, agenda y recarga", flush=True)
+        browser.close()
