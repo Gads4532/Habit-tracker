@@ -957,7 +957,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.14';
+const APP_VERSION = '2.33.15';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2149,7 +2149,7 @@ const saveAuth = a => {
     if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY);
     authPersistida = true;
   } catch { authPersistida = false; }
-  if (anteriorUid !== a?.uid) { window.ntCuentaSesion?.(); window.gCuentaSesion?.(); }
+  if (anteriorUid !== a?.uid) { window.ntCuentaSesion?.(); window.gCuentaSesion?.(); window.agVistaCuentaSesion?.(); }
 };
 
 async function supa(path, { method = 'GET', body, headers = {}, token } = {}) {
@@ -2175,7 +2175,7 @@ function sesionActual(uid) {
     try {
       const guardada = JSON.parse(localStorage.getItem(AUTH_KEY));
       if (!guardada || guardada.uid !== uid) {
-        auth = null; window.ntCuentaSesion?.(); window.gCuentaSesion?.(); renderAccount(); setSync('local'); return null;
+        auth = null; window.ntCuentaSesion?.(); window.gCuentaSesion?.(); window.agVistaCuentaSesion?.(); renderAccount(); setSync('local'); return null;
       }
       if (guardada.refresh_token !== auth.refresh_token || guardada.access_token !== auth.access_token) auth = guardada;
     } catch { /* Si el almacenamiento está bloqueado, se usa la sesión en memoria. */ }
@@ -32253,11 +32253,74 @@ function agcTipoDe(it) {
 }
 const agcLetra = k => (AGC_TIPOS.find(([x]) => x === k) || ['', '', 'O'])[2];
 const agcNombre = k => (AGC_TIPOS.find(([x]) => x === k) || ['', 'Otra cosa'])[1];
-function agcVista() {
-  try { const v = localStorage.getItem('ag-vista'); return v === 'cal' || v === 'una' ? v : 'lista'; }
-  catch { return 'lista'; }
+// La copia por cuenta permite elegir la vista sin conexión. Solo una elección
+// pendiente se sube; abrir la agenda en otro dispositivo lee la de la cuenta.
+const agVistasMem = new Map(), agVistasEnCurso = new Set();
+function agVistaValida(v) { return ['lista','una','cal'].includes(v); }
+function agVistaCopia(uid) {
+  const clave = 'ag-vista:' + uid, memoria = agVistasMem.get(uid);
+  try {
+    const copia = JSON.parse(localStorage.getItem(clave));
+    if (agVistaValida(copia?.vista) && Number.isSafeInteger(copia.revision) && copia.revision > 0 && !(memoria?.revision > copia.revision)) return copia;
+  } catch {}
+  return memoria;
 }
-function agcVistaPoner(v) { try { localStorage.setItem('ag-vista', v); } catch {} }
+function agVistaGuardar(uid, copia) {
+  agVistasMem.set(uid, copia);
+  try { localStorage.setItem('ag-vista:' + uid, JSON.stringify(copia)); } catch {}
+}
+function agVistaAnterior() {
+  try { const v = localStorage.getItem('ag-vista'); return agVistaValida(v) ? v : null; } catch { return null; }
+}
+function agcVista() {
+  return (auth?.uid && agVistaCopia(auth.uid)?.vista) || agVistaAnterior() || 'lista';
+}
+function agcVistaPoner(vista) {
+  const uid = auth?.uid;
+  if (!uid) { try { localStorage.setItem('ag-vista', vista); } catch {} return; }
+  const revision = Math.max(Date.now(), (agVistaCopia(uid)?.revision || 0) + 1);
+  agVistaGuardar(uid, {vista, revision, pendiente:true});
+  void agVistaSincronizar();
+}
+async function agVistaSincronizar() {
+  const uid = auth?.uid;
+  if (!uid || agVistasEnCurso.has(uid)) return;
+  let copia = agVistaCopia(uid);
+  const anterior = agVistaAnterior();
+  if (anterior) {
+    if (!copia) { copia = {vista:anterior, revision:1, pendiente:true}; agVistaGuardar(uid, copia); }
+    try { localStorage.removeItem('ag-vista'); } catch {}
+  }
+  if (!navigator.onLine) return;
+  agVistasEnCurso.add(uid);
+  let repetir = false;
+  try {
+    if (!(await ensureToken()) || auth?.uid !== uid) return;
+    const token = auth.access_token;
+    const ruta = '/rest/v1/agenda_vistas';
+    const filas = copia?.pendiente
+      ? await supa(ruta + '?select=vista,revision', {method:'POST', token,
+          headers:{Prefer:'resolution=merge-duplicates,return=representation'},
+          body:{user_id:uid, vista:copia.vista, revision:copia.revision}})
+      : await supa(ruta + '?select=vista,revision&user_id=eq.' + encodeURIComponent(uid), {token});
+    if (auth?.uid !== uid) return;
+    const actual = agVistaCopia(uid), remota = filas?.[0];
+    if (actual?.pendiente && (actual.revision !== copia?.revision || actual.vista !== copia?.vista)) { repetir = true; return; }
+    if (!agVistaValida(remota?.vista) || !Number.isSafeInteger(remota.revision) || remota.revision < 1) return;
+    if (actual && actual.revision > remota.revision) return;
+    const previa = agcVista();
+    agVistaGuardar(uid, {vista:remota.vista, revision:remota.revision});
+    if (previa !== remota.vista && agEnVista()) renderAg();
+  } catch { /* La elección pendiente se conserva para el siguiente intento. */ }
+  finally { agVistasEnCurso.delete(uid); if (repetir) void agVistaSincronizar(); }
+}
+window.agVistaCuentaSesion = () => { if (agEnVista()) renderAg(); void agVistaSincronizar(); };
+window.addEventListener('online', agVistaSincronizar);
+window.addEventListener('storage', e => {
+  if (auth?.uid && e.key === 'ag-vista:' + auth.uid && agEnVista()) renderAg();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void agVistaSincronizar(); });
+setInterval(() => { if (!document.hidden && (agEnVista() || (auth?.uid && agVistaCopia(auth.uid)?.pendiente))) void agVistaSincronizar(); }, 30000);
 function agcSegHtml(hoy = false) {
   const v = agcVista(), activa = !hoy && v === 'una' ? 'lista' : v;
   const opciones = [['lista','Lista'], ...(hoy ? [['una','Una a una']] : []), ['cal','Calendario']];
@@ -39506,6 +39569,7 @@ window.opTempUrl?.(location.href);
 setSync('local');
 renderAccount();
 connectCloud();
+window.agVistaCuentaSesion?.();
 // Sin cuenta, la app lo recuerda al abrir (una vez al día) para que nada se quede solo en el teléfono.
 // 2.21 (B) · Ya no salta solo: la tarjeta «Respaldo y sincronización en la nube» del Inicio, arriba, lo abre al tocar.
 </script>
