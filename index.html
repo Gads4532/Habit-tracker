@@ -957,7 +957,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.10';
+const APP_VERSION = '2.33.11';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -5769,7 +5769,7 @@ function pintarPrioridades(editar = false) {
     panel.querySelector(destino)?.focus({ preventScroll: true });
   };
 }
-function renderAll() { if (view === 'prioridades') pintarPrioridades(); try { window.estFechasSync?.(); } catch {} render(); if (view === 'inicio') window.renderInicio?.(); if (view === 'identidad') window.renderIdentidad?.(); if (view === 'metas') window.renderMetas?.(); if (view === 'espiritu') window.renderEspiritu?.(); if (view === 'enfoque') window.renderEnfoque?.(); if (view === 'ia') window.renderIA?.(); if (agEnVista()) window.renderAgendaTab?.(); if (view === 'bloques') window.renderBloques?.(); if (view === 'estudio') window.renderEstudio?.(); if (view === 'journal') window.renderJournal?.(); if (view === 'pizarra') window.renderPizarras?.(); if (view === 'bienestar') window.renderBienestar?.(); if (view === 'cal') renderCal(); if (view === 'tareas') renderTareas(); if (view === 'analisis') renderAnalisis(); }
+function renderAll() { window.agRefrescarSelectorTareas?.(); if (view === 'prioridades') pintarPrioridades(); try { window.estFechasSync?.(); } catch {} render(); if (view === 'inicio') window.renderInicio?.(); if (view === 'identidad') window.renderIdentidad?.(); if (view === 'metas') window.renderMetas?.(); if (view === 'espiritu') window.renderEspiritu?.(); if (view === 'enfoque') window.renderEnfoque?.(); if (view === 'ia') window.renderIA?.(); if (agEnVista()) window.renderAgendaTab?.(); if (view === 'bloques') window.renderBloques?.(); if (view === 'estudio') window.renderEstudio?.(); if (view === 'journal') window.renderJournal?.(); if (view === 'pizarra') window.renderPizarras?.(); if (view === 'bienestar') window.renderBienestar?.(); if (view === 'cal') renderCal(); if (view === 'tareas') renderTareas(); if (view === 'analisis') renderAnalisis(); }
 
 // ---------- Tareas: listas ilimitadas, una tarea por línea, completadas aparte.
 let tareasShowDone = false, justDoneTask = null, newTaskId = null, undoneTask = null, cleanJust = false;
@@ -6031,17 +6031,33 @@ const gBody = x => ({ title: x.titulo, notes: x.detalle || '', due: x.fecha ? x.
 // Regla: lo que cambiaste en la app desde la última sincronización sube a Google; si no, manda lo de Google.
 async function gSync(interactive) {
   if (gSyncing) return;
-  gSyncing = true; if (view === 'tareas') renderTareas();
+  gSyncing = true;
+  let actualizado = false;
+  window.dispatchEvent(new Event('tasks-sincronizando'));
+  if (view === 'tareas') renderTareas();
   try {
-    const tok = await gToken(interactive); if (!tok) return;
+    const uid = auth?.uid, T = state.tareas;
+    const tok = await gToken(interactive); if (!tok || auth?.uid !== uid || T !== state.tareas) return;
     const api = async (path, opt = {}) => {
-      const r = await fetch(G_API + path, { ...opt, headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' } });
+      const r = await fetch(G_API + path, { cache: 'no-store', ...opt, headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' } });
       if (r.status === 401) { if (gCfg().token === tok) { gNatCaduco(); gSetCfg({ ...gCfg(), token: '', exp: 0 }); } throw new Error('El permiso de Google caducó. Vuelve a sincronizar.'); }
       if (!r.ok) throw new Error(`Google respondió ${r.status}.`);
-      return r.status === 204 ? null : r.json();
+      const result = r.status === 204 ? null : await r.json();
+      if (auth?.uid !== uid || T !== state.tareas || !gCfg().ok) throw new Error('Cambió la cuenta o la copia de tareas. Vuelve a actualizar.');
+      return result;
     };
-    const T = state.tareas, dead = new Set(state.borrados);
-    const glists = (await api('users/@me/lists?maxResults=100')).items || [];
+    const dead = new Set(state.borrados);
+    async function paginas(path) {
+      const items = [];
+      let page = '';
+      do {
+        const r = await api(path + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+        items.push(...(r.items || []));
+        page = r.nextPageToken;
+      } while (page);
+      return items;
+    }
+    const glists = await paginas('users/@me/lists?maxResults=100');
     for (const gl of glists) {
       if (dead.has('gl:' + gl.id)) { await api(`users/@me/lists/${gl.id}`, { method: 'DELETE' }); continue; }
       let L = T.listas.find(l => l.gid === gl.id) || (gl === glists[0] && T.listas.find(l => !l.gid && l.id === 'inbox'));
@@ -6051,40 +6067,72 @@ async function gSync(interactive) {
       else L.nombre = gl.title;
       L.gsnap = L.nombre;
     }
-    const vivas = new Set(glists.map(g => g.id));
+    const vivas = new Set(glists.map(g => g.id)), vistos = new Set();
     for (const L of T.listas) {
       if (L.gid && !vivas.has(L.gid) && !dead.has('gl:' + L.gid)) { delete L.gid; delete L.gsnap; }   // borrada en Google: se vuelve a crear
       if (!L.gid) { const gl = await api('users/@me/lists', { method: 'POST', body: JSON.stringify({ title: L.nombre }) }); L.gid = gl.id; L.gsnap = L.nombre; }
     }
     for (const L of T.listas) {
-      const gitems = []; let page = '';
-      do { const r = await api(`lists/${L.gid}/tasks?showCompleted=true&showHidden=true&maxResults=100${page ? '&pageToken=' + page : ''}`); gitems.push(...(r.items || [])); page = r.nextPageToken; } while (page);
-      const seen = new Set();
+      const gitems = await paginas(`lists/${L.gid}/tasks?showCompleted=true&showHidden=true&maxResults=100`);
       for (const g of gitems) {
         if (g.deleted || !g.title) continue;
         if (dead.has('g:' + g.id)) { await api(`lists/${L.gid}/tasks/${g.id}`, { method: 'DELETE' }); continue; }
-        seen.add(g.id);
+        vistos.add(g.id);
         const remote = { titulo: g.title, detalle: g.notes || '', fecha: g.due ? g.due.slice(0, 10) : '', hecha: g.status === 'completed' };
         // 2.20 · Si dos teléfonos importaron la misma tarea con ids distintos, queda una (la que tiene cambios sin subir) y la agenda apunta a ella.
         const xs = T.items.filter(i => i.gid === g.id); let x = xs.find(i => gSnap(i) !== i.gsnap) || xs[0];
         { const ren = new Map(); for (const d of xs) if (d !== x) { T.items = T.items.filter(i => i !== d); ren.set(d.id, x.id); forget(d.id); } tareasRemap(state.enfoque, ren); }
         if (!x) { x = { id: crypto.randomUUID(), gid: g.id, lista: L.id, creado: Date.now(), repite: '', dias: [], ...remote, hechaEn: remote.hecha ? Date.parse(g.completed || '') || Date.now() : 0 }; x.gsnap = gSnap(x); T.items.push(x); continue; }
         x.lista = L.id;
-        if (gSnap(x) !== x.gsnap) await api(`lists/${L.gid}/tasks/${g.id}`, { method: 'PATCH', body: JSON.stringify(gBody(x)) });
-        else { const antes = !!x.hecha; if (remote.hecha && !x.hecha) x.hechaEn = Date.parse(g.completed || '') || Date.now(); /* 2.19 (X) · el día en que de verdad se completó */ if (gSnap({ ...x, ...remote }) !== gSnap(x)) x.mod = Date.now(); Object.assign(x, remote); if (antes !== !!x.hecha) { window.xpDesdeGoogle = true; try { window.estEspejo?.tarea(x, x.hecha); } finally { window.xpDesdeGoogle = false; } window.fbCallado = true; try { if (!x.hecha) window.xmTareaDeshacer?.(x); else if (+x.hechaEn > 0 && dayKey(new Date(+x.hechaEn)) === today()) { try { window.xmTarea?.(x); } catch {} } } finally { window.fbCallado = false; } if (0) { /* 2.22.1 (P) · Google Tasks: sin aviso */ /* 2.21.8 (G) · completada hoy en Google: sus 5 XP, una vez */ } } }   // 2.14.1 (S) · lo marcado en Google marca su pendiente en Estudio
-        x.gsnap = gSnap(x);
+        const local = JSON.parse(gSnap(x)), campos = ['titulo','detalle','fecha','hecha'];
+        const sincronizada = { ...remote };
+        if (gSnap(x) !== x.gsnap) {
+          // Solo suben los campos editados aquí desde la última copia compartida.
+          let base; try { base = JSON.parse(x.gsnap); } catch {}
+          const patch = {}, cuerpo = gBody(x);
+          const propiedades = [['title'], ['notes'], ['due'], ['status','completed']];
+          campos.forEach((k,i) => {
+            if (Array.isArray(base) && local[i] === base[i]) return;
+            sincronizada[k] = local[i];
+            if (local[i] !== remote[k]) for (const prop of propiedades[i]) patch[prop] = cuerpo[prop];
+          });
+          if (Object.keys(patch).length) await api(`lists/${L.gid}/tasks/${g.id}`, { method:'PATCH', body:JSON.stringify(patch) });
+        }
+        const antes = !!x.hecha, actual = JSON.parse(gSnap(x));
+        campos.forEach((k,i) => { if (actual[i] === local[i]) x[k] = sincronizada[k]; });
+        x.gsnap = gSnap(sincronizada);
+        if (gSnap(x) !== JSON.stringify(actual)) x.mod = Date.now();
+        if (antes !== !!x.hecha) {
+          if (x.hecha) x.hechaEn = Date.parse(g.completed || '') || Date.now();
+          window.xpDesdeGoogle = true;
+          try { window.estEspejo?.tarea(x, x.hecha); } finally { window.xpDesdeGoogle = false; }
+          window.fbCallado = true;
+          try {
+            if (!x.hecha) window.xmTareaDeshacer?.(x);
+            else if (dayKey(new Date(x.hechaEn)) === today()) window.xmTarea?.(x);
+          } finally { window.fbCallado = false; }
+        }
       }
-      for (const x of T.items.filter(i => i.lista === L.id)) {
-        if (x.gid && !seen.has(x.gid)) { T.items = T.items.filter(i => i !== x); forget(x.id); }   // borrada en Google
-        else if (!x.gid) { const g = await api(`lists/${L.gid}/tasks`, { method: 'POST', body: JSON.stringify(gBody(x)) }); x.gid = g.id; x.gsnap = gSnap(x); }
+      for (const x of T.items.filter(i => i.lista === L.id && !i.gid)) {
+        const enviado = gSnap(x);
+        const g = await api(`lists/${L.gid}/tasks`, { method:'POST', body:JSON.stringify(gBody(x)) });
+        x.gid = g.id; x.gsnap = enviado; vistos.add(g.id);
       }
     }
-    gSetCfg({ ...gCfg(), ultima: Date.now() });
+    // Una tarea que cambió de lista conserva su id local y su puesto en la agenda.
+    for (const x of T.items.filter(i => i.gid && !vistos.has(i.gid) && T.listas.some(l => l.id === i.lista))) {
+      T.items = T.items.filter(i => i !== x); forget(x.id);
+    }
     save();
+    gSetCfg({ ...gCfg(), ultima: Date.now() });
+    actualizado = true;
   } catch (e) {
     if (interactive) dialogResult('Google Tasks', esc(e.message || 'No se pudo sincronizar.'));
   } finally {
-    gSyncing = false; if (view === 'tareas') renderTareas();
+    gSyncing = false;
+    if (actualizado && agEnVista()) window.renderAgendaTab?.();
+    window.dispatchEvent(new CustomEvent('tasks-actualizadas', {detail:actualizado}));
+    if (view === 'tareas') renderTareas();
   }
 }
 // Tras cada cambio en Tareas, si hay algo nuevo o distinto y el permiso sigue vivo, se sincroniza solo.
@@ -6102,18 +6150,20 @@ function gAuto() {
 let gVivoUlt = 0, gRenovarIntento = false;
 function gVivo(forzar = false) {
   try {
-    const c = gCfg(); if (!c.ok || !gValid() || gSyncing || document.visibilityState !== 'visible') return;
+    const c = gCfg(); if (!c.ok || (!gValid() && !c.grant) || navigator.onLine === false || gSyncing || document.visibilityState !== 'visible') return;
     // Sin interrumpir: escribiendo en algo, o con una hoja o un formulario abiertos, espera a la siguiente vuelta.
     const act = (document.activeElement?.shadowRoot?.activeElement) || document.activeElement;
-    if (act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName)) return;
-    if (document.querySelector('dialog[open]') || document.getElementById('view-overlays')?.shadowRoot?.querySelector('dialog[open]')) return;
+    const hoja = document.getElementById('view-overlays')?.shadowRoot?.querySelector('dialog[open]');
+    if (document.querySelector('dialog[open]') || (hoja && !hoja.querySelector('#aa-tareas'))) return;
+    if (!hoja && act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName)) return;
     const cada = ['tareas', 'agenda', 'iniciativas'].includes(view) ? 15000 : 30000;
     if (!forzar && Date.now() - gVivoUlt < cada) return;
     gVivoUlt = Date.now();
-    gSync(false).then(() => { try { if (agEnVista()) window.renderAgendaTab?.(); if (view === 'inicio') window.renderInicio?.(); } catch {} });
+    gSync(false).then(() => { try { if (view === 'inicio') window.renderInicio?.(); } catch {} });
   } catch {}
 }
 setInterval(() => gVivo(), 5000);
+window.addEventListener('online', () => gVivo(true));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { gRenovarIntento = false; gVivo(true); if (OP_ANDROID) gNatRenovar(); } });
 document.addEventListener('click', () => {
   const c = gCfg();
@@ -13943,6 +13993,39 @@ function orgGuardar() {
 function agCopiarAyer() { orgInit(today()); orgDesdeHist(dayKey(addDays(new Date(), -1))); orgAutoHoras(false); organizarDia(4, true); }
 
 // ---------- Añadir una cosa suelta a la agenda (hábito, tarea, iniciativa u otra cosa), siempre en forma SMART.
+function agTareasDisponibles() {
+  const ya = new Set(agenda().items.filter(it => it.tipo === 'tarea').map(it => it.ref)), hoy = today();
+  const grupo = x => x.fecha === hoy ? 0 : !x.fecha ? 2 : x.fecha < hoy ? 1 : 3;
+  return HT().tareas.items.filter(x => !x.hecha && !ya.has(x.id)).sort((a,b) => {
+    const g = grupo(a), d = g - grupo(b);
+    if (d) return d;
+    if (a.fecha !== b.fecha) return (a.fecha || '').localeCompare(b.fecha || '') * (g === 1 ? -1 : 1);
+    return (b.creado || 0) - (a.creado || 0);
+  });
+}
+function agActualizarTareas(ok) {
+  const filas = $('#aa-tareas');
+  if (!sheet.open || !filas) return;
+  const ts = agTareasDisponibles();
+  const html = ts.length ? tpAgrupar(ts, x => `<button class="row" data-x="${esc(x.id)}"><span class="box"></span><span class="t"><div>${esc(x.titulo)}</div><small>${tpEtqHtml(x)} · ${x.fecha ? fmtFecha(x.fecha) : 'Sin fecha'}</small></span><span class="tag">+</span></button>`) : '<p class="empty">No hay tareas pendientes para añadir.</p>';
+  if (filas._contenido !== html) {
+    const foco = filas.getRootNode().activeElement?.closest('[data-x]')?.dataset.x;
+    filas.innerHTML = html; filas._contenido = html;
+    if (foco) (filas.querySelector('[data-x="' + CSS.escape(foco) + '"]') || $('#aa-actualizar'))?.focus({preventScroll:true});
+  }
+  const c = gCfg(), estado = $('#aa-tareas-sync');
+  if (typeof ok === 'boolean') estado.dataset.fallo = String(!ok);
+  const texto = !c.ok ? 'Google Tasks sin conectar' : navigator.onLine === false ? 'Sin conexión · copia guardada' : gSyncing ? 'Actualizando Google Tasks…' : estado.dataset.fallo === 'true' ? 'No se pudo actualizar · copia guardada' : c.ultima ? 'Última actualización · ' + new Date(c.ultima).toLocaleString('es', {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) : 'Pendiente de sincronizar';
+  const etiqueta = estado.querySelector('small');
+  if (etiqueta.textContent !== texto) etiqueta.textContent = texto;
+  $('#aa-actualizar').textContent = c.ok ? 'Actualizar' : 'Conectar';
+  $('#aa-actualizar').disabled = gSyncing || navigator.onLine === false;
+}
+window.addEventListener('tasks-sincronizando', () => agActualizarTareas());
+window.addEventListener('tasks-actualizadas', e => agActualizarTareas(e.detail));
+window.addEventListener('offline', () => agActualizarTareas(false));
+window.addEventListener('online', () => agActualizarTareas());
+window.agRefrescarSelectorTareas = agActualizarTareas;
 function agAddSheet(tipo = '') {
   if (tipo === 'habito') tipo = '';   // 2.21.4 (S) · los hábitos se crean en Hábitos
   const A = agenda(), s = HT(), en = new Set(A.items.map(it => it.tipo + ':' + it.ref));
@@ -13950,8 +14033,9 @@ function agAddSheet(tipo = '') {
   let cuerpo = '<p class="empty">Elige qué quieres añadir.</p>';
   if (tipo === 'habito') { const habs = s.habits.filter(h => !h.rutina && !en.has('habito:' + h.id)); cuerpo = `${habs.length ? `<div class="rows">${habs.map(h => `<button class="row" data-ha="${esc(h.id)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>${esc(h.nombre)}</div><small>${isSched(h, today()) ? 'Toca hoy' : 'Otro día, pero puede entrar hoy'}${hbCuandoTxt(h) ? ' · ' + esc(hbCuandoTxt(h)) : ''}</small></span><span class="tag">+</span></button>`).join('')}</div>` : ''}
     <details ${habs.length ? '' : 'open'} style="margin-top:14px"><summary class="link" style="cursor:pointer">+ Crear un hábito nuevo</summary>${habFormHtml('ah')}${btcChips('ah-bt')}<div class="actions" style="margin-top:0"><button class="primary" id="aa-crear">Crear y poner hoy</button></div></details>`; }
-  if (tipo === 'tarea') { const p = pendientes(), ts = [...p.due, ...p.sinFecha].filter(x => !en.has('tarea:' + x.id)); cuerpo = `${ts.length ? `<div class="rows">${tpAgrupar(ts.slice(0, 20), x => `<button class="row" data-x="${esc(x.id)}"><span class="box"></span><span class="t"><div>${esc(x.titulo)}</div><small>${tpEtqHtml(x)} · ${x.fecha ? fmtFecha(x.fecha) : 'Sin fecha'}</small></span><span class="tag">+</span></button>`)}</div>` : ''}
-    <details ${ts.length ? '' : 'open'} style="margin-top:14px"><summary class="link" style="cursor:pointer">+ Crear una tarea</summary>${tarFormHtml('at', true, true)}${btcChips('at-bt')}<div class="actions" style="margin-top:0"><button class="primary" id="aa-crear">Crear y poner hoy</button></div></details>`; }
+  if (tipo === 'tarea') cuerpo = `<div id="aa-tareas-sync"><small role="status"></small> <button type="button" class="link" id="aa-actualizar">Actualizar</button></div>
+    <div id="aa-tareas" class="rows"></div>
+    <details style="margin-top:14px"><summary class="link" style="cursor:pointer">+ Crear una tarea</summary>${tarFormHtml('at', true, true)}${btcChips('at-bt')}<div class="actions" style="margin-top:0"><button class="primary" id="aa-crear">Crear y poner hoy</button></div></details>`;
   if (tipo === 'ini') cuerpo = `<div class="rows">${INI4.map(([k, n, d]) => { const x = ini4Semana().items[iniIdx(k)]; return `<button class="row" data-k="${k}"><span class="dot" style="--c:${x.hecho ? 'var(--green)' : x.t ? 'var(--accent)' : 'var(--empty)'}"></span><span class="t"><div>${n}${x.hecho ? ' · <span class="green">hecha</span>' : ''}</div><small>${x.hecho ? 'Hecha hoy: otra de esta categoría entra como extra' : esc(x.t || d)}</small></span><span class="tag">›</span></button>`; }).join('')}</div>`;
   if (tipo === 'libre') cuerpo = `${tarFormHtml('al', true)}<div class="actions" style="margin-top:0"><button class="primary" id="aa-ok">Añadir</button></div>`;
   if (tipo === 'cons') cuerpo = `<p class="note">Se repite: entra sola en tu agenda los días que elijas.</p>${consFormHtml(null)}<div class="actions" style="margin-top:0"><button class="primary" id="aa-cons">Crear</button></div>`;   // 2.21.6 (C)
@@ -13960,9 +14044,22 @@ function agAddSheet(tipo = '') {
   $('#aa-tipos').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) agAddSheet(c.dataset.k); });
   $('#aa-close').onclick = closeSheet;
   const relAa = x => { const v = relChipsLeer(b, 'aa-rel'); if (v && x) relSet(relKeyIt(x), v); };   // 2.21.7 (R)
-  const poner = (t, ref, txt, h, min, extra = {}) => { const nuevo = { id: crypto.randomUUID(), tipo: t, ref, t: txt, h: h || '', min: min || AG_MIN[t], hecho: false, alta: Date.now(), ...extra }; A.items.push(nuevo); relAa(nuevo); if (agQuitado(A, agQuitClave(nuevo))) agQuitMarcar(A, agQuitClave(nuevo), false); { const g = agPestGuardada(); if (g && g !== 'todo') agPestPoner(agPestDe(nuevo)); } guardar(); renderE(); renderAg(); agCompleta(); closeSheet(); toast('En la agenda.'); };
+  const poner = (t, ref, txt, h, min, extra = {}) => { const A = agenda(); const nuevo = { id: crypto.randomUUID(), tipo: t, ref, t: txt, h: h || '', min: min || AG_MIN[t], hecho: false, alta: Date.now(), ...extra }; A.items.push(nuevo); relAa(nuevo); if (agQuitado(A, agQuitClave(nuevo))) agQuitMarcar(A, agQuitClave(nuevo), false); { const g = agPestGuardada(); if (g && g !== 'todo') agPestPoner(agPestDe(nuevo)); } guardar(); renderE(); renderAg(); agCompleta(); closeSheet(); toast('En la agenda.'); };
   b.querySelectorAll('[data-ha]').forEach(x => x.onclick = () => { const h = s.habits.find(y => y.id === x.dataset.ha); poner('habito', h.id, h.nombre, (h.horas || [])[0], h.modo === 'tiempo' ? h.meta : AG_MIN.habito); });
-  b.querySelectorAll('[data-x]').forEach(x => x.onclick = () => { const t = s.tareas.items.find(y => y.id === x.dataset.x); poner('tarea', t.id, t.titulo, t.hora, t.min || AG_MIN.tarea, { exito: t.exito || '', iden: t.iden || '' }); });
+  if (tipo === 'tarea') {
+    agActualizarTareas();
+    const filas = $('#aa-tareas');
+    if (!filas.querySelector('[data-x]')) filas.nextElementSibling.open = true;
+    filas.onclick = e => {
+      const id = e.target.closest('[data-x]')?.dataset.x;
+      if (!id) return;
+      const t = agTareasDisponibles().find(x => x.id === id);
+      if (t) poner('tarea', t.id, t.titulo, t.hora, t.min || AG_MIN.tarea, { exito:t.exito || '', iden:t.iden || '' });
+      else agActualizarTareas();
+    };
+    $('#aa-actualizar').onclick = () => gCfg().ok ? gSync(!gValid() && !gCfg().grant) : cxAjustes('google');
+    if (gCfg().ok && navigator.onLine !== false && !gSyncing) { gVivoUlt = Date.now(); void gSync(false); }
+  }
   b.querySelectorAll('.rows [data-k]').forEach(x => x.onclick = () => { const k = x.dataset.k; iniElegir(k, r => {
     if (!r) return agAddSheet('ini');
     const it = ini4Semana().items[iniIdx(k)];

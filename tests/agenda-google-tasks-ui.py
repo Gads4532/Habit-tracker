@@ -1,0 +1,99 @@
+"""Prueba la hoja real de agenda contra cambios paginados de Google Tasks."""
+from pathlib import Path
+from shutil import which
+from urllib.parse import urlsplit, parse_qs
+
+from playwright.sync_api import expect, sync_playwright
+
+
+HTML = (Path(__file__).resolve().parents[1] / "index.html").read_bytes()
+APP = "https://app.test/?v=agenda"
+
+
+def probar(browser, ancho):
+    ctx = browser.new_context(viewport={"width":ancho, "height":844}, service_workers="block")
+    p = ctx.new_page()
+    errores, escrituras = [], []
+    p.on("pageerror", lambda e: errores.append(str(e)))
+    modo = "inicial"
+    def api(r):
+        ruta = urlsplit(r.request.url)
+        if r.request.url == APP:
+            return r.fulfill(body=HTML, content_type="text/html")
+        if ruta.hostname != "tasks.googleapis.com":
+            return r.fulfill(json={})
+        if modo == "fallo":
+            return r.fulfill(status=503, json={"error":"no disponible"})
+        pagina = parse_qs(ruta.query).get("pageToken", [""])[0]
+        if r.request.method != "GET":
+            escrituras.append((ruta.path,r.request.post_data_json))
+            return r.fulfill(json={})
+        if ruta.path.endswith("/@me/lists"):
+            if pagina == "otra/lista+":
+                return r.fulfill(json={"items":[{"id":"dos","title":"Universidad"}]})
+            return r.fulfill(json={"items":[{"id":"uno","title":"Journaling"}],"nextPageToken":"otra/lista+"})
+        if ruta.path.endswith("/dos/tasks"):
+            return r.fulfill(json={"items":[{"id":"movida","title":"Mover entre listas"}]})
+        assert ruta.path.endswith("/uno/tasks")
+        if pagina == "otra/tarea+":
+            return r.fulfill(json={"items":[{"id":"ultima","title":"Tarea de la segunda página","due":"2031-12-30T00:00:00Z"}]})
+        items = [{"id":"t"+str(i),"title":"Pendiente "+str(i)} for i in range(25)]
+        items.extend([{"id":"cambia","title":"Nombre de Google" if modo=="inicial" else "Nombre más reciente"},
+                      {"id":"hecha","title":"Ya completada","status":"completed"}])
+        if modo == "inicial":
+            items.append({"id":"borrable","title":"Por eliminar"})
+        return r.fulfill(json={"items":items, "nextPageToken":"otra/tarea+"})
+
+    ctx.route("**/*",api)
+    p.goto(APP)
+    p.evaluate("""() => {
+      const T = state.tareas;
+      T.listas = [{id:'inbox',gid:'uno',nombre:'Journaling',gsnap:'Journaling'}];
+      T.items = ['cambia','hecha','borrada','movida'].map(gid => {
+        const x={gid,id:'local-'+gid,lista:'inbox',titulo:'Título guardado '+gid,hecha:false,detalle:'',fecha:''};
+        x.gsnap=gSnap(x); return x;
+      });
+      T.items[1].detalle='Nota editada aquí';
+      gSetCfg({clientId:G_CLIENT,ok:true,token:'prueba',exp:Date.now()+3600000});
+    }""")
+    p.locator("#ag-add").click()
+    filas = p.locator("#aa-tareas")
+    expect(filas.get_by_text("Nombre de Google",exact=True)).to_be_visible()
+    expect(filas.locator("[data-x]")).to_have_count(29)
+    expect(filas.get_by_text("Tarea de la segunda página",exact=True)).to_be_visible()
+    expect(filas.locator('[data-x="local-movida"]')).to_contain_text("Universidad")
+    assert escrituras == [("/tasks/v1/lists/uno/tasks/hecha",{"notes":"Nota editada aquí"})], escrituras
+    assert p.evaluate("state.tareas.items.find(x=>x.gid==='hecha').hecha")
+    expect(filas.locator('[data-x="local-hecha"],[data-x="local-borrada"]')).to_have_count(0)
+    p.get_by_text("+ Crear una tarea",exact=True).click()
+    borrador = p.locator("#at-n")
+    borrador.fill("Conservar este borrador")
+    modo = "cambio"
+    # Entra por el mismo ciclo periódico mientras la persona escribe en la hoja.
+    p.evaluate("gVivoUlt=0")
+    expect(filas.get_by_text("Nombre más reciente",exact=True)).to_be_visible(timeout=12000)
+    expect(filas.get_by_text("Por eliminar",exact=True)).to_have_count(0)
+    expect(borrador).to_have_value("Conservar este borrador")
+    expect(borrador).to_be_focused()
+    modo = "fallo"
+    p.locator("#aa-actualizar").click()
+    expect(p.locator("#aa-tareas-sync")).to_contain_text("copia guardada")
+    expect(filas.get_by_text("Nombre más reciente",exact=True)).to_be_visible(timeout=12000)
+    modo = "cambio"
+    p.locator("#aa-actualizar").click()
+    expect(p.locator("#aa-tareas-sync")).to_contain_text("Última actualización")
+    filas.get_by_text("Nombre más reciente",exact=True).click()
+    p.wait_for_function("state.enfoque.agendaHoy.items.some(x=>x.ref==='local-cambia' && x.t==='Nombre más reciente')")
+    p.reload()
+    assert p.evaluate("state.enfoque.agendaHoy.items.some(x=>x.ref==='local-cambia') && !state.tareas.items.some(x=>x.gid==='borrada')")
+    assert not errores, errores
+    print(ancho, "alta, cambios, borrados, paginación, borrador, error/reintento y recarga",flush=True)
+    ctx.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"))
+        for ancho in [390,1280]:
+            probar(browser, ancho)
+        browser.close()
