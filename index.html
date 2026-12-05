@@ -830,6 +830,8 @@
     <h2 id="form-title">Nuevo hábito</h2>
     <label id="name-label" for="hb-edit-nombre">Nombre</label>
     <input id="hb-edit-nombre" name="nombre" placeholder="Leer 20 páginas" required>
+    <div id="hb-nombrar"><button class="link" type="button" id="hb-nombre-modo" aria-pressed="false">Escribir un nombre propio</button>
+      <p class="meta" id="hb-nombre-vista" aria-live="polite"></p></div>
     <div id="hb-ideas" hidden><p class="meta hb-pista" style="margin-top:10px">Ideas</p><div class="hb-chips"><button type="button" class="chip" data-hb-idea="telefono">Cargar el teléfono fuera del cuarto</button></div></div>
     <p class="meta hb-pista ra-solo-xp" id="hb-gusto" hidden>¿Este lo haces por gusto? Puedes quitarle el XP: sigue contando en tu racha, tus votos y Análisis. <button type="button" class="link" id="hb-gusto-si">Sí, sin XP</button></p>
     <fieldset id="habit-only">
@@ -837,6 +839,7 @@
       <label>Dentro de la rutina</label>
       <select name="padre"></select>
     </div>
+    <details class="hb-edit-group" id="hb-medicion"><summary>Frecuencia y cantidad</summary>
     <label>Frecuencia</label>
     <div class="hb-ch" id="hb-frec" role="radiogroup" aria-label="Frecuencia"><label><input type="radio" name="frec" value="todos" checked>Todos los días</label><label><input type="radio" name="frec" value="algunos">Algunos días</label><label><input type="radio" name="frec" value="semana">Días por semana</label></div>
     <div id="hb-frec-sem" hidden><div class="hb-sem-n"><input id="hb-sem-n" name="semana" type="number" inputmode="numeric" min="1" max="6" value="6" aria-label="Días por semana"><span>días por semana, de lunes a domingo</span></div><p class="meta hb-pista">Al cumplirlos, el resto de la semana sale como ya cumplido.</p></div>
@@ -862,6 +865,7 @@
       <label id="meta-label">Veces al día</label>
       <input name="meta" type="number" inputmode="numeric" min="1" max="999" value="1">
     </div>
+    </details>
     <details class="hb-edit-group" id="hb-edit-horario"><summary>Horario y señal</summary>
     <div id="hb-t-fijo" hidden><p class="hb-t-fijo-l">Después de <b id="hb-t-fijo-n"></b></p>
     <p class="meta hb-pista">Solo el primero de la rutina lleva hora: este empieza al terminar el anterior.</p>
@@ -944,7 +948,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.8';
+const APP_VERSION = '2.33.9';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1609,6 +1613,9 @@ const elapsedOf = h => { const t = state.timers[h.id]; return t ? t.acum + (t.st
 const fmtSec = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function save(opciones) {
   nocheRevisarAlta();
+  for (const h of state.habits) {
+    if (h.accionNombre && !h.rutina) h.nombre = hbNombreConcreto(h, hbPrevio(h));
+  }
   window.avAntesDeGuardar?.();   // 2.12 · avisos: lo que llegó desde una notificación y las horas de los hábitos
   window.xpPenLevantar?.();   // 2.19 (X) · un hábito marcado para un día que ya restó devuelve su XP
   window.mtTrasGuardar?.();
@@ -2984,17 +2991,23 @@ function hbFormWLeer(f, data) {
     const L = hbSemLunes(today()), H = hbSemHistNorm(editing.semanaHist) || [];
     if (!H.some(x => x.hasta === L) && (!editing.creado || editing.creado < L)) data.semanaHist = hbSemHistNorm([...H, { hasta: L, n: hbSemN(editing) }]);
   }
-  const mo = String(data.modo || ''), k = mo.startsWith('mt-') ? mo.slice(3) : '';
-  if (!k) { data.tipoMeta = null; return true; }
+  const tipo = String(data.modo || '');
+  if (!tipo.startsWith('mt-')) { data.tipoMeta = null; return true; }
+  data.tipoMeta = hbMetaDelFormulario(f);
   data.modo = 'check'; data.meta = 1;
+  return !!data.tipoMeta;
+}
+function hbMetaDelFormulario(f) {
+  const modo = f.elements.modo.value;
+  if (!modo.startsWith('mt-')) return null;
+  const k = modo.slice(3);
   const tn = k === 'comb' ? (f.elements.mtcbn.value === 'min' ? 'min' : 'max') : k, hora = f.elements.mth.value;
-  if ((k === 'antes' || k === 'despues' || k === 'comb') && !/^\d\d:\d\d$/.test(hora)) return false;
+  if ((k === 'antes' || k === 'despues' || k === 'comb') && !/^\d\d:\d\d$/.test(hora)) return null;
   const m = { tipo: tn };
   if (k === 'antes' || k === 'despues') m.hora = hora;
   if (tn === 'max' || tn === 'min') { m.n = Math.max(0, Math.min(999, Math.round(+f.elements.mtn.value) || 0)); m.unidad = String(f.elements.mtu.value || ''); }
   if (k === 'comb') m.comb = { tipo: f.elements.mtcbh.value === 'despues' ? 'despues' : 'antes', hora };
-  data.tipoMeta = hbMtNorm(m);
-  return true;
+  return hbMtNorm(m);
 }
 function hbFormWFin(h) { if (!h) return; if (h.semana == null || h.rutina) delete h.semana; if (h.rutina) delete h.semanaHist; if (h.tipoMeta == null || h.rutina) delete h.tipoMeta; }
 
@@ -3581,8 +3594,9 @@ function h2Medio(h) {
     const u = h.modo === 'tiempo' ? `${m} min` : `${m} veces`;
     return { set: { meta: m }, btn: `${h.nombre}: ${u}`, txt: u };
   }
-  const mm = String(h.nombre).match(/(^|\s)(\d+)(?=\s|$)/); if (!mm || +mm[2] < 4) return null;
-  const nombre = h.nombre.replace(mm[0], mm[1] + String(red(+mm[2])));
+  const base = h.accionNombre || h.nombre;
+  const mm = String(base).match(/(^|\s)(\d+)(?=\s|$)/); if (!mm || +mm[2] < 4) return null;
+  const nombre = base.replace(mm[0], mm[1] + String(red(+mm[2])));
   return { set: { nombre }, btn: nombre, txt: `«${nombre}»` };
 }
 function h2RevisionHTML(h) {
@@ -3606,9 +3620,10 @@ function h2HastaLunes(h, cambio) {
 // ---------- Ricitos de Oro de subida (ya existía): «14 días seguidos. ¿Subes un poco desde el lunes?», con fecha.
 function h2Subida(h) {
   if (['veces', 'tiempo'].includes(h.modo)) { const a = h.meta, b = Math.ceil(a * 11 / 10); return { de: String(a), a: String(b), u: h.modo === 'tiempo' ? ' min' : ' veces', set: { meta: b } }; }
-  const m = String(h.nombre).match(/(^|\s)(\d+)(?=\s|$)(?:\s+(\p{L}+))?/u); if (!m || !(+m[2] >= 1)) return null;
+  const base = h.accionNombre || h.nombre;
+  const m = String(base).match(/(^|\s)(\d+)(?=\s|$)(?:\s+(\p{L}+))?/u); if (!m || !(+m[2] >= 1)) return null;
   const b = Math.ceil(+m[2] * 11 / 10);
-  return { de: m[2], a: String(b), u: m[3] ? ' ' + m[3] : '', set: { nombre: h.nombre.replace(m[0], m[0].replace(m[2], String(b))) } };
+  return { de: m[2], a: String(b), u: m[3] ? ' ' + m[3] : '', set: { nombre: base.replace(m[0], m[0].replace(m[2], String(b))) } };
 }
 function hbSubir(h, s = stats(h)) {
   if (h.cambioLunes || h2BajadaActiva(h) || h2Revision(h) || h.graduado) return '';
@@ -3653,7 +3668,7 @@ function h2AlRender() {
   for (const h of state.habits) {
     if (h.rutina) continue;
     const c = h.cambioLunes;
-    if (c && h2Valida(c.desde) && t >= c.desde) { if (+c.meta >= 1) h.meta = Math.round(+c.meta); if (c.nombre) h.nombre = String(c.nombre).slice(0, 80); delete h.cambioLunes; cambio = true; }
+    if (c && h2Valida(c.desde) && t >= c.desde) { if (+c.meta >= 1) h.meta = Math.round(+c.meta); if (c.nombre) { h.nombre = String(c.nombre).slice(0, 80); if (h.accionNombre) h.accionNombre = h.nombre; } delete h.cambioLunes; cambio = true; }
     else if (c && !h2Valida(c.desde)) { delete h.cambioLunes; cambio = true; }
     if (h.graduado && h2Cae14(h)) { h2Desgraduar(h, true); cambio = true; }
   }
@@ -4059,6 +4074,7 @@ function h2FormPistas(e) {
   ver('hb-4dias', ejer && dias < 4 && !h2F.no.has('dias'));
   ver('hb-ejer', ejer && !f.elements.beneficios.value.trim() && !f.elements.contras.value.trim() && !h2F.no.has('ejer'));
   h2Senales();
+  f.elements.nombre.setCustomValidity(''); hbNombreVista();
 }
 function h2FormAbrir() {
   const f = $('#form'); if (!f) return;
@@ -6350,6 +6366,66 @@ function readTime() {
   return `${String(H).padStart(2, '0')}:${$('#h-min').value}`;
 }
 
+// El nombre manual es el texto del usuario. Solo los hábitos con una acción guardada se recomponen.
+function hbNombreConcreto(h, previo) {
+  const accion = String(h.accionNombre || '').trim().replace(/\s+/g, ' ');
+  if (!accion) return '';
+  const partes = [accion.charAt(0).toUpperCase() + accion.slice(1)];
+  const agregar = texto => {
+    if (texto && !partes.join(' ').toLowerCase().includes(texto.toLowerCase())) partes.push(texto);
+  };
+  if (h.tipoMeta && h.tipoMeta.tipo !== 'si') agregar(hbMtRegla(h.tipoMeta).toLowerCase());
+  else if (h.meta > 0 && (h.modo === 'tiempo' || h.modo === 'veces')) {
+    const tiempo = h.modo === 'tiempo';
+    const patron = tiempo ? /\b\d+\s*(?:minutos?|mins?)\b/i : /\b\d+\s*(?:veces|vez)(?: al día)?\b/i;
+    const unidad = tiempo ? (h.meta === 1 ? 'minuto' : 'minutos') : (h.meta === 1 ? 'vez al día' : 'veces al día');
+    const cantidad = h.meta + ' ' + unidad;
+    if (patron.test(accion)) partes[0] = partes[0].replace(patron, cantidad);
+    else agregar(cantidad);
+  }
+  const lugar = String(h.lugar || '').trim();
+  if (lugar) agregar(/^(en|al|a la|a los|a las|junto|sobre|bajo|desde|frente)\b/i.test(lugar) ? lugar[0].toLowerCase()+lugar.slice(1) : 'en ' + lugar);
+  const senal = String(previo ? previo.accionNombre || previo.nombre : h.despuesDe || '').trim();
+  if (senal) agregar(!previo && /^(al|cuando|tras|antes|despu[eé]s|cada|a las?)\b/i.test(senal) ? senal[0].toLowerCase()+senal.slice(1) : 'después de ' + senal[0].toLowerCase()+senal.slice(1));
+  if (!previo && h.horas?.length) agregar('a las ' + h.horas.map(fmtHora).join(' y '));
+  if (h.semana) agregar(h.semana + (h.semana === 1 ? ' día por semana' : ' días por semana'));
+  else if (h.dias?.length && h.dias.length < 7) agregar('· ' + h.dias.map(i => ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'][i]).join(', '));
+  return partes.join(' ');
+}
+function hbNombreVista() {
+  const f = $('#form'), boton = $('#hb-nombre-modo'), auto = boton.getAttribute('aria-pressed') !== 'true';
+  if (formIsRoutine) return;
+  $('#name-label').textContent = auto ? '¿Qué vas a hacer?' : 'Nombre del hábito';
+  boton.textContent = auto ? 'Escribir un nombre propio' : 'Usar nombre automático';
+  const v = $('#hb-nombre-vista');
+  v.hidden = !auto;
+  if (!auto) return;
+  const minima = f.elements.minima.value.trim();
+  const accion = f.elements.nombre.value.trim() || (minima !== h2F.auto && minima !== '2 minutos' ? minima : '');
+  const datos = { accionNombre:accion, modo:f.elements.modo.value, meta:+f.elements.meta.value, lugar:f.elements.lugar.value,
+    despuesDe:f.elements.despuesDe.value, horas:[...new Set([...formHoras, readTime()].filter(Boolean))].sort(), dias:[...f.elements.dias].filter(c=>c.checked).map(c=>+c.value) };
+  datos.tipoMeta = hbMetaDelFormulario(f);
+  const frecuencia = f.elements.frec.value;
+  if (frecuencia !== 'algunos') datos.dias = ALL_DAYS;
+  if (frecuencia === 'semana') datos.semana = Math.max(1, Math.min(6, +f.elements.semana.value || 6));
+  const tras = hbTrasLeer(), id = tras || $('#hb-tras').dataset.ant;
+  const nombre = hbNombreConcreto(datos, state.habits.find(h => h.id === id));
+  v.textContent = nombre ? 'Nombre automático · ' + nombre : '';
+  v.hidden = !nombre;
+}
+$('#hb-edit-nombre').addEventListener('input', e => e.target.setCustomValidity(''));
+$('#hb-nombre-modo').onclick = () => {
+  const btn = $('#hb-nombre-modo'), campo = $('#hb-edit-nombre'), manual = btn.getAttribute('aria-pressed') === 'true';
+  if (manual) {
+    campo.dataset.manual = campo.value;
+    campo.value = campo.dataset.accion || campo.value;
+  } else {
+    campo.dataset.accion = campo.value;
+    campo.value = campo.dataset.manual ?? campo.value;
+  }
+  campo.setCustomValidity('');
+  btn.setAttribute('aria-pressed', String(!manual)); hbNombreVista(); campo.focus();
+};
 function openForm(h = null, { rutina = false, padre = '' } = {}) {
   editing = h;
   formIsRoutine = h ? !!h.rutina : rutina;
@@ -6382,15 +6458,27 @@ function openForm(h = null, { rutina = false, padre = '' } = {}) {
     // Lo nuevo dentro de una rutina toma su color.
     if (padre) f.elements.color.value = state.habits.find(x => x.id === padre).color || '';
   }
+  const campoNombre = f.elements.nombre;
+  delete campoNombre.dataset.manual; delete campoNombre.dataset.accion;
+  $('#hb-nombrar').hidden = formIsRoutine;
+  $('#name-label').textContent = 'Nombre';
+  const manual = !!h && !h.accionNombre;
+  $('#hb-nombre-modo').setAttribute('aria-pressed', String(manual));
+  if (h?.accionNombre) campoNombre.value = h.accionNombre;
+  else if (h?.accionBaseManual) campoNombre.dataset.accion = h.accionBaseManual;
+  campoNombre.required = formIsRoutine;
+  campoNombre.setCustomValidity('');
   setTime('');
   renderHoras(); metaUI(); tintForm();
   hbTrasOpciones(h);   // 2.20.2
   try { hbFormW(formIsRoutine ? null : h); } catch (e) { console.warn('Hoja del hábito (W)', e); }   // 2.22.5 (W) · frecuencia y tipo de meta
   try { window.hbRelForm?.(h); } catch (e) { console.warn('Hoja del hábito (H)', e); }   // 2.22.8 (H) · relevancia
+  $('#hb-medicion').open = !!(h && !h.rutina && (h.tipoMeta || h.modo !== 'check' || h.semana || h.dias?.length < 7));
   $('#hb-edit-meta').open = !!h?.tipoMeta;
   $('#hb-edit-horario').open = ['hora', 'despues'].includes(h2Foco);
   $('#hb-edit-detalles').open = h2Foco === 'solo';
   $('#hb-edit-visual').open = formIsRoutine;
+  hbNombreVista();
   $('#form-dialog').showModal();
   $('#form-dialog').scrollTop = 0;
 }
@@ -6415,6 +6503,11 @@ $('#delete').onclick = () => {
 
 $('#form').addEventListener('submit', e => {
   const f = e.target;
+  const accion = f.elements.nombre.value.trim(), automatico = !formIsRoutine && $('#hb-nombre-modo').getAttribute('aria-pressed') !== 'true';
+  if (!accion && !(automatico && f.elements.minima.value.trim() && f.elements.minima.value.trim() !== '2 minutos' && f.elements.minima.value !== h2F.auto)) {
+    e.preventDefault(); f.elements.nombre.setCustomValidity(automatico ? 'Escribe la acción que quieres realizar.' : 'Escribe un nombre.');
+    f.elements.nombre.reportValidity(); return;
+  }
   const data = Object.fromEntries((formIsRoutine ? ROUTINE_FIELDS : FIELDS).map(k => [k, String(f.elements[k].value).trim()]));
   let relF = 0; try { relF = window.relChipsLeer(f, 'hb-rel'); } catch {}   // 2.22.8 (H)
   if (!formIsRoutine) {
@@ -6431,6 +6524,9 @@ $('#form').addEventListener('submit', e => {
     data.sinXp = !!f.elements.sinXp?.checked;
     data.despues = hbTrasLeer();   // 2.20.2 · después de qué hábito ('' = el anterior de la rutina, '0' = a su hora)
     if (!editing || (editing.recompensa || '') !== data.recompensa) data.recompensaCheck = today();
+    data.accionNombre = automatico ? accion || f.elements.minima.value.trim() : '';
+    data.accionBaseManual = automatico ? '' : f.elements.nombre.dataset.accion || '';
+    if (data.accionNombre) data.nombre = hbNombreConcreto(data, null);
     if (data.padre) open.add(data.padre);
   }
   if (editing) { if (!formIsRoutine && (editing.padre || '') !== (data.padre || '')) { hbPrimeroSale(editing); delete editing.orden; editing.ordenEn = Date.now(); } delete editing.horasOrden; Object.assign(editing, data); }   // 2.21 (M)
@@ -13288,6 +13384,8 @@ function agCrearHabito(d) {
     beneficios: [d.porque || d.nombre], contras: ['Perder el impulso de hoy'], dias: Array.isArray(d.dias) && d.dias.length ? d.dias : [...ALL_DAYS], horas: d.hora ? [d.hora] : [] };
   if (d.extra) Object.assign(h, d.extra);   // 2.12 · H2: la señal («Después de…») elegida al crear
   h.cat = d.cat !== undefined ? catNorm(d.cat) : catSugerir(h.nombre, { iden: h.iden });   // 2.17 (K) · la elegida o la propuesta
+  if (d.nombrePropio) { h.accionBaseManual = d.nombre; h.nombre = d.nombrePropio; }
+  else if (d.nombrePropio === '') h.accionNombre = d.nombre;
   HT().habits.push(h); save(); render(); if (d.bt) btcTras(d.bt, { tipo: 'habito', ref: h.id }); return h;
 }
 function agCrearTarea(d) {
@@ -13326,18 +13424,20 @@ function activarFranjas(body) {
   body.querySelectorAll('.ag-franjas').forEach(c => c.addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (!b) return; const inp = body.querySelector('#' + c.dataset.for); if (inp) { inp.value = b.dataset.h; inp.dispatchEvent(new Event('change')); } c.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); }));
 }
 function habFormHtml(p) {
-  return `<div class="field"><label>S · Hábito (verbo + qué)</label><input id="${p}-n" maxlength="60" placeholder="Leer 10 páginas · Caminar 20 minutos · Orar 5 minutos" data-hbq-n="${p}"></div>
-    <div class="field"><label>T · ¿Cuándo? Elige una señal</label>
+  return `<div class="field"><label for="${p}-n">¿Qué vas a hacer?</label><input id="${p}-n" maxlength="60" placeholder="Leer 10 páginas" data-hbq-n="${p}"></div>
+    <p class="meta" id="${p}-nombre-vista" hidden aria-live="polite"></p>
+    <details><summary>Nombre personalizado</summary><label for="${p}-nombre-propio">Nombre del hábito</label><input id="${p}-nombre-propio" data-hbq-propio="${p}" placeholder="Usar el nombre automático"></details>
+    <details><summary>Horario y otros detalles</summary><div class="field"><label>¿Cuándo?</label>
       <div class="chips" data-hbq-ops="${p}"><button type="button" class="chip" data-op="despues" aria-pressed="false">Después de…</button><button type="button" class="chip on" data-op="hora" aria-pressed="true">A una hora</button></div>
       <div id="${p}-op-despues" hidden style="margin-top:10px"><input id="${p}-dd" maxlength="80" placeholder="Después de cenar" data-hbq-dd="${p}"><div class="chips" style="margin-top:8px">${hbqSenalesHTML(p)}</div>
         <p class="meta amber" id="${p}-antes" hidden style="margin:8px 0 0">Mejor justo después de algo que ya haces sin pensar: «después de cepillarme» arrastra más que «antes de».</p></div>
       <div id="${p}-op-hora" style="margin-top:10px">${horaInput(p + '-h', '')}${franjaChips(p + '-h', '')}</div>
       <p class="meta" style="margin:8px 0 0">Después de algo que ya haces o a una hora fija: las dos funcionan igual. Lo que cuenta es repetir ante la misma señal.</p>
       <p class="meta amber" id="${p}-sincuando" hidden style="margin:6px 0 0">Sin un cuándo, las ganas suelen quedarse en ganas. <button type="button" class="link" data-hbq-sc="${p}">¿Lo atamos a algo que ya haces?</button></p></div>
-    <div class="times"><div class="field"><label>M · Versión de 2 minutos</label><input id="${p}-min" maxlength="60" placeholder="Leer 1 página" data-hbq-min="${p}"></div><div class="field"><label>R · Para qué</label><input id="${p}-por" maxlength="80" placeholder="Pensar con más calma"></div></div>
+    <div class="times"><div class="field"><label>Versión de 2 minutos</label><input id="${p}-min" maxlength="60" placeholder="Leer 1 página" data-hbq-min="${p}"></div><div class="field"><label>Para qué</label><input id="${p}-por" maxlength="80" placeholder="Pensar con más calma"></div></div>
     <p class="meta" id="${p}-minnota" hidden style="margin-top:-8px">La versión de 2 minutos ya está puesta: cámbiala si quieres.</p>
     ${jdChipsHtml(p + '-jd')}${window.cat?.chips?.(p + '-cat', '') || ''}
-    <p class="meta red" id="${p}-err"></p>`;
+    </details><p class="meta red" id="${p}-err"></p>`;
 }
 function habFormLeer(body, p) {
   const q = s => body.querySelector('#' + p + s);
@@ -13345,9 +13445,13 @@ function habFormLeer(body, p) {
   // La versión de 2 minutos nunca queda vacía: si no la escribes, sale del verbo.
   if (nombre && !q('-min').value.trim()) { q('-min').value = hbMinimaDe(nombre); q('-min').dataset.auto = q('-min').value; if (q('-minnota')) q('-minnota').hidden = false; }
   const d = { nombre, hora: q('-h').value, minima: q('-min').value.trim(), porque: q('-por').value.trim(), iden: jdLeerChips(body, p + '-jd') }; d.bt = btcLeer(body, p + '-bt'); d.cat = catLeerOpt(body, p + '-cat');
+  d.nombrePropio = q('-nombre-propio').value.trim();
   if (dd) { d.despuesDe = dd; d.extra = { despuesDe: dd }; }
-  const falta = nPalabras(d.nombre) < 2 ? ['-n', 'S: verbo + qué, por ejemplo «Leer 10 páginas»'] : !(/\d/.test(d.nombre) || d.minima) ? ['-min', 'M: una cantidad en el nombre («10 páginas») o una versión de 2 minutos'] : !d.hora && !dd ? [q('-op-hora')?.hidden && !q('-op-despues')?.hidden ? '-dd' : '-h', 'T: una señal («Después de…») o una hora (toca una franja)'] : !d.porque ? ['-por', 'R: una línea de para qué'] : null;
-  if (falta) { if (falta[0] === '-h' && q('-op-hora')?.hidden) hbqOp(p, 'hora', true); q('-err').textContent = `Falta ${falta[1]}.`; q(falta[0]).focus(); return null; }
+  if (!d.nombre) d.nombre = d.nombrePropio || d.minima;
+  if (!d.nombre) {
+    q('-err').textContent = 'Escribe qué vas a hacer, por ejemplo «Leer 5 páginas».';
+    q('-n').focus(); return null;
+  }
   return d;
 }
 function tarFormHtml(p, conHora, simple = false) {
@@ -14111,7 +14215,9 @@ function agJornadaHtml(jornada) {
   return `<span class="ag-jornada">Jornada ${numero}/${total}<span class="ag-avance">${fecha === today() ? 'Hoy' : 'Ese día'} ${delDia}/${cantidad} sesiones · Ruta ${hechas}/${total}</span></span>`;
 }
 function agTituloEst(it) {
-  const t = String(it?.t || ''); if (!it || it.tipo !== 'estudio') return t;
+  const t = String(it?.t || '');
+  if (it?.tipo === 'habito' && !it.v) return state.habits.find(h => h.id === it.ref)?.nombre || t;
+  if (!it || it.tipo !== 'estudio') return t;
   const b = exBloque(it.ref), m = b && typeof b.materia === 'string' ? b.materia : '';
   return m && t.startsWith(m + ' · ') && t.length > m.length + 3 ? `${t.slice(m.length + 3)} · ${m}` : t;
 }
@@ -17336,6 +17442,12 @@ function pantallaDatosTxt() {
 function hbqSenalesHTML(p) { return h2SenalesDe('', '').map(s => `<button type="button" class="chip" data-hbq-senal="${p}" data-senal="${esc(s)}">${esc(s)}</button>`).join(''); }
 function hbqPistas(p) {
   const q = s => ov.querySelector(`#${p}${s}`), mi = q('-min'), nt = q('-minnota'), dd = q('-dd'), an = q('-antes'), sc = q('-sincuando'), n = q('-n'), h = q('-h');
+  const vista = q('-nombre-vista');
+  if (vista) {
+    const nombre = hbNombreConcreto({ accionNombre:n.value.trim() || mi.value.trim(), despuesDe:dd.value, horas:h.value ? [h.value] : [] });
+    vista.hidden = !nombre || !!q('-nombre-propio').value.trim();
+    vista.textContent = nombre ? 'Nombre automático · ' + nombre : '';
+  }
   if (nt && mi) nt.hidden = !(mi.dataset.auto && mi.value === mi.dataset.auto);
   if (an && dd) an.hidden = !/^\s*antes\b/i.test(dd.value);
   if (sc && n) sc.hidden = !(n.value.trim() && !(dd?.value || '').trim() && !h?.value);   // sin señal ni hora
@@ -17357,7 +17469,7 @@ ov.addEventListener('click', e => {
   const fr = e.target.closest?.('.ag-franjas[data-for] [data-h]');
   if (fr) { const p = fr.closest('.ag-franjas').dataset.for.replace(/-h$/, ''); if (ov.querySelector(`#${p}-n[data-hbq-n]`)) setTimeout(() => hbqPistas(p), 0); }
 });
-const hbqDe = t => t.dataset?.hbqN || t.dataset?.hbqMin || t.dataset?.hbqDd || (/-h$/.test(t.id || '') && ov.querySelector(`#${t.id.slice(0, -2)}-n[data-hbq-n]`) ? t.id.slice(0, -2) : '');
+const hbqDe = t => t.dataset?.hbqPropio || t.dataset?.hbqN || t.dataset?.hbqMin || t.dataset?.hbqDd || (/-h$/.test(t.id || '') && ov.querySelector(`#${t.id.slice(0, -2)}-n[data-hbq-n]`) ? t.id.slice(0, -2) : '');
 ov.addEventListener('change', e => { const p = hbqDe(e.target); if (p) hbqPistas(p); });
 ov.addEventListener('input', e => {
   const t = e.target, p = hbqDe(t); if (!p) return;
