@@ -247,12 +247,10 @@ def enviar_por_tipo(p, proveedor, ids):
         return [sum(nombre.startswith(prefijo) and ids[clave] in (padre.get("database_id"), padre.get("page_id"))
                     for nombre, padre in proveedor.altas) for clave, prefijo in esperados]
 
-    # El final se comprueba por la entrega de estos ejemplos al proveedor, aunque haya otros trabajos en cola.
-    p.expose_function("notionEjemplosEntregados", lambda: all(entregados()))
-    p.wait_for_function("""async () => {
-      await ntaOpc.correr();
-      return await notionEjemplosEntregados() && !!state.enfoque.pizarras.find(b => b.id === 'pizarra-qa')?.notion?.hash;
-    }""", timeout=60000)
+    # La tanda puede estar en curso. Espera al acuse de los ocho envíos en el proveedor simulado.
+    if not all(entregados()):
+        p.wait_for_event("requestfinished", predicate=lambda _: all(entregados()), timeout=60000)
+    p.wait_for_function("""() => !!state.enfoque.pizarras.find(b => b.id === 'pizarra-qa')?.notion?.hash""")
     assert entregados() == [1] * len(esperados), proveedor.altas
     destino = p.evaluate("state.enfoque.pizarras.find(b => b.id === 'pizarra-qa').notion.id")
     imagenes = [bloque["image"] for bloque in proveedor.bloques[destino] if bloque["type"] == "image"]

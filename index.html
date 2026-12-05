@@ -944,7 +944,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.7';
+const APP_VERSION = '2.33.8';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -9571,7 +9571,7 @@ const PZ_PLANTILLAS = {
   semana: ['Mi semana', () => ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map((d, i) => pzZona(-700 + i * 200, -260, 190, 520, d, i % 5))],
   proyecto: ['Proyecto', () => [pzZona(-640, -260, 410, 520, 'Por hacer', 4), pzZona(-205, -260, 410, 520, 'Haciendo', 0), pzZona(230, -260, 410, 520, 'Hecho', 1)]],
 };
-let pzId = null, pzVista = { x: 0, y: 0, k: 1 }, pzModo = 'mover', pzColor = 0, pzHist = [], pzSaveT = 0, pzEdit = null;
+let pzId = null, pzVista = { x: 0, y: 0, k: 1 }, pzModo = 'mover', pzColor = 0, pzSaveT = 0, pzEdit = null;
 const pz = () => ES.pizarras.find(b => b.id === pzId);
 function pzPersistir() {
   if (!pzSaveT) return true;
@@ -9581,7 +9581,39 @@ function pzPersistir() {
 window.addEventListener('pagehide', pzPersistir);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pzPersistir(); });
 function pzGuardar() { const b = pz(); if (b) b.cambiado = Date.now(); clearTimeout(pzSaveT); pzSaveT = setTimeout(pzPersistir, 700); }
-function pzPush() { const b = pz(); if (!b) return; pzHist.push(JSON.stringify(b.els)); if (pzHist.length > 40) pzHist.shift(); const boton = pzW.querySelector('#pz-undo'); if (boton) boton.disabled = false; }
+const pzPasado = [], pzFuturo = [];
+let pzNombreAntes = null;
+const pzCaptura = () => JSON.stringify({ nombre:pz().nombre, els:pz().els });
+function pzActualizarFlechas() {
+  const pendiente = !!(pzEdit?.antes || pzNombreAntes);
+  const undo = pzW.querySelector('#pz-undo'), redo = pzW.querySelector('#pz-redo');
+  if (undo) undo.disabled = !pendiente && !pzPasado.length;
+  if (redo) redo.disabled = pendiente || !pzFuturo.length;
+}
+function pzRegistrar(antes) {
+  if (antes && antes !== pzCaptura()) {
+    pzPasado.push(antes);
+    if (pzPasado.length > 40) pzPasado.shift();
+    pzFuturo.length = 0;
+  }
+  pzActualizarFlechas();
+}
+function pzRecorrer(rehacer) {
+  if (pzR.activeElement?.id === 'pz-name') pzR.activeElement.blur();
+  pzCerrarEdicion();
+  const origen = rehacer ? pzFuturo : pzPasado, destino = rehacer ? pzPasado : pzFuturo;
+  if (!origen.length) return;
+  destino.push(pzCaptura());
+  const { nombre, els } = JSON.parse(origen.pop());
+  Object.assign(pz(), { nombre, els });
+  pzW.querySelector('#pz-name').value = nombre;
+  pzGuardar(); pzPintar(); pzActualizarFlechas();
+  if (!pzR.activeElement) pzW.querySelector('#pz-svg').focus({ preventScroll:true });
+}
+function pzAbrir(id) {
+  pzId = id; pzPasado.length = 0; pzFuturo.length = 0; pzNombreAntes = null;
+  pzEditor(true);
+}
 const pzLineas = t => esc(t).split('\n');
 function pzEl(e) {
   if (e.t === 'zona') return `<g data-id="${esc(e.id)}" data-angulo="${Number(e.angulo) || 0}"><rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="16" fill="${PZ_NOTAS[e.c] || PZ_NOTAS[4]}" fill-opacity=".35" stroke="${PZ_NOTAS[e.c] || PZ_NOTAS[4]}" stroke-width="2"/>
@@ -9654,13 +9686,13 @@ function renderPizarras() {
       <button class="row" id="nt-row"><span class="dot" style="--c:${conectado ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${accionNotion}</div>${conectado && destino?.t ? `<small>${esc(destino.t)}</small>` : ''}</span><span class="tag">›</span></button>
       <button class="row" id="pz-jr"><span class="dot" style="--c:var(--text)"></span><span class="t">Journaling</span><span class="tag">›</span></button>
     </details></div>`;
-  pzW.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { pzId = b.dataset.b; pzHist = []; pzEditor(true); });
+  pzW.querySelectorAll('[data-b]').forEach(b => b.onclick = () => pzAbrir(b.dataset.b));
   pzW.querySelector('#pz-jr').onclick = () => irA('journal');
   pzW.querySelector('#nt-row').onclick = () => notionSheet('pizarras');
   pzW.querySelector('#pz-new').addEventListener('click', e => {
     const c = e.target.closest('[data-p]'); if (!c) return; const [n, f] = PZ_PLANTILLAS[c.dataset.p];
     const b = { id: crypto.randomUUID(), nombre: n, els: f(), cambiado: Date.now() }; ES.pizarras.push(b); guardar();
-    pzId = b.id; pzHist = []; pzEditor(true);
+    pzAbrir(b.id);
   });
 }
 function pzEditor(centrar = false) {
@@ -9677,14 +9709,17 @@ function pzEditor(centrar = false) {
     </div>
     <div class="pz-tools">
       <button class="primary" id="pz-nota">+ Nota</button><button class="chip" id="pz-texto">+ Texto</button>
-      <button class="link" id="pz-undo" ${pzHist.length ? '' : 'disabled'}>Deshacer</button>
-      <details class="pz-opciones pz-instrumentos"><summary>${pzModo === 'mover' ? 'Herramientas' : PZ_MODOS.find(([k]) => k === pzModo)[1]}</summary>
+      <div class="pz-historial" role="group" aria-label="Historial de la pizarra">
+        <button type="button" class="link" id="pz-undo" title="Deshacer" aria-label="Deshacer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2"/></svg></button>
+        <button type="button" class="link" id="pz-redo" title="Rehacer" aria-label="Rehacer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0-6 6v2"/></svg></button>
+      </div>
+      <details class="pz-opciones pz-instrumentos"><summary aria-label="Herramientas de la pizarra" title="Herramientas de la pizarra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h8m4 0h6M3 17h3m4 0h11"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>${pzModo === 'mover' ? 'Herramientas' : PZ_MODOS.find(([k]) => k === pzModo)[1]}</span></summary>
         <div><div class="pz-modos">${PZ_MODOS.map(([k,n]) => `<button data-m="${k}" aria-pressed="${k === pzModo}">${k === 'nota' || k === 'texto' ? 'Colocar ' + n.toLowerCase() : n}</button>`).join('')}</div>
         ${pzModo === 'mover' || pzModo === 'borrar' ? '' : `<div class="pz-cols" aria-label="Color de la herramienta">${pzPaleta(pzModo).map((c,i) => `<button type="button" class="pz-col" data-c="${i}" aria-pressed="${i === pzColor}" aria-label="${pzColorNombre(pzModo)[i]}" style="--pz-color:${c}"></button>`).join('')}</div>`}</div>
       </details>
     </div>
     <div class="pz-lienzo">
-      <svg id="pz-svg" class="pz-svg m-${pzModo}" aria-label="Lienzo de la pizarra"><g id="pz-g"></g></svg>
+      <svg id="pz-svg" class="pz-svg m-${pzModo}" tabindex="-1" aria-label="Lienzo de la pizarra"><g id="pz-g"></g></svg>
       <textarea id="pz-txt" aria-label="Texto del elemento" placeholder="Escribe aquí…" hidden></textarea>
     </div>
     <div class="pz-edit" id="pz-edit" hidden>
@@ -9701,13 +9736,34 @@ function pzEditor(centrar = false) {
   nombre.onfocus = () => { pzCerrarEdicion(); nombre.select(); };
   nombre.oninput = () => {
     const actual = pz(), nuevo = nombre.value.trim();
-    if (actual && nuevo && nuevo !== actual.nombre) { actual.nombre = nuevo; pzGuardar(); }
+    if (actual && nuevo && nuevo !== actual.nombre) {
+      pzNombreAntes ??= pzCaptura();
+      actual.nombre = nuevo; pzGuardar(); pzActualizarFlechas();
+    }
   };
-  nombre.onblur = () => { if (pz()) nombre.value = pz().nombre; };
-  nombre.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) nombre.blur(); };
+  nombre.onblur = () => {
+    if (!pz()) return;
+    nombre.value = pz().nombre;
+    const antes = pzNombreAntes; pzNombreAntes = null; pzRegistrar(antes);
+  };
+  nombre.onkeydown = ev => {
+    if (ev.isComposing) return;
+    if (ev.key === 'Escape' && pzNombreAntes) { pz().nombre = JSON.parse(pzNombreAntes).nombre; pzGuardar(); }
+    if (ev.key === 'Enter' || ev.key === 'Escape') {
+      ev.preventDefault(); nombre.blur(); svg.focus({ preventScroll:true });
+    }
+  };
   q('#pz-save').onclick = () => { if (pzGuardarAhora()) pzCerrarEdicion(); };
   q('#pz-back').onclick = () => { if (!pzGuardarAhora(false)) return; pzCerrarEdicion(); pzId = null; renderPizarras(); };
-  q('#pz-undo').onclick = () => { pzCerrarEdicion(); const s = pzHist.pop(); if (s) { pz().els = JSON.parse(s); pzGuardar(); pzPintar(); } q('#pz-undo').disabled = !pzHist.length; };
+  q('#pz-undo').onclick = () => pzRecorrer(false);
+  q('#pz-redo').onclick = () => pzRecorrer(true);
+  pzActualizarFlechas();
+  q('.pz').addEventListener('keydown', ev => {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.isComposing || ev.target.closest('input,textarea,[contenteditable=true]')) return;
+    const tecla = ev.key.toLowerCase();
+    if (tecla !== 'z' && !(ev.ctrlKey && tecla === 'y')) return;
+    ev.preventDefault(); pzRecorrer(tecla === 'y' || ev.shiftKey);
+  });
   q('#pz-fit').onclick = () => { q('#pz-fit').closest('details').open = false; pzCerrarEdicion(); pzCentrar(); };
   q('#pz-nt').onclick = e => { e.target.closest('details').open = false; pzCerrarEdicion(); pzEnviarNotion(pz(), e.target); };
   q('#pz-del').onclick = () => { if (!confirm(`¿Borrar la pizarra «${pz().nombre}»?`)) return; pzCerrarEdicion(); forget(pzId); ES.pizarras = ES.pizarras.filter(x => x.id !== pzId); pzId = null; guardar(); renderPizarras(); };
@@ -9735,22 +9791,26 @@ function pzEditor(centrar = false) {
   q('#pz-txt').oninput = ev => pzCambiar({ txt:ev.target.value });
   q('#pz-txt').onkeydown = ev => {
     if (ev.isComposing) return;
-    if ((ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) || ev.key === 'Escape') { ev.preventDefault(); q('#pz-eok').click(); }
+    if (ev.key === 'Escape') { ev.preventDefault(); q('#pz-ecan').click(); }
+    else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); q('#pz-eok').click(); }
   };
   q('#pz-eok').onclick = () => { const id = pzEdit?.id; pzCerrarEdicion(); pzFoco(id); };
   q('#pz-ecan').onclick = () => {
     const ed = pzEdit;
-    if (ed?.cambios) {
+    if (ed?.antes) {
       const i = pz().els.findIndex(el => el.id === ed.id);
       if (i >= 0) { if (ed.anterior) pz().els[i] = ed.anterior; else pz().els.splice(i,1); }
-      pzHist.pop(); pzGuardar();
+      ed.antes = null; pzGuardar();
     }
     pzCerrarEdicion(); pzFoco(ed?.id);
   };
   q('#pz-edel').onclick = () => {
     if (!pzEdit?.anterior) return;
-    pzPush(); pz().els = pz().els.filter(x => x.id !== pzEdit.id);
-    pzGuardar(); pzCerrarEdicion(); pzFoco();
+    const id = pzEdit.id;
+    pzCerrarEdicion();
+    const antes = pzCaptura();
+    pz().els = pz().els.filter(x => x.id !== id);
+    pzRegistrar(antes); pzGuardar(); pzPintar(); pzFoco();
   };
   q('#pz-grados').oninput = ev => {
     q('#pz-angulo').value = ev.target.value + '°'; pzCambiar({ angulo:Number(ev.target.value) });
@@ -9781,11 +9841,12 @@ function pzFoco(id) {
 }
 function pzCerrarEdicion() {
   if (!pzEdit) return;
+  const antes = pzEdit.antes;
   pzEdit = null;
   pzW.querySelector('#pz-txt').hidden = true;
   pzW.querySelector('#pz-edit').hidden = true;
   pzW.querySelector('.pz-formato').open = false;
-  pzW.querySelector('#pz-undo').disabled = !pzHist.length;
+  pzRegistrar(antes);
   pzPintar();
 }
 function pzCambiar(cambios) {
@@ -9796,12 +9857,12 @@ function pzCambiar(cambios) {
   if (!ed.anterior && !ed.borrador.txt.trim()) {
     if (actual) {
       b.els = b.els.filter(el => el.id !== ed.id);
-      if (ed.cambios) pzHist.pop();
-      ed.cambios = false; pzGuardar(); pzPintar();
+      ed.antes = null; pzActualizarFlechas(); pzGuardar(); pzPintar();
     } else pzSituarTexto();
     return;
   }
-  if (!ed.cambios) { pzPush(); ed.cambios = true; }
+  if (actual && Object.entries(cambios).every(([k,v]) => actual[k] === v || (k === 'angulo' && !actual[k] && !v))) return;
+  ed.antes ??= pzCaptura();
   if (!actual) { actual = { ...ed.borrador }; b.els.push(actual); }
   else Object.assign(actual, cambios);
   if (actual.t === 'nota' && 'txt' in cambios) {
@@ -9809,7 +9870,8 @@ function pzCambiar(cambios) {
     const lineas = actual.txt.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / ancho)), 0);
     actual.h = Math.max(ed.anterior?.h || 110, 22 + lineas * 21);
   }
-  pzGuardar(); pzPintar();
+  if (ed.anterior && JSON.stringify(actual) === JSON.stringify(ed.anterior)) ed.antes = null;
+  pzActualizarFlechas(); pzGuardar(); pzPintar();
 }
 function pzSituarTexto() {
   if (!pzEdit) return;
@@ -9827,7 +9889,7 @@ function pzEditar(e) {
   if (pzEdit?.id === e.id) return;
   pzCerrarEdicion();
   const actual = pz().els.find(el => el.id === e.id);
-  pzEdit = { id:e.id, anterior:actual ? { ...actual } : null, borrador:{ ...e }, cambios:false };
+  pzEdit = { id:e.id, anterior:actual ? { ...actual } : null, borrador:{ ...e }, antes:null };
   const q = s => pzW.querySelector(s), ta = q('#pz-txt');
   q('.pz-instrumentos').open = false;
   q('#pz-edit').hidden = false;
@@ -9847,22 +9909,33 @@ function pzEventos(svg) {
   const ptrs = new Map(); let op = null, pinch = null;
   const mundo = (cx, cy) => { const r = svg.getBoundingClientRect(); return [Math.round((cx - r.left - pzVista.x) / pzVista.k), Math.round((cy - r.top - pzVista.y) / pzVista.k)]; };
   const idEn = (cx, cy) => { const el = pzR.elementFromPoint(cx, cy); return el?.closest?.('[data-id]')?.dataset.id; };
+  const borrar = id => {
+    const b = pz(), i = b.els.findIndex(el => el.id === id);
+    if (i < 0) return;
+    op.antes ??= pzCaptura();
+    b.els.splice(i, 1); pzPintarPronto();
+  };
+  const cancelarGesto = () => {
+    if (op?.antes) { pz().els = JSON.parse(op.antes).els; pzGuardar(); }
+    op = null; pzPintarPronto();
+  };
   svg.addEventListener('pointerdown', ev => {
     const idInicial = ev.target.closest?.('[data-id]')?.dataset.id;
     pzCerrarEdicion();
     for (const menu of pzW.querySelectorAll('details[open]')) menu.open = false;
     svg.setPointerCapture(ev.pointerId); ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
     const b = pz();
+    if (ptrs.size > 2) return;
     if (ptrs.size === 2) {
-      if (op?.cur && op.nuevo) b.els = b.els.filter(x => x !== op.cur);   // un segundo dedo cancela el trazo
+      cancelarGesto();
       const [a, c] = [...ptrs.values()], mid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
-      pinch = { d: Math.hypot(a[0] - c[0], a[1] - c[1]), k: pzVista.k, w: mundo(...mid) }; op = null; return;
+      pinch = { d: Math.hypot(a[0] - c[0], a[1] - c[1]), k: pzVista.k, w: mundo(...mid) }; return;
     }
     const [x, y] = mundo(ev.clientX, ev.clientY), el = b.els.find(e => e.id === idInicial);
     op = { sx: ev.clientX, sy: ev.clientY, x, y, movido: false, el, vx: pzVista.x, vy: pzVista.y };
-    if (pzModo === 'lapiz') { pzPush(); op.cur = { id: pzNid(), t: 'trazo', p: [x, y], c: pzColor, g: 3 }; op.nuevo = true; b.els.push(op.cur); }
-    if (pzModo === 'flecha') { pzPush(); op.cur = pzFlecha(x, y, x, y, pzColor); op.nuevo = true; b.els.push(op.cur); }
-    if (pzModo === 'borrar' && el) { pzPush(); b.els = b.els.filter(e => e !== el); pzGuardar(); pzPintar(); }
+    if (pzModo === 'lapiz') { op.antes = pzCaptura(); op.cur = { id: pzNid(), t: 'trazo', p: [x, y], c: pzColor, g: 3 }; b.els.push(op.cur); }
+    if (pzModo === 'flecha') { op.antes = pzCaptura(); op.cur = pzFlecha(x, y, x, y, pzColor); b.els.push(op.cur); }
+    if (pzModo === 'borrar' && el) borrar(el.id);
   });
   svg.addEventListener('pointermove', ev => {
     if (!ptrs.has(ev.pointerId)) return; ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
@@ -9877,12 +9950,12 @@ function pzEventos(svg) {
     const [x, y] = mundo(ev.clientX, ev.clientY);
     if (pzModo === 'lapiz' && op.cur) { const p = op.cur.p; if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) >= 3 / pzVista.k) p.push(x, y); }
     else if (pzModo === 'flecha' && op.cur) { op.cur.x2 = x; op.cur.y2 = y; }
-    else if (pzModo === 'borrar') { const id = idEn(ev.clientX, ev.clientY); if (id) { b.els = b.els.filter(e => e.id !== id); pzGuardar(); } }
+    else if (pzModo === 'borrar') borrar(idEn(ev.clientX, ev.clientY));
     else if (pzModo === 'mover' && op.movido) {
       if (op.el) {
         const actual = b.els.find(e => e.id === op.el.id);
         if (!actual) return;
-        if (!op.empujado) { pzPush(); op.empujado = true; }
+        op.antes ??= pzCaptura();
         pzDesplazar(actual, x - op.x, y - op.y); op.x = x; op.y = y;
       }
       else { pzVista.x = op.vx + ev.clientX - op.sx; pzVista.y = op.vy + ev.clientY - op.sy; }
@@ -9900,22 +9973,24 @@ function pzEventos(svg) {
       pzEditar(e);
     }
     if (!o.movido && pzModo === 'mover' && o.el) pzEditar(o.el);
-    if (o.cur || o.empujado) pzGuardar();
+    if (o.antes) { pzRegistrar(o.antes); pzGuardar(); }
     pzPintar();
   };
   svg.addEventListener('keydown', ev => {
     const id = ev.target.closest('[data-id]')?.dataset.id, e = pz().els.find(el => el.id === id); if (!e) return;
     if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pzEditar(e); return; }
     const d = { ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1] }[ev.key]; if (!d) return;
-    ev.preventDefault(); if (!ev.repeat) pzPush();
-    const paso = ev.shiftKey ? 30 : 10; pzDesplazar(e, d[0] * paso, d[1] * paso); pzGuardar(); pzPintar(); pzFoco(id);
+    ev.preventDefault();
+    const antes = ev.repeat ? null : pzCaptura(), paso = ev.shiftKey ? 30 : 10;
+    pzDesplazar(e, d[0] * paso, d[1] * paso);
+    if (antes) pzRegistrar(antes);
+    pzGuardar(); pzPintar(); pzFoco(id);
   });
   svg.addEventListener('pointerup', fin);
   svg.addEventListener('pointercancel', ev => {
     ptrs.delete(ev.pointerId);
-    if (op?.nuevo && op.cur) pz().els = pz().els.filter(e => e !== op.cur);
-    else if (op?.empujado) pzGuardar();
-    pinch = null; op = null; pzPintarPronto();
+    cancelarGesto();
+    pinch = null;
   });
   svg.addEventListener('wheel', ev => { ev.preventDefault(); const r = svg.getBoundingClientRect(), w = mundo(ev.clientX, ev.clientY);
     pzVista.k = Math.max(.2, Math.min(4, pzVista.k * (ev.deltaY < 0 ? 1.1 : 1 / 1.1))); pzVista.x = ev.clientX - r.left - w[0] * pzVista.k; pzVista.y = ev.clientY - r.top - w[1] * pzVista.k; pzPintarPronto(); }, { passive: false });
@@ -9951,6 +10026,9 @@ pzStyle.textContent = ENFOQUE_CSS + `
   .pz input.pz-name { flex:1; min-width:0; width:8ch; margin:0; padding:6px; border:1px solid transparent; border-radius:6px; color:var(--text); background:transparent; font:600 1rem var(--font); text-overflow:ellipsis; }
   .pz input.pz-name:hover, .pz input.pz-name:focus { border-color:var(--line); }
   .pz-tools { border-bottom:1px solid var(--line); }
+  .pz-historial { display:flex; flex:none; }
+  .pz-historial button { display:grid; place-items:center; width:44px; min-height:44px; padding:0; }
+  .pz-historial svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .pz-tools .primary, .pz-tools .chip, .pz-edit .primary { white-space:nowrap; padding:6px 12px; font-size:.9rem; }
   .pz button:disabled { opacity:.45; }
   .pz-opciones { position:relative; }
@@ -9961,6 +10039,7 @@ pzStyle.textContent = ENFOQUE_CSS + `
   .pz-opciones > div { position:absolute; right:0; top:100%; min-width:165px; max-width:calc(100vw - 24px); padding:6px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 22px rgb(0 0 0 / .2); z-index:4; }
   .pz-opciones > div button:not(.pz-col) { display:block; width:100%; padding:6px 10px; text-align:left; }
   .pz-instrumentos { margin-left:auto; }
+  .pz-instrumentos summary svg { display:none; width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
   .pz-modos [aria-pressed=true] { font-weight:700; text-decoration:underline; }
   .pz-lienzo { position:relative; min-height:0; flex:1; overflow:hidden; }
   .pz-svg { width:100%; height:100%; touch-action:none; display:block; color:var(--text); background-image:radial-gradient(circle,var(--line) 1px,transparent 1.2px); background-size:22px 22px; }
@@ -9988,6 +10067,9 @@ pzStyle.textContent = ENFOQUE_CSS + `
   }
   @media(max-width:365px) {
     .pz-tools .primary, .pz-tools .chip { padding-inline:8px; }
+    .pz-instrumentos summary { width:44px; min-height:44px; justify-content:center; }
+    .pz-instrumentos summary svg { display:block; }
+    .pz-instrumentos summary span, .pz-instrumentos summary::after { display:none; }
     .pz-archivo summary { justify-content:center; min-width:36px; }
     .pz-archivo summary span { display:none; }
     .pz-archivo summary::after { content:'•••'; }
@@ -36303,9 +36385,11 @@ function gGrantEstado(uid) {
   return consulta.promesa;
 }
 async function gCuentaRestaurar(estado) {
-  const uid = auth?.uid, antes = gCfg(), epoch = gCuentaEpoch;
+  const uid = auth?.uid;
+  if (!uid) return;
+  const antes = gCfg(), epoch = gCuentaEpoch;
   const intervalo = gCuentaInfo?.uid === uid && !gCuentaInfo.configured ? 900000 : 60000;
-  if (!uid || antes.clientId !== G_CLIENT || navigator.onLine === false || document.hidden || (!estado && Date.now() - gCuentaUltima < intervalo)) return;
+  if (antes.clientId !== G_CLIENT || navigator.onLine === false || document.hidden || (!estado && Date.now() - gCuentaUltima < intervalo)) return;
   gCuentaUltima = Date.now();
   try {
     const r = estado || await gGrantEstado(uid);
