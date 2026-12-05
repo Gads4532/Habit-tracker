@@ -944,7 +944,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.6';
+const APP_VERSION = '2.33.7';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -7232,7 +7232,7 @@ function showSheet(html) {
   if (!sheet.open) sheet.showModal();
   const cuerpo = $('#sheet-body');
   hechoMontar(sheet, cuerpo);   // 2.17.2 (H)
-  if (cuerpo.querySelector('#s-nt, #nw-entrar, #nt-tok, #nw-pags, .nw-pasos, #nt-avz')) {
+  if (cuerpo.querySelector('#s-nt, #nw-entrar, #nt-tok, #nw-pags, #nw-auto, #nt-avz')) {
     cuerpo.scrollTop = 0; sheet.scrollTop = 0;
   }
 }
@@ -9574,13 +9574,14 @@ const PZ_PLANTILLAS = {
 let pzId = null, pzVista = { x: 0, y: 0, k: 1 }, pzModo = 'mover', pzColor = 0, pzHist = [], pzSaveT = 0, pzEdit = null;
 const pz = () => ES.pizarras.find(b => b.id === pzId);
 function pzPersistir() {
-  if (!pzSaveT) return;
-  clearTimeout(pzSaveT); pzSaveT = 0; guardar();
+  if (!pzSaveT) return true;
+  clearTimeout(pzSaveT); pzSaveT = 0;
+  return pzGuardarAhora(false);
 }
 window.addEventListener('pagehide', pzPersistir);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pzPersistir(); });
 function pzGuardar() { const b = pz(); if (b) b.cambiado = Date.now(); clearTimeout(pzSaveT); pzSaveT = setTimeout(pzPersistir, 700); }
-function pzPush() { const b = pz(); if (!b) return; pzHist.push(JSON.stringify(b.els)); if (pzHist.length > 40) pzHist.shift(); }
+function pzPush() { const b = pz(); if (!b) return; pzHist.push(JSON.stringify(b.els)); if (pzHist.length > 40) pzHist.shift(); const boton = pzW.querySelector('#pz-undo'); if (boton) boton.disabled = false; }
 const pzLineas = t => esc(t).split('\n');
 function pzEl(e) {
   if (e.t === 'zona') return `<g data-id="${esc(e.id)}" data-angulo="${Number(e.angulo) || 0}"><rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="16" fill="${PZ_NOTAS[e.c] || PZ_NOTAS[4]}" fill-opacity=".35" stroke="${PZ_NOTAS[e.c] || PZ_NOTAS[4]}" stroke-width="2"/>
@@ -9600,12 +9601,20 @@ function pzPintar() {
   const g = pzW.querySelector('#pz-g'), b = pz(); if (!g || !b) return;
   g.setAttribute('transform', `translate(${pzVista.x} ${pzVista.y}) scale(${pzVista.k})`);
   g.innerHTML = b.els.map(pzEl).join('');
+  const elementos = new Map(b.els.map(e => [e.id, e]));
   for (const el of g.children) {
+    const e = elementos.get(el.dataset.id);
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-keyshortcuts', 'Enter ArrowLeft ArrowRight ArrowUp ArrowDown');
+    el.setAttribute('aria-label', e?.txt || ({ trazo:'Dibujo', flecha:'Flecha', nota:'Nota', texto:'Texto', zona:'Zona' }[e?.t] || 'Elemento'));
+    if (pzEdit?.id === e?.id) el.classList.add('pz-seleccion');
     const angulo = Number(el.dataset.angulo);
     if (!angulo) continue;
     const caja = el.getBBox();
     el.setAttribute('transform', `rotate(${angulo} ${caja.x + caja.width / 2} ${caja.y + caja.height / 2})`);
   }
+  pzSituarTexto();
 }
 let pzRaf = 0; const pzPintarPronto = () => { if (!pzRaf) pzRaf = requestAnimationFrame(() => { pzRaf = 0; pzPintar(); }); };
 function pzCentrar() {
@@ -9620,22 +9629,31 @@ function pzCentrar() {
 }
 function renderPizarras() {
   if (pzId && pz()) {
-    if (pzEdit && pzW.querySelector('#pz-edit:not([hidden])')) return;
-    return pzEditor();
+    if (pzEdit || pzR.activeElement?.id === 'pz-name') return;
+    const nombre = pzW.querySelector('#pz-name');
+    if (!nombre) return pzEditor();
+    nombre.value = pz().nombre;
+    // Keep the SVG itself while refreshing so a live drag retains pointer capture.
+    return pzPintar();
   }
-  pzId = null;
+  pzId = null; pzEdit = null;
   pzHost.removeAttribute('data-lienzo');
   const L = [...ES.pizarras].sort((a, c) => (c.cambiado || 0) - (a.cambiado || 0));
+  const config = ntCfg(), destino = ntDest('pizarras', config), conectado = !!config.token && config.malo?.k !== 'secreto';
+  const accionNotion = !conectado ? 'Conectar Notion' : destino ? 'Notion conectado' : 'Organizar destino de pizarras';
   pzW.innerHTML = `<div class="enf">
-    <button class="row" id="pz-jr" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:var(--text)"></span><span class="t"><div>Journaling</div><small>Tiene su propia pestaña: cada entrada va directo a tu Notion</small></span><span class="tag">›</span></button>
-    <button class="row" id="nt-row" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:${ntOk() ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${ntOk() ? 'Notion conectado' : 'Conectar Notion'}</div><small>${ntOk() ? `Destino: ${esc(ntCfg().pageTitle || '')}` : 'Para enviar el diario y las pizarras directo'}</small></span><span class="tag">›</span></button>
-    <h3>Pizarras</h3>
-    <p class="note" style="margin-bottom:8px">Ordena ideas con notas, texto, dibujos y flechas. Se guardan en tu cuenta.</p>
-    ${L.length ? `<div class="rows">${L.map(b => `<button class="row" data-b="${b.id}"><span class="dot" style="--c:${PZ_NOTAS[0]}"></span><span class="t"><div>${esc(b.nombre)}</div>
+    <div id="pz-new" class="pz-crear">
+      <button class="primary" data-p="blanco">Nueva pizarra</button>
+      <details class="pz-plantillas"><summary>Plantillas</summary><div class="chips">
+        ${Object.entries(PZ_PLANTILLAS).filter(([k]) => k !== 'blanco').map(([k,[n]]) => `<button class="chip" data-p="${k}">${n}</button>`).join('')}
+      </div></details>
+    </div>
+    ${L.length ? `<h3>Tus pizarras</h3><div class="rows">${L.map(b => `<button class="row" data-b="${esc(b.id)}"><span class="dot" style="--c:${PZ_NOTAS[0]}"></span><span class="t"><div>${esc(b.nombre)}</div>
       <small>${b.els.length} ${b.els.length === 1 ? 'elemento' : 'elementos'}${b.cambiado ? ' · ' + new Date(b.cambiado).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : ''}</small></span><span class="tag">›</span></button>`).join('')}</div>` : ''}
-    <h3>Nueva pizarra</h3>
-    <div class="chips" id="pz-new">${Object.entries(PZ_PLANTILLAS).map(([k, [n]]) => `<button class="chip" data-p="${k}">${n}</button>`).join('')}</div>
-    <p class="meta" style="margin-top:14px">Consejo: pídele al Asistente «pon en una pizarra las ideas para…» y las acomoda como notas.</p></div>`;
+    <details class="pz-accesos"><summary>Notion y Journaling</summary>
+      <button class="row" id="nt-row"><span class="dot" style="--c:${conectado ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${accionNotion}</div>${conectado && destino?.t ? `<small>${esc(destino.t)}</small>` : ''}</span><span class="tag">›</span></button>
+      <button class="row" id="pz-jr"><span class="dot" style="--c:var(--text)"></span><span class="t">Journaling</span><span class="tag">›</span></button>
+    </details></div>`;
   pzW.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { pzId = b.dataset.b; pzHist = []; pzEditor(true); });
   pzW.querySelector('#pz-jr').onclick = () => irA('journal');
   pzW.querySelector('#nt-row').onclick = () => notionSheet('pizarras');
@@ -9650,103 +9668,189 @@ function pzEditor(centrar = false) {
   const b = pz();
   pzW.innerHTML = `<div class="pz">
     <div class="pz-bar">
-      <button class="link" id="pz-back">‹ Pizarras</button><button class="pz-name" id="pz-name" title="Cambiar nombre">${esc(b.nombre)} <small>✎</small></button><button class="primary" id="pz-save">Guardar</button>
-      <span class="pz-r"><button class="link" id="pz-undo">Deshacer</button> · <button class="link" id="pz-fit">Centrar</button> · <button class="link" id="pz-nt">Notion</button> · <button class="link red" id="pz-del">Borrar</button></span>
+      <button class="link" id="pz-back" aria-label="Volver a Pizarras">‹ Pizarras</button>
+      <label class="pz-titulo"><input class="pz-name" id="pz-name" aria-label="Nombre de la pizarra" value="${esc(b.nombre)}" placeholder="Nombre de la pizarra"><span aria-hidden="true">✎</span></label>
+      <button class="link" id="pz-save">Guardar</button>
+      <details class="pz-opciones pz-archivo"><summary aria-label="Opciones de la pizarra"><span>Opciones</span></summary><div>
+        <button id="pz-fit">Centrar lienzo</button><button id="pz-nt">Enviar a Notion</button><button class="red" id="pz-del">Borrar pizarra</button>
+      </div></details>
     </div>
-    <div class="pz-tools">${PZ_MODOS.map(([k, n]) => `<button class="chip${k === pzModo ? ' on' : ''}" data-m="${k}">${n}</button>`).join('')}
-      <span class="pz-cols">${pzPaleta(pzModo).map((c, i) => `<button class="pz-col${i === pzColor ? ' on' : ''}" data-c="${i}" style="background:${c}" title="${pzColorNombre(pzModo)[i]}" aria-pressed="${i === pzColor}" aria-label="${pzColorNombre(pzModo)[i]}"></button>`).join('')}</span></div>
-    <svg id="pz-svg" class="pz-svg m-${pzModo}"><g id="pz-g"></g></svg>
-    <p class="pz-hint">${{ mover: 'Arrastra para moverte o mover elementos · toca un elemento para editar, inclinar o cambiar su color · pellizca para acercar', nota: 'Toca donde quieras una nota', texto: 'Toca donde quieras escribir', lapiz: 'Dibuja con el dedo', flecha: 'Arrastra de un punto a otro', borrar: 'Toca o pasa el dedo por lo que quieras borrar' }[pzModo]}</p>
-    <div class="pz-edit" id="pz-edit" hidden><label id="pz-label" for="pz-txt"></label><textarea id="pz-txt" rows="2"></textarea>
-      <div id="pz-aspecto"><label for="pz-grados">Inclinación <output id="pz-angulo"></output></label>
-      <input id="pz-grados" type="range" min="-180" max="180" step="1"><div class="pz-cols" id="pz-paleta" role="group" aria-label="Color del elemento"></div></div>
-      <div class="actions" style="margin-top:10px"><button class="link red" id="pz-edel">Eliminar</button><button class="link" id="pz-ecan">Cancelar</button><button class="primary" id="pz-eok">Guardar cambios</button></div></div>
+    <div class="pz-tools">
+      <button class="primary" id="pz-nota">+ Nota</button><button class="chip" id="pz-texto">+ Texto</button>
+      <button class="link" id="pz-undo" ${pzHist.length ? '' : 'disabled'}>Deshacer</button>
+      <details class="pz-opciones pz-instrumentos"><summary>${pzModo === 'mover' ? 'Herramientas' : PZ_MODOS.find(([k]) => k === pzModo)[1]}</summary>
+        <div><div class="pz-modos">${PZ_MODOS.map(([k,n]) => `<button data-m="${k}" aria-pressed="${k === pzModo}">${k === 'nota' || k === 'texto' ? 'Colocar ' + n.toLowerCase() : n}</button>`).join('')}</div>
+        ${pzModo === 'mover' || pzModo === 'borrar' ? '' : `<div class="pz-cols" aria-label="Color de la herramienta">${pzPaleta(pzModo).map((c,i) => `<button type="button" class="pz-col" data-c="${i}" aria-pressed="${i === pzColor}" aria-label="${pzColorNombre(pzModo)[i]}" style="--pz-color:${c}"></button>`).join('')}</div>`}</div>
+      </details>
+    </div>
+    <div class="pz-lienzo">
+      <svg id="pz-svg" class="pz-svg m-${pzModo}" aria-label="Lienzo de la pizarra"><g id="pz-g"></g></svg>
+      <textarea id="pz-txt" aria-label="Texto del elemento" placeholder="Escribe aquí…" hidden></textarea>
+    </div>
+    <div class="pz-edit" id="pz-edit" hidden>
+      <div class="pz-cols" id="pz-paleta" role="group" aria-label="Color del elemento"></div>
+      <details class="pz-opciones pz-formato"><summary>Más</summary><div>
+        <label for="pz-grados">Inclinación <output id="pz-angulo"></output></label>
+        <input id="pz-grados" type="range" min="-180" max="180" step="1">
+        <button class="red" id="pz-edel">Eliminar elemento</button><button id="pz-ecan">Cancelar edición</button>
+      </div></details><button class="primary" id="pz-eok">Listo</button>
+    </div>
   </div>`;
   const q = s => pzW.querySelector(s), svg = q('#pz-svg');
-  q('#pz-save').onclick = () => {
-    if (pzEdit) { q('#pz-eok').click(); return; }
-    pzGuardarAhora();
+  const nombre = q('#pz-name');
+  nombre.onfocus = () => { pzCerrarEdicion(); nombre.select(); };
+  nombre.oninput = () => {
+    const actual = pz(), nuevo = nombre.value.trim();
+    if (actual && nuevo && nuevo !== actual.nombre) { actual.nombre = nuevo; pzGuardar(); }
   };
-  q('#pz-back').onclick = () => { pzId = null; guardar(); renderPizarras(); };
-  q('#pz-name').onclick = () => pzEditar({ t: 'nombre', txt: b.nombre });
-  q('#pz-undo').onclick = () => { const s = pzHist.pop(); if (s) { b.els = JSON.parse(s); pzGuardar(); pzPintar(); } };
-  q('#pz-fit').onclick = pzCentrar;
-  q('#pz-nt').onclick = e => pzEnviarNotion(b, e.target);
-  q('#pz-del').onclick = () => { if (!confirm(`¿Borrar la pizarra «${b.nombre}»?`)) return; forget(b.id); ES.pizarras = ES.pizarras.filter(x => x !== b); pzId = null; guardar(); renderPizarras(); };
-  q('.pz-tools').addEventListener('click', e => {
-    const m = e.target.closest('[data-m]'), c = e.target.closest('[data-c]');
-    if (m) { pzModo = m.dataset.m; pzEditor(); } if (c) { pzColor = +c.dataset.c; pzEditor(); }
+  nombre.onblur = () => { if (pz()) nombre.value = pz().nombre; };
+  nombre.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) nombre.blur(); };
+  q('#pz-save').onclick = () => { if (pzGuardarAhora()) pzCerrarEdicion(); };
+  q('#pz-back').onclick = () => { if (!pzGuardarAhora(false)) return; pzCerrarEdicion(); pzId = null; renderPizarras(); };
+  q('#pz-undo').onclick = () => { pzCerrarEdicion(); const s = pzHist.pop(); if (s) { pz().els = JSON.parse(s); pzGuardar(); pzPintar(); } q('#pz-undo').disabled = !pzHist.length; };
+  q('#pz-fit').onclick = () => { q('#pz-fit').closest('details').open = false; pzCerrarEdicion(); pzCentrar(); };
+  q('#pz-nt').onclick = e => { e.target.closest('details').open = false; pzCerrarEdicion(); pzEnviarNotion(pz(), e.target); };
+  q('#pz-del').onclick = () => { if (!confirm(`¿Borrar la pizarra «${pz().nombre}»?`)) return; pzCerrarEdicion(); forget(pzId); ES.pizarras = ES.pizarras.filter(x => x.id !== pzId); pzId = null; guardar(); renderPizarras(); };
+  q('.pz-tools').addEventListener('click', ev => {
+    const m = ev.target.closest('[data-m]'), c = ev.target.closest('[data-c]');
+    if (!m && !c) return;
+    pzCerrarEdicion();
+    if (m) pzModo = m.dataset.m;
+    if (c) pzColor = +c.dataset.c;
+    pzEditor();
+    if (c) pzW.querySelector('.pz-instrumentos').open = true;
   });
-  q('#pz-ecan').onclick = () => pzCerrarEdicion();
-  q('#pz-eok').onclick = () => {
-    if (!pzEdit) return;
-    const e = pzEdit, board = pz();
-    const texto = q('#pz-txt').value.trim();
-    if ((e.t === 'nombre' || e.nuevo) && !texto) { q('#pz-txt').focus(); return; }
-    const nombreAnterior = board.nombre, modAnterior = board.cambiado;
-    if (e.t === 'nombre') board.nombre = texto;
-    else {
-      const actual = board.els.find(x => x.id === e.id);
-      if (!actual && !e.nuevo) { pzCerrarEdicion(); return; }
-      pzPush();
-      const cambios = { c: +q('#pz-paleta').dataset.color, angulo: +q('#pz-grados').value };
-      if (['nota', 'texto', 'zona'].includes(e.t)) cambios.txt = texto;
-      if (e.t === 'nota') cambios.h = Math.max(110, 34 + Math.ceil(texto.length / 18) * 20 + (texto.split('\n').length - 1) * 20);
-      if (actual) Object.assign(actual, cambios);
-      else { const copia = { ...e, ...cambios }; delete copia.nuevo; board.els.push(copia); }
+  for (const [id,tipo] of [['#pz-nota','nota'],['#pz-texto','texto']]) {
+    q(id).onclick = () => {
+      pzCerrarEdicion(); pzModo = 'mover'; pzEditor();
+      const svg = pzW.querySelector('#pz-svg'), r = svg.getBoundingClientRect();
+      const x = (r.width / 2 - pzVista.x) / pzVista.k, y = (r.height / 2 - pzVista.y) / pzVista.k;
+      const saltos = pz().els.filter(el => (el.t === 'nota' || el.t === 'texto') &&
+        Math.abs(el.x - (x - 85)) < 110 && Math.abs(el.y - (y - 55)) < 110).length % 5;
+      const dx = saltos * 18, dy = saltos * 18;
+      pzEditar(tipo === 'nota' ? pzNota(x - 85 + dx, y - 55 + dy, '', pzColor) :
+        { id:pzNid(), t:'texto', x:x - 85 + dx, y:y + dy, txt:'', c:pzColor });
+    };
+  }
+  q('#pz-txt').oninput = ev => pzCambiar({ txt:ev.target.value });
+  q('#pz-txt').onkeydown = ev => {
+    if (ev.isComposing) return;
+    if ((ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) || ev.key === 'Escape') { ev.preventDefault(); q('#pz-eok').click(); }
+  };
+  q('#pz-eok').onclick = () => { const id = pzEdit?.id; pzCerrarEdicion(); pzFoco(id); };
+  q('#pz-ecan').onclick = () => {
+    const ed = pzEdit;
+    if (ed?.cambios) {
+      const i = pz().els.findIndex(el => el.id === ed.id);
+      if (i >= 0) { if (ed.anterior) pz().els[i] = ed.anterior; else pz().els.splice(i,1); }
+      pzHist.pop(); pzGuardar();
     }
-    if (pzGuardarAhora()) { pzCerrarEdicion(); pzEditor(); }
-    else {
-      board.cambiado = modAnterior;
-      if (e.t === 'nombre') board.nombre = nombreAnterior;
-      else board.els = JSON.parse(pzHist.pop());
-    }
+    pzCerrarEdicion(); pzFoco(ed?.id);
   };
   q('#pz-edel').onclick = () => {
-    if (!pzEdit || pzEdit.nuevo || pzEdit.t === 'nombre') return;
+    if (!pzEdit?.anterior) return;
     pzPush(); pz().els = pz().els.filter(x => x.id !== pzEdit.id);
-    pzCerrarEdicion(); pzGuardar(); pzPintar();
+    pzGuardar(); pzCerrarEdicion(); pzFoco();
+  };
+  q('#pz-grados').oninput = ev => {
+    q('#pz-angulo').value = ev.target.value + '°'; pzCambiar({ angulo:Number(ev.target.value) });
+  };
+  q('#pz-paleta').onclick = ev => {
+    const b = ev.target.closest('[data-color]'); if (!b) return; pzCambiar({ c:Number(b.dataset.color) });
+    for (const x of b.parentNode.children) x.setAttribute('aria-pressed', x === b);
   };
   pzEventos(svg);
-  if (centrar) requestAnimationFrame(pzCentrar); else pzPintar();
+  if (centrar) pzCentrar(); else pzPintar();
 }
-function pzGuardarAhora() {
-  pz().cambiado = Date.now();
-  try { guardar({ exigirLocal: true }); }
-  catch (err) { if (err?.name === 'AbortError') { toast('Guardado cancelado.'); return false; } toast('No se pudo guardar en este dispositivo. Revisa el espacio disponible y vuelve a intentarlo.'); return false; }
+function pzGuardarAhora(avisar = true) {
+  try { guardar({ exigirLocal:true }); }
+  catch (err) {
+    if (err?.name === 'AbortError') {
+      pzCerrarEdicion();
+      toast('Guardado cancelado.');
+    } else toast('No se pudo guardar en este dispositivo. Revisa el espacio disponible y vuelve a intentarlo.');
+    return false;
+  }
   clearTimeout(pzSaveT); pzSaveT = 0;
-  toast('Pizarra guardada en este dispositivo.'); return true;
+  if (avisar) toast('Pizarra guardada en este dispositivo.');
+  return true;
+}
+function pzFoco(id) {
+  const g = [...pzW.querySelectorAll('#pz-g > g')].find(el => el.dataset.id === id);
+  (g || pzW.querySelector('#pz-nota'))?.focus({ preventScroll:true });
 }
 function pzCerrarEdicion() {
+  if (!pzEdit) return;
   pzEdit = null;
+  pzW.querySelector('#pz-txt').hidden = true;
   pzW.querySelector('#pz-edit').hidden = true;
-  for (const el of pzW.querySelectorAll('.pz-bar,.pz-tools,#pz-svg')) el.inert = false;
+  pzW.querySelector('.pz-formato').open = false;
+  pzW.querySelector('#pz-undo').disabled = !pzHist.length;
+  pzPintar();
+}
+function pzCambiar(cambios) {
+  const ed = pzEdit, b = pz(); if (!ed || !b) return;
+  let actual = b.els.find(el => el.id === ed.id);
+  if (!actual && ed.anterior) { pzCerrarEdicion(); return; }
+  Object.assign(ed.borrador, cambios);
+  if (!ed.anterior && !ed.borrador.txt.trim()) {
+    if (actual) {
+      b.els = b.els.filter(el => el.id !== ed.id);
+      if (ed.cambios) pzHist.pop();
+      ed.cambios = false; pzGuardar(); pzPintar();
+    } else pzSituarTexto();
+    return;
+  }
+  if (!ed.cambios) { pzPush(); ed.cambios = true; }
+  if (!actual) { actual = { ...ed.borrador }; b.els.push(actual); }
+  else Object.assign(actual, cambios);
+  if (actual.t === 'nota' && 'txt' in cambios) {
+    const ancho = Math.max(1, Math.floor(((actual.w || 170) - 24) / 8));
+    const lineas = actual.txt.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / ancho)), 0);
+    actual.h = Math.max(ed.anterior?.h || 110, 22 + lineas * 21);
+  }
+  pzGuardar(); pzPintar();
+}
+function pzSituarTexto() {
+  if (!pzEdit) return;
+  const ta = pzW.querySelector('#pz-txt'); if (!ta || ta.hidden) return;
+  const e = pz().els.find(el => el.id === pzEdit.id) || pzEdit.borrador;
+  const r = pzW.querySelector('#pz-svg').getBoundingClientRect(), k = pzVista.k;
+  const w = Math.min(r.width - 8, Math.max(165, Math.min(440, (e.w || 230) * k)));
+  const h = Math.min(r.height - 8, Math.max(68, Math.min(260, (e.t === 'nota' ? e.h || 110 : ta.scrollHeight || 68) * (e.t === 'nota' ? k : 1))));
+  const left = Math.max(4, Math.min(r.width - w - 4, pzVista.x + e.x * k));
+  const top = Math.max(4, Math.min(r.height - h - 4, pzVista.y + (e.y - (e.t === 'texto' ? 20 : 0)) * k));
+  Object.assign(ta.style, { left:left + 'px', top:top + 'px', width:w + 'px', height:h + 'px',
+    backgroundColor:e.t === 'nota' ? PZ_NOTAS[e.c] || PZ_NOTAS[0] : 'var(--bg)', color:e.t === 'nota' ? '#222' : 'var(--text)' });
 }
 function pzEditar(e) {
-  pzEdit = e;
-  const q = s => pzW.querySelector(s), ta = q('#pz-txt'), nombre = e.t === 'nombre';
-  const conTexto = nombre || ['nota', 'texto', 'zona'].includes(e.t);
+  if (pzEdit?.id === e.id) return;
+  pzCerrarEdicion();
+  const actual = pz().els.find(el => el.id === e.id);
+  pzEdit = { id:e.id, anterior:actual ? { ...actual } : null, borrador:{ ...e }, cambios:false };
+  const q = s => pzW.querySelector(s), ta = q('#pz-txt');
+  q('.pz-instrumentos').open = false;
   q('#pz-edit').hidden = false;
-  for (const el of pzW.querySelectorAll('.pz-bar,.pz-tools,#pz-svg')) el.inert = true;
-  ta.hidden = q('#pz-label').hidden = !conTexto;
-  q('#pz-label').textContent = nombre ? 'Nombre de la pizarra' : 'Texto';
-  ta.value = e.txt || ''; q('#pz-aspecto').hidden = nombre;
-  q('#pz-edel').hidden = nombre || !!e.nuevo;
-  const grados = q('#pz-grados'), salida = q('#pz-angulo');
-  grados.value = +e.angulo || 0;
-  grados.oninput = () => { salida.value = grados.value + '°'; }; grados.oninput();
-  const paleta = q('#pz-paleta');
-  paleta.dataset.color = +e.c || 0;
-  paleta.innerHTML = pzPaleta(e.t).map((c, i) => `<button type="button" data-color="${i}" class="pz-col" aria-pressed="${i === +paleta.dataset.color}" aria-label="${pzColorNombre(e.t)[i]}" style="background:${c}"></button>`).join('');
-  paleta.onclick = ev => { const btn = ev.target.closest('[data-color]'); if (!btn) return; paleta.dataset.color = btn.dataset.color;
-    for (const x of paleta.children) x.setAttribute('aria-pressed', x === btn); };
-  (conTexto ? ta : grados).focus({ preventScroll:true });
+  ta.hidden = !['nota','texto','zona'].includes(e.t); ta.value = e.txt || '';
+  q('#pz-edel').hidden = !actual;
+  q('#pz-grados').value = +e.angulo || 0; q('#pz-angulo').value = (+e.angulo || 0) + '°';
+  q('#pz-paleta').innerHTML = pzPaleta(e.t).map((c,i) => `<button type="button" data-color="${i}" class="pz-col" aria-pressed="${i === (+e.c || 0)}" aria-label="${pzColorNombre(e.t)[i]}" style="--pz-color:${c}"></button>`).join('');
+  pzPintar();
+  (ta.hidden ? q('#pz-eok') : ta).focus({ preventScroll:true });
+}
+function pzDesplazar(e, dx, dy) {
+  if (e.t === 'trazo') e.p = e.p.map((v, i) => v + (i % 2 ? dy : dx));
+  else if (e.t === 'flecha') { e.x1 += dx; e.x2 += dx; e.y1 += dy; e.y2 += dy; }
+  else { e.x += dx; e.y += dy; }
 }
 function pzEventos(svg) {
   const ptrs = new Map(); let op = null, pinch = null;
   const mundo = (cx, cy) => { const r = svg.getBoundingClientRect(); return [Math.round((cx - r.left - pzVista.x) / pzVista.k), Math.round((cy - r.top - pzVista.y) / pzVista.k)]; };
   const idEn = (cx, cy) => { const el = pzR.elementFromPoint(cx, cy); return el?.closest?.('[data-id]')?.dataset.id; };
   svg.addEventListener('pointerdown', ev => {
+    const idInicial = ev.target.closest?.('[data-id]')?.dataset.id;
+    pzCerrarEdicion();
+    for (const menu of pzW.querySelectorAll('details[open]')) menu.open = false;
     svg.setPointerCapture(ev.pointerId); ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
     const b = pz();
     if (ptrs.size === 2) {
@@ -9754,7 +9858,7 @@ function pzEventos(svg) {
       const [a, c] = [...ptrs.values()], mid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
       pinch = { d: Math.hypot(a[0] - c[0], a[1] - c[1]), k: pzVista.k, w: mundo(...mid) }; op = null; return;
     }
-    const [x, y] = mundo(ev.clientX, ev.clientY), id = ev.target.closest?.('[data-id]')?.dataset.id, el = b.els.find(e => e.id === id);
+    const [x, y] = mundo(ev.clientX, ev.clientY), el = b.els.find(e => e.id === idInicial);
     op = { sx: ev.clientX, sy: ev.clientY, x, y, movido: false, el, vx: pzVista.x, vy: pzVista.y };
     if (pzModo === 'lapiz') { pzPush(); op.cur = { id: pzNid(), t: 'trazo', p: [x, y], c: pzColor, g: 3 }; op.nuevo = true; b.els.push(op.cur); }
     if (pzModo === 'flecha') { pzPush(); op.cur = pzFlecha(x, y, x, y, pzColor); op.nuevo = true; b.els.push(op.cur); }
@@ -9775,8 +9879,12 @@ function pzEventos(svg) {
     else if (pzModo === 'flecha' && op.cur) { op.cur.x2 = x; op.cur.y2 = y; }
     else if (pzModo === 'borrar') { const id = idEn(ev.clientX, ev.clientY); if (id) { b.els = b.els.filter(e => e.id !== id); pzGuardar(); } }
     else if (pzModo === 'mover' && op.movido) {
-      if (op.el) { if (!op.empujado) { pzPush(); op.empujado = true; } const dx = x - op.x, dy = y - op.y; op.x = x; op.y = y; const e = op.el;
-        if (e.t === 'trazo') e.p = e.p.map((v, i) => v + (i % 2 ? dy : dx)); else if (e.t === 'flecha') { e.x1 += dx; e.x2 += dx; e.y1 += dy; e.y2 += dy; } else { e.x += dx; e.y += dy; } }
+      if (op.el) {
+        const actual = b.els.find(e => e.id === op.el.id);
+        if (!actual) return;
+        if (!op.empujado) { pzPush(); op.empujado = true; }
+        pzDesplazar(actual, x - op.x, y - op.y); op.x = x; op.y = y;
+      }
       else { pzVista.x = op.vx + ev.clientX - op.sx; pzVista.y = op.vy + ev.clientY - op.sy; }
     }
     pzPintarPronto();
@@ -9789,11 +9897,19 @@ function pzEventos(svg) {
     if (pzModo === 'flecha' && o.cur && Math.hypot(o.cur.x2 - o.cur.x1, o.cur.y2 - o.cur.y1) < 12) b.els = b.els.filter(x => x !== o.cur);
     if (!o.movido && (pzModo === 'nota' || pzModo === 'texto')) {
       const e = pzModo === 'nota' ? pzNota(o.x - 85, o.y - 55, '', pzColor) : { id: pzNid(), t: 'texto', x: o.x, y: o.y, txt: '', c: pzColor };
-      e.nuevo = true; pzEditar(e);
+      pzEditar(e);
     }
     if (!o.movido && pzModo === 'mover' && o.el) pzEditar(o.el);
-    pzGuardar(); pzPintar();
+    if (o.cur || o.empujado) pzGuardar();
+    pzPintar();
   };
+  svg.addEventListener('keydown', ev => {
+    const id = ev.target.closest('[data-id]')?.dataset.id, e = pz().els.find(el => el.id === id); if (!e) return;
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pzEditar(e); return; }
+    const d = { ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1] }[ev.key]; if (!d) return;
+    ev.preventDefault(); if (!ev.repeat) pzPush();
+    const paso = ev.shiftKey ? 30 : 10; pzDesplazar(e, d[0] * paso, d[1] * paso); pzGuardar(); pzPintar(); pzFoco(id);
+  });
   svg.addEventListener('pointerup', fin);
   svg.addEventListener('pointercancel', ev => {
     ptrs.delete(ev.pointerId);
@@ -9816,39 +9932,70 @@ const pzHost = document.getElementById('view-pizarra');
 const pzR = pzHost.attachShadow({ mode: 'open' });
 const pzStyle = document.createElement('style');
 pzStyle.textContent = ENFOQUE_CSS + `
-  .pz { position:absolute; inset:0; padding-bottom:env(safe-area-inset-bottom, 0px); overscroll-behavior:contain; z-index: 6; background: var(--bg); display: flex; flex-direction: column; }
-  .pz-bar { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 6px; font-size: .9rem; }
-  .pz-name { font-weight: 600; flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
-  .pz-r { flex: none; color: var(--muted); }
-  .pz-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 14px 8px; align-items: center; border-bottom: 1px solid var(--line); }
-  .pz-tools .chip { padding: 5px 11px; font-size: .85rem; }
-  .pz-cols { display: flex; gap: 6px; margin-left: auto; }
-  .pz-col { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; }
-  .pz-col.on { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--bg); }
-  .pz-svg { flex: 1; width: 100%; touch-action: none; display: block; color: var(--text);
-    background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px); background-size: 22px 22px; }
-  .pz-svg.m-mover { cursor: grab; } .pz-svg.m-lapiz, .pz-svg.m-flecha { cursor: crosshair; }
-  .nr { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .18)); }
-  .nt { box-sizing: border-box; width: 100%; height: 100%; padding: 10px 12px; font: 15px/1.35 var(--font); color: #222; white-space: pre-wrap; overflow: hidden; overflow-wrap: anywhere; }
-  .tx { font: 600 22px var(--font); }
-  .zt { font: 600 16px var(--font); fill: var(--text); }
-  .pz-hint { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: .75rem; color: var(--muted); pointer-events: none; margin: 0; }
-  .pz-edit { position: absolute; left: 12px; right: 12px; bottom: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; box-shadow: 0 8px 30px rgb(0 0 0 / .18); }
-  .pz-bar { flex-wrap:wrap; }
-  .pz-bar .pz-name { min-width:5em; }
-  .pz-r { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-  .pz-svg { min-height:0; }
-  .pz:has(#pz-edit:not([hidden])) .pz-svg { pointer-events:none; }
-  .pz-cols { flex-wrap:wrap; }
-  .pz-edit { z-index:2; max-height:90%; overflow:auto; }
-  .pz-edit [hidden], .pz-edit[hidden] { display:none !important; }
-  .pz-edit label { display:block; margin:6px 0; }
-  .pz-edit input[type=range], .pz-edit textarea { width:100%; }
-  .pz-edit .pz-cols { margin:10px 0; }
-  .pz-col[aria-pressed=true] { outline:2px solid var(--text); outline-offset:1px; }
-  .pz-edit textarea { font-size:16px; min-height:60px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }`;
+  .pz-crear > .primary { margin-right:12px; }
+  .pz-crear > details { display:inline; }
+  .pz-plantillas summary, .pz-accesos summary { display:inline-flex; align-items:center; gap:5px; min-height:44px; cursor:pointer; font-size:.94rem; font-weight:550; }
+  .pz-plantillas summary::after, .pz-accesos summary::after { content:'⌄'; }
+  .pz-plantillas[open] summary::after, .pz-accesos[open] summary::after { transform:rotate(180deg); }
+  .pz-plantillas .chips { margin-top:10px; }
+  .pz-accesos { margin-top:18px; border-top:1px solid var(--line); }
+  .pz { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; padding-bottom:env(safe-area-inset-bottom,0px); background:var(--bg); overscroll-behavior:contain; }
+  .pz *, .pz *::before { box-sizing:border-box; }
+  .pz [hidden] { display:none !important; }
+  .pz-bar, .pz-tools, .pz-edit { display:flex; align-items:center; gap:8px; padding:4px 12px; }
+  .pz-bar { padding-top:calc(6px + env(safe-area-inset-top,0px)); }
+  .pz button, .pz summary { min-height:40px; }
+  .pz button:focus-visible, .pz summary:focus-visible, .pz-svg g[role=button]:focus-visible { outline:2px solid var(--text); outline-offset:-2px; }
+  .pz-titulo { flex:1; min-width:0; display:flex; align-items:center; gap:0; }
+  .pz-titulo span { color:var(--muted); font-size:.85rem; }
+  .pz input.pz-name { flex:1; min-width:0; width:8ch; margin:0; padding:6px; border:1px solid transparent; border-radius:6px; color:var(--text); background:transparent; font:600 1rem var(--font); text-overflow:ellipsis; }
+  .pz input.pz-name:hover, .pz input.pz-name:focus { border-color:var(--line); }
+  .pz-tools { border-bottom:1px solid var(--line); }
+  .pz-tools .primary, .pz-tools .chip, .pz-edit .primary { white-space:nowrap; padding:6px 12px; font-size:.9rem; }
+  .pz button:disabled { opacity:.45; }
+  .pz-opciones { position:relative; }
+  .pz-opciones summary { display:flex; align-items:center; gap:4px; cursor:pointer; padding:5px; font-size:.9rem; list-style:none; }
+  .pz-opciones summary::-webkit-details-marker { display:none; }
+  .pz-opciones summary::after { content:'⌄'; }
+  .pz-opciones[open] summary::after { transform:rotate(180deg); }
+  .pz-opciones > div { position:absolute; right:0; top:100%; min-width:165px; max-width:calc(100vw - 24px); padding:6px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 22px rgb(0 0 0 / .2); z-index:4; }
+  .pz-opciones > div button:not(.pz-col) { display:block; width:100%; padding:6px 10px; text-align:left; }
+  .pz-instrumentos { margin-left:auto; }
+  .pz-modos [aria-pressed=true] { font-weight:700; text-decoration:underline; }
+  .pz-lienzo { position:relative; min-height:0; flex:1; overflow:hidden; }
+  .pz-svg { width:100%; height:100%; touch-action:none; display:block; color:var(--text); background-image:radial-gradient(circle,var(--line) 1px,transparent 1.2px); background-size:22px 22px; }
+  .pz-svg.m-mover { cursor:grab; } .pz-svg.m-lapiz, .pz-svg.m-flecha { cursor:crosshair; }
+  .nr { filter:drop-shadow(0 1px 2px rgb(0 0 0 / .18)); }
+  .nt { width:100%; height:100%; padding:10px 12px; font:15px/1.35 var(--font); color:#222; white-space:pre-wrap; overflow:hidden; overflow-wrap:anywhere; }
+  .tx { font:600 22px var(--font); } .zt { font:600 16px var(--font); fill:var(--text); }
+  .pz-seleccion .nt, .pz-seleccion .tx, .pz-seleccion .zt { opacity:0; }
+  #pz-txt { position:absolute; z-index:1; display:block; margin:0; padding:10px 12px; border:2px solid var(--text); border-radius:10px; outline:0; resize:none; touch-action:auto; font:16px/1.35 var(--font); }
+  .pz-edit { padding-block:5px; border-top:1px solid var(--line); }
+  .pz-cols { display:flex; align-items:center; flex-wrap:wrap; gap:0; }
+  .pz-edit > .pz-cols { flex:1; }
+  .pz button.pz-col { display:grid; place-items:center; min-height:32px; width:32px; padding:0; background:transparent; border:none; }
+  .pz-col::before { content:''; width:18px; height:18px; border-radius:50%; background:var(--pz-color); border:1px solid var(--line); }
+  .pz-col[aria-pressed=true]::before { outline:2px solid var(--text); outline-offset:2px; }
+  .pz-formato > div { top:auto; bottom:100%; width:205px; padding:10px; }
+  .pz-formato label, .pz-formato input { display:block; width:100%; }
+  .pz-formato label { font-size:.9rem; }
+  @media(max-width:450px) {
+    .pz-bar, .pz-tools, .pz-edit { padding-inline:8px; gap:4px; }
+    .pz-bar .link, .pz-tools .link { padding-inline:4px; font-size:.87rem; }
+    .pz button.pz-col { width:27px; min-height:38px; }
+    .pz-edit .pz-cols { justify-content:center; }
+    .pz-opciones summary { font-size:.83rem; }
+  }
+  @media(max-width:365px) {
+    .pz-tools .primary, .pz-tools .chip { padding-inline:8px; }
+    .pz-archivo summary { justify-content:center; min-width:36px; }
+    .pz-archivo summary span { display:none; }
+    .pz-archivo summary::after { content:'•••'; }
+    .pz-edit .pz-cols { display:grid; grid-template-columns:repeat(4,1fr); justify-items:center; }
+  }`;
 const pzW = document.createElement('div');
 pzR.append(pzStyle, pzW);
+new ResizeObserver(() => { if (pzEdit) pzSituarTexto(); }).observe(pzHost);
 window.renderPizarras = () => renderPizarras();
 
 // ====================================================================
@@ -9873,7 +10020,7 @@ const ntCuentaKey = uid => NT_KEY + '-cuenta:' + uid;
 const ntMarca = uid => '@cuenta-notion:' + uid;
 const ntLeer = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
 const ntEscribir = (key, value) => { if (value) localStorage.setItem(key, JSON.stringify(value)); else localStorage.removeItem(key); };
-const ntCampos = ['ws', 'guia', 'raiz', 'diario', 'estudio', 'tareas', 'quiero', 'pageId', 'pageTitle', 'pageUrl'];
+const ntCampos = ['ws', 'guia', 'turnoDestinos', 'raiz', 'diario', 'estudio', 'tareas', 'quiero', 'pageId', 'pageTitle', 'pageUrl'];
 const ntDestinos = c => Object.fromEntries(ntCampos.filter(k => c[k] !== undefined).map(k => [k, c[k]]));
 const ntIgual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function ntLocal(uid) {
@@ -9980,6 +10127,81 @@ function ntCuentaRestaurar() {
   p.finally(() => { if (ntConsultas.get(uid) === p) ntConsultas.delete(uid); }).catch(() => {});
   return p;
 }
+// Una guía puede abrirse en dos dispositivos. La revisión de la cuenta reserva las creaciones en Notion.
+const ntTurnosLocales = new Map();
+async function ntConTurnoOrganizar(uid, fn) {
+  ntSesion(uid);
+  const ejecutar = async () => {
+    ntSesion(uid);
+    const inicial = ntCfg();
+    if (!inicial.token) throw new Error('Conecta Notion para organizar los destinos.');
+    if (!inicial.cuenta) {
+      return fn(async () => {
+        ntSesion(uid);
+        const actual = ntCfg();
+        if (actual.cuenta || actual.token !== inicial.token) throw new Error('Cambió la conexión de Notion.');
+      });
+    }
+    const id = crypto.randomUUID();
+    const cambiar = fase => ntEnCola(uid, async () => {
+      const key = ntCuentaKey(uid);
+      // Cierra las ediciones previas antes de tomar una referencia limpia para esta revisión.
+      while (ntLeer(key).pendiente) await ntActualizarDestinos(uid);
+      const base = ntLeer(key);
+      const estado = await ntPeticionCuenta(uid, 'status');
+      if (!estado.connected) throw new Error('La conexión de Notion se ha desconectado.');
+      const config = { ...estado.config }, anterior = config.turnoDestinos;
+      if (fase === 'tomar' && anterior && anterior.id !== id && anterior.vence > Date.now()) return false;
+      if (fase !== 'tomar' && anterior?.id !== id) {
+        if (fase === 'soltar') return false;
+        throw new Error('Los destinos cambiaron en otro dispositivo. Vuelve a abrir la conexión.');
+      }
+      if (fase === 'soltar') {
+        delete config.turnoDestinos;
+        if (NT_SEC.every(sec => ntDest(sec.k, config))) delete config.guia;
+      } else {
+        config.turnoDestinos = { id, vence: Date.now() + 120000 };
+      }
+      const actualizado = await ntPeticionCuenta(uid, 'update', { version: estado.version, config });
+      if (fase !== 'soltar' && actualizado.config.turnoDestinos?.id !== id) {
+        throw new Error('El servidor aún no puede organizar los destinos. Inténtalo de nuevo en un momento.');
+      }
+      const local = ntLeer(key);
+      // El usuario puede elegir un destino durante las dos peticiones, aunque estas mutaciones
+      // estén en cola. Solo se trasladan los campos que cambió aquí desde la revisión de partida.
+      if (local.pendiente && local.connected && local.version === base.version) {
+        const combinado = { ...actualizado.config };
+        for (const k of ntCampos) {
+          if (k === 'turnoDestinos' || ntIgual(base.config?.[k], local.config?.[k])) continue;
+          if (local.config[k] === undefined) delete combinado[k]; else combinado[k] = local.config[k];
+        }
+        const pendiente = !ntIgual(combinado, actualizado.config);
+        ntEscribir(key, { ...actualizado, config: combinado, pendiente, malo: local.malo });
+      } else ntEscribir(key, { ...actualizado, malo: local.malo });
+      return true;
+    });
+    let tomado = false;
+    for (let n = 0; n < 20 && !tomado; n++) {
+      if (n) await new Promise(resolve => setTimeout(resolve, 1500));
+      try { tomado = await cambiar('tomar'); }
+      catch (e) { if (e.status !== 409) throw e; }
+    }
+    if (!tomado) throw new Error('Otro dispositivo está organizando tus destinos. Vuelve a abrir Notion cuando termine.');
+    let fallo = false;
+    try { return await fn(() => cambiar('renovar')); }
+    catch (e) { fallo = true; throw e; }
+    finally {
+      try { await cambiar('soltar'); }
+      catch (e) { if (!fallo) throw e; }
+    }
+  };
+  if (navigator.locks) return navigator.locks.request(ntCuentaKey(uid) + '-organizar', ejecutar);
+  const turno = (ntTurnosLocales.get(uid) || Promise.resolve()).catch(() => {}).then(ejecutar);
+  ntTurnosLocales.set(uid, turno);
+  try { return await turno; }
+  finally { if (ntTurnosLocales.get(uid) === turno) ntTurnosLocales.delete(uid); }
+}
+
 async function ntCuentaConectar(uid, token, config, anterior) {
   return ntEnCola(uid, async () => {
     const actual = await ntPeticionCuenta(uid, 'status');
@@ -9987,7 +10209,9 @@ async function ntCuentaConectar(uid, token, config, anterior) {
       ntEscribir(ntCuentaKey(uid), actual);
       throw new Error('La conexión de Notion cambió. Vuelve a abrirla para ver la configuración actual.');
     }
-    const conectada = await ntPeticionCuenta(uid, 'connect', { config: ntDestinos(config), version: actual.version }, token);
+    const destinos = ntDestinos(config);
+    delete destinos.turnoDestinos;
+    const conectada = await ntPeticionCuenta(uid, 'connect', { config: destinos, version: actual.version }, token);
     ntEscribir(ntCuentaKey(uid), conectada);
     ntEscribir(ntLocalKey(uid), null);
     return true;
@@ -10016,8 +10240,7 @@ function ntReanudarCuenta() {
 }
 window.ntCuentaSesion = () => {
   ntParar();
-  NW.detectado = null;
-  if ($('#nw-ol') || $('#nt-avz') || $('#nw-pags') || $('#nw-est') || $('#nw-restaurar') || $('#s-cx')) closeSheet();
+  if ($('#nw-ol') || $('#nt-avz') || $('#nw-pags') || $('#nw-est') || $('#nw-auto') || $('#nw-restaurar') || $('#s-cx')) closeSheet();
   ntReanudarCuenta();
 };
 if (auth?.uid) ntLocal(auth.uid);
@@ -10032,7 +10255,6 @@ window.addEventListener('storage', e => { if (e.key === AUTH_KEY && auth?.uid) s
 setTimeout(ntReanudarCuenta, 0);
 window.addEventListener('online', ntReanudarCuenta);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) ntReanudarCuenta(); });
-const ntOk = () => !!(ntCfg().token && ntCfg().pageId);
 // Notion admite unas 3 peticiones por segundo: ante un 429 se espera y se reintenta (hasta 3 veces). Ante un fallo pasajero
 // (red, 409 o 5xx) solo se reintenta lo que no duplica nada al repetirse (idem: leer, cambiar propiedades, archivar).
 // Los errores llevan status y code, para distinguir «ya no existe» de un fallo pasajero.
@@ -10040,32 +10262,52 @@ const ntOk = () => !!(ntCfg().token && ntCfg().pageId);
 async function ntSinPuente() {
   let supa = false;
   try { await fetch(`${SUPA_URL}/auth/v1/health`, { headers: { apikey: SUPA_KEY } }); supa = true; } catch {}
-  return supa ? 'Supabase responde, pero la función «notion» no. Falta desplegarla una vez en tu proyecto: Edge Functions → Deploy a new function → via Editor → nombre «notion» → pega supabase/functions/notion/index.ts del repositorio. Si ya está desplegada, en sus ajustes desactiva la verificación del JWT (la función ya comprueba tu sesión) y revisa que ORIGENES incluya la dirección desde la que abres la app.' : 'Sin conexión con Notion. Revisa la red e inténtalo de nuevo.';
+  return supa ? 'Supabase responde, pero el servicio de Notion de la app no está disponible.' : 'Sin conexión con Notion. Revisa la red e inténtalo de nuevo.';
 }
 async function notion(path, method = 'GET', body, idem = method === 'GET', token = ntCfg().token || '') {
   if (!auth) throw new Error('Notion usa tu cuenta para el puente: inicia sesión en la pestaña Hábitos y metas de consistencia.');
   const uid = auth.uid, enCuenta = token === ntMarca(uid);
   if (!token || (!enCuenta && token.startsWith('@cuenta-notion:'))) throw new Error('Vuelve a abrir la conexión de Notion en tu cuenta.');
   const espera = ms => new Promise(res => setTimeout(res, ms));
+  const archivo = body instanceof Blob;
   for (let intento = 0; ; intento++) {
     ntSesion(uid);
     if (!(await ensureToken())) throw new Error('Tu sesión caducó: vuelve a entrar en tu cuenta.');
     ntSesion(uid);
     let r;
-    try { r = await fetch(`${SUPA_URL}/functions/v1/notion`, { method, headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + auth.access_token, 'Content-Type': 'application/json', ...(!enCuenta ? { 'x-notion-token': token } : {}), 'x-notion-path': path }, body: body === undefined ? undefined : JSON.stringify(body) }); }
+    try { r = await fetch(`${SUPA_URL}/functions/v1/notion`, { method, headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + auth.access_token, 'Content-Type': archivo ? body.type : 'application/json', ...(!enCuenta ? { 'x-notion-token': token } : {}), 'x-notion-path': path }, body: archivo || body === undefined ? body : JSON.stringify(body) }); }
     catch { if (idem && intento < 2) { await espera(1000 * 2 ** intento); continue; } throw Object.assign(new Error(await ntSinPuente()), { status: 0, code: 'red' }); }
     const text = await r.text(); ntSesion(uid); let d = null; try { d = JSON.parse(text); } catch {}
     if ((r.status === 429 || (idem && (r.status === 409 || r.status >= 500))) && intento < 3) { const ra = +r.headers.get('retry-after'); await espera(ra > 0 ? Math.min(ra, 20) * 1000 : 800 * 2 ** intento); continue; }
-    if (r.status === 404 && !d?.object) throw Object.assign(new Error('Falta desplegar la función «notion» en Supabase (está en supabase/functions/notion del repositorio).'), { status: 404, code: 'sin_funcion' });
-    if (r.status === 401) throw Object.assign(new Error(d?.code === 'unauthorized' ? 'Notion no acepta ese secreto. Copia el «Internal Integration Secret» (empieza por ntn_) desde la configuración de tu conexión en Notion y pégalo entero.' : 'Tu sesión no vale para el puente: en la pestaña Hábitos y metas de consistencia cierra sesión y vuelve a entrar, y prueba otra vez.'), { status: 401, code: d?.code || '' });
+    if (r.status === 404 && !d?.object) throw Object.assign(new Error('El servicio de Notion de la app aún no está disponible.'), { status: 404, code: 'sin_funcion' });
+    if (r.status === 401) throw Object.assign(new Error(d?.code === 'unauthorized' ? 'Notion no acepta ese secreto. Comprueba tu token personal o el secreto de la integración en Notion.' : 'Tu sesión no vale para el puente: en la pestaña Hábitos y metas de consistencia cierra sesión y vuelve a entrar, y prueba otra vez.'), { status: 401, code: d?.code || '' });
     if (!r.ok) throw Object.assign(new Error(d?.message || d?.error || `Notion respondió ${r.status}.`), { status: r.status, code: d?.code || '' });
     return d;
   }
 }
+async function ntSubirPng(blob, nombre) {
+  if (!(blob instanceof Blob) || blob.type !== 'image/png' || !blob.size || blob.size > 5 * 1024 * 1024) throw new Error('La imagen debe ser un PNG de hasta 5 MB.');
+  const uid = auth?.uid, token = ntCfg().token;
+  const filename = String(nombre || 'Pizarra').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 100) || 'Pizarra';
+  const archivo = await notion('file_uploads', 'POST', { mode: 'single_part', filename: filename + '.png', content_type: 'image/png' }, false, token);
+  ntSesion(uid);
+  if (!archivo?.id || ntCfg().token !== token) throw new Error('No se pudo preparar la imagen en Notion.');
+  const listo = await notion('file_uploads/' + archivo.id + '/send', 'POST', blob, false, token);
+  if (listo?.status !== 'uploaded' || listo.id !== archivo.id) throw new Error('Notion todavía no ha recibido la imagen.');
+  return listo.id;
+}
 const ntRt = t => [{ type: 'text', text: { content: String(t).slice(0, 2000).replace(/[\uD800-\uDBFF]$/, '') } }];
 const ntBloque = (tipo, t) => ({ object: 'block', type: tipo, [tipo]: { rich_text: ntRt(t) } });
 // Crea una página hija de la página elegida; Notion admite 100 bloques por petición, el resto se añade después.
-async function ntCrearPagina(titulo, bloques, parentId = ntCfg().pageId) {
+async function ntDestinoDeEnvio(k) {
+  const d = await ntAsegurarDestino(k);
+  if (!d) throw new Error('El destino aún no está disponible. Revisa la conexión con Notion.');
+  return d;
+}
+function ntErrorDestino(e, d) {
+  return ntNoExiste(e) ? new Error(`Notion no encuentra el destino «${d.t || 'Notion'}». Revisa su acceso o cámbialo en Conexiones.`) : e;
+}
+async function ntCrearPagina(titulo, bloques, parentId) {
   const pg = await notion('pages', 'POST', { parent: { page_id: parentId }, properties: { title: { title: ntRt(titulo) } }, children: bloques.slice(0, 100) });
   for (let i = 100; i < bloques.length; i += 100) await notion(`blocks/${pg.id}/children`, 'PATCH', { children: bloques.slice(i, i + 100) });
   return pg;
@@ -10083,24 +10325,234 @@ function djBloques(lista) {
   return out;
 }
 // Pizarra → página de Notion: las zonas son encabezados con sus notas como viñetas; el resto, viñetas y párrafos.
-function pzBloques(b) {
-  const dentro = (n, z) => n.x + n.w / 2 >= z.x && n.x + n.w / 2 <= z.x + z.w && n.y + n.h / 2 >= z.y && n.y + n.h / 2 <= z.y + z.h;
-  const zonas = b.els.filter(e => e.t === 'zona'), notas = b.els.filter(e => e.t === 'nota' && e.txt.trim()), textos = b.els.filter(e => e.t === 'texto' && e.txt.trim());
-  const usadas = new Set(), out = [];
-  for (const z of zonas) { out.push(ntBloque('heading_2', z.txt || 'Zona')); for (const n of notas) if (dentro(n, z)) { usadas.add(n); out.push(ntBloque('bulleted_list_item', n.txt)); } }
+function pzTextoNotion(b) {
+  const els = (b.els || []).filter(Boolean), zonas = els.filter(e => e.t === 'zona');
+  const notas = els.filter(e => e.t === 'nota' && e.txt?.trim()), usadas = new Set(), out = [];
+  const agregar = (tipo, texto) => {
+    for (const parte of ntCortar(texto)) out.push(ntBloque(tipo,parte));
+  };
+  const dentro = (nota,zona) => {
+    const dx = nota.x + nota.w/2 - (zona.x + zona.w/2), dy = nota.y + nota.h/2 - (zona.y + zona.h/2);
+    const a = -(zona.angulo || 0) * Math.PI/180;
+    return Math.abs(dx*Math.cos(a)-dy*Math.sin(a)) <= zona.w/2 && Math.abs(dx*Math.sin(a)+dy*Math.cos(a)) <= zona.h/2;
+  };
+  for (const z of zonas) {
+    agregar('heading_2', z.txt || 'Zona');
+    for (const n of notas) if (!usadas.has(n) && dentro(n,z)) { usadas.add(n); agregar('bulleted_list_item', n.txt); }
+  }
   const sueltas = notas.filter(n => !usadas.has(n));
-  if (sueltas.length) { if (zonas.length) out.push(ntBloque('heading_2', 'Notas')); for (const n of sueltas) out.push(ntBloque('bulleted_list_item', n.txt)); }
-  for (const t of textos) out.push(ntBloque('paragraph', t.txt));
-  const dib = b.els.filter(e => e.t === 'trazo' || e.t === 'flecha').length;
-  if (dib) out.push(ntBloque('paragraph', `(${dib} dibujos y flechas se quedan en la pizarra de la app.)`));
-  return out.length ? out : [ntBloque('paragraph', 'Pizarra vacía')];
+  if (zonas.length && sueltas.length) agregar('heading_2','Notas');
+  for (const n of sueltas) agregar('bulleted_list_item',n.txt);
+  for (const t of els) if (t.t === 'texto' && t.txt?.trim()) agregar('paragraph',t.txt);
+  return out;
+}
+function pzLineasDeNota(texto, ancho, medir, limite) {
+  const salida = [];
+  for (const parrafo of String(texto || '').split('\n')) {
+    let linea = '';
+    for (const parte of parrafo.match(/\s+|[^\s]+/gu) || []) {
+      if (linea && medir(linea + parte) > ancho) { salida.push(linea.trimEnd()); linea = ''; }
+      if (!linea && !parte.trim()) continue;
+      if (medir(parte) <= ancho) linea += parte;
+      else for (const letra of parte) {
+        if (linea && medir(linea + letra) > ancho) { salida.push(linea); linea = ''; }
+        linea += letra;
+        if (salida.length >= limite) return salida;
+      }
+      if (salida.length >= limite) return salida;
+    }
+    salida.push(linea.trimEnd());
+    if (salida.length >= limite) return salida;
+  }
+  return salida;
+}
+// Reutiliza las formas del editor. Las notas se convierten en texto SVG antes de rasterizar.
+async function pzPng(b) {
+  const ns = 'http://www.w3.org/2000/svg', elemento = n => document.createElementNS(ns,n);
+  const svg = elemento('svg'), grupo = elemento('g'), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('No se pudo dibujar la imagen de la pizarra.');
+  const fuente = 'system-ui, sans-serif';
+  svg.setAttribute('font-family', fuente); svg.setAttribute('color','#222');
+  svg.setAttribute('width','1'); svg.setAttribute('height','1');
+  svg.setAttribute('aria-hidden','true'); svg.style.cssText = 'position:fixed;left:-10000px;top:0;pointer-events:none';
+  svg.append(grupo); document.body.append(svg);
+  let ancho, alto;
+  try {
+    ctx.font = '15px ' + fuente;
+    for (const original of b.els || []) {
+      if (!original || !['nota','texto','zona','trazo','flecha'].includes(original.t)) continue;
+      const e = { t:original.t, txt:String(original.txt || ''), id:'', c:Number(original.c) || 0 };
+      for (const k of ['x','y','w','h','x1','y1','x2','y2','g','angulo']) e[k] = Number.isFinite(+original[k]) ? +original[k] : 0;
+      if (e.t === 'trazo') {
+        e.p = (original.p || []).map(Number);
+        if (e.p.length < 2 || e.p.length % 2 || !e.p.every(Number.isFinite)) continue;
+      }
+      const g = elemento('g'); grupo.append(g);
+      g.innerHTML = pzEl(e);
+      const html = g.querySelector('foreignObject');
+      if (html) {
+        const txt = elemento('text'); txt.setAttribute('font-size','15'); txt.setAttribute('fill','#222'); txt.setAttribute('xml:space','preserve');
+        const lineas = pzLineasDeNota(e.txt, Math.max(1,e.w - 24), t => ctx.measureText(t).width, Math.max(0,Math.floor((e.h - 10) / 20.25)));
+        lineas.forEach((linea,i) => {
+          const y = e.y + 25 + i * 20.25;
+          if (y > e.y + e.h - 2) return;
+          const span = elemento('tspan'); span.setAttribute('x',e.x + 12); span.setAttribute('y',y); span.textContent = linea; txt.append(span);
+        });
+        html.replaceWith(txt);
+      }
+      for (const texto of g.querySelectorAll('.tx,.zt')) {
+        texto.setAttribute('font-weight','600'); texto.setAttribute('font-size',texto.classList.contains('zt') ? '16' : '22');
+        if (texto.classList.contains('zt')) texto.setAttribute('fill','#222');
+      }
+      if (e.angulo) {
+        const caja = g.getBBox();
+        g.setAttribute('transform',`rotate(${e.angulo} ${caja.x+caja.width/2} ${caja.y+caja.height/2})`);
+      }
+    }
+    const caja = grupo.getBBox(), margen = 24;
+    ancho = Math.max(80,caja.width + 2*margen); alto = Math.max(60,caja.height + 2*margen);
+    svg.setAttribute('viewBox',`${caja.x-margen} ${caja.y-margen} ${ancho} ${alto}`);
+  } finally { svg.remove(); }
+  svg.removeAttribute('style');
+  const escala = Math.min(2,2400/Math.max(ancho,alto),Math.sqrt(4e6/(ancho*alto)));
+  canvas.width = Math.max(1,Math.ceil(ancho*escala)); canvas.height = Math.max(1,Math.ceil(alto*escala));
+  svg.setAttribute('width',canvas.width); svg.setAttribute('height',canvas.height);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml;charset=utf-8'}));
+  try {
+    const imagen = new Image(); imagen.src = url; await imagen.decode();
+    for (;;) {
+      ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(imagen,0,0,canvas.width,canvas.height);
+      const png = await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
+      if (!png) throw new Error('No se pudo generar la imagen PNG.');
+      if (png.size <= 5*1024*1024) return png;
+      canvas.width = Math.max(1,Math.floor(canvas.width*.75)); canvas.height = Math.max(1,Math.floor(canvas.height*.75));
+    }
+  } finally { URL.revokeObjectURL(url); }
+}
+
+async function pzBloques(b) {
+  const archivo = await pzPng(b), id = await ntSubirPng(archivo, b.nombre || 'Pizarra');
+  const imagen = { object:'block', type:'image', image:{ type:'file_upload', file_upload:{ id }, caption:ntRt(b.nombre || 'Pizarra') } };
+  return [imagen, ...pzTextoNotion(b)];
+}
+const pzEnvios = new Map();
+const pzHashVisual = b => ntaH(['pizarra-png-v1', b.nombre || 'Pizarra', b.els || []]);
+async function pzSincronizar(b, destino) {
+  const uid = auth?.uid, token = ntCfg().token, base = 'p:' + b.id, padre = ntaSinG(destino.id), k = ntaK(base,padre);
+  const llave = uid + '|' + k;
+  if (pzEnvios.has(llave)) return pzEnvios.get(llave);
+  const enviar = async () => {
+    const vigente = () => {
+      ntSesion(uid);
+      if (ntCfg().token !== token || !ntMismo(ntDest('pizarras')?.id,destino.id)) throw new Error('La conexión de Notion cambió. Vuelve a abrir la pizarra.');
+    };
+    vigente();
+    const foto = { nombre:b.nombre || 'Pizarra', els:structuredClone(b.els || []) }, h = pzHashVisual(foto), marca = ntaMarca(k);
+    let id = marca?.id, url = marca?.url || '';
+    const anterior = b.notion;
+    if (!id && anterior?.id && (!anterior.destino || ntMismo(anterior.destino,destino.id)) && !ntaAjena(ntaPorBase(),base,padre,anterior.id)) {
+      let corresponde = !!anterior.destino;
+      if (!corresponde) {
+        try {
+          const pagina = await notion('pages/' + anterior.id);
+          corresponde = !pagina.archived && !pagina.in_trash && ntMismo(pagina.parent?.page_id,destino.id);
+        } catch (e) { if (!ntaFueraDeUso(e)) throw e; }
+      }
+      if (corresponde) { id = anterior.id; url = anterior.url; }
+    }
+    if (id && marca?.h === h && !anterior?.limpiar?.length && !anterior?.intento && !anterior?.enCurso?.length) return { id,url,nuevo:false };
+    const bloques = await pzBloques(foto);
+    vigente();
+    let nuevo = false;
+    const props = { title:{ title:ntRt(foto.nombre) } };
+    if (id) {
+      try { await notion(`pages/${id}`,'PATCH',{properties:props},true); }
+      catch (err) { if (!ntaFueraDeUso(err)) throw err; id = null; }
+    }
+    if (!id) {
+      const pg = await notion('pages','POST',{ parent:{page_id:destino.id}, properties:props });
+      id = pg.id; url = ntUrl(pg.url); nuevo = !ntaAdoptadas.has(ntaSinG(id));
+    }
+    vigente();
+    const registro = anterior && ntMismo(anterior.id,id) ? { ...anterior } : {};
+    Object.assign(registro,{ id,url,destino:destino.id });
+    const guardados = () => {
+      vigente();
+      const actual = ES.pizarras.find(x => x.id === b.id);
+      if (actual) actual.notion = { ...registro };
+      ntaMarcar(k,{ id,url,h:registro.hash || null }); guardar();
+    };
+    const leerBloques = async () => {
+      const actuales = [];
+      const listar = ntListarCompleto(cursor => notion(`blocks/${id}/children?page_size=100${cursor ? '&start_cursor='+encodeURIComponent(cursor) : ''}`));
+      for await (const bloque of listar) if (!bloque.archived && !bloque.in_trash) actuales.push(bloque);
+      return actuales;
+    };
+    const huella = bloque => {
+      const valor = bloque[bloque.type], textos = valor?.rich_text || valor?.caption || [];
+      return ntaH([bloque.type,textos.map(x => x.plain_text ?? x.text?.content ?? '').join('')]);
+    };
+    // Notion puede haber aplicado el último lote incluso si se perdió su respuesta.
+    if (registro.intento) {
+      const { despues, huellas } = registro.intento, actuales = await leerBloques();
+      const indice = despues ? actuales.findIndex(x => x.id === despues) : -1;
+      if (despues && indice === -1) throw new Error('Cambió el orden de los bloques de Notion durante el envío. Revisa la página antes de reintentar.');
+      const candidatos = actuales.slice(indice+1), encontrados = [];
+      for (let i=0;i+huellas.length<=candidatos.length;i++) {
+        if (huellas.every((firma,j) => huella(candidatos[i+j]) === firma)) encontrados.push(candidatos.slice(i,i+huellas.length));
+      }
+      if (encontrados.length > 1) throw new Error('Notion devolvió dos copias del mismo lote. Revisa la página antes de reintentar.');
+      if (encontrados.length) registro.enCurso = [...(registro.enCurso || []), ...encontrados[0].map(x => x.id)];
+      delete registro.intento;
+      guardados();
+    }
+    const limpiar = async ids => {
+      for (const previo of ids) {
+        vigente();
+        try { await notion(`blocks/${previo}`,'PATCH',{archived:true},true); }
+        catch (err) { if (!ntaFueraDeUso(err)) throw err; }
+        registro.limpiar = registro.limpiar.filter(x => x !== previo);
+        guardados();
+      }
+    };
+    // Las escrituras de una versión incompleta se recuerdan aparte; las de la última versión completa sobreviven al error.
+    registro.limpiar = [...new Set([...(registro.limpiar || []), ...(registro.enCurso || [])])];
+    registro.enCurso = [];
+    guardados();
+    if (registro.limpiar.length) await limpiar([...registro.limpiar]);
+    let anteriorAlLote = nuevo ? null : (await leerBloques()).at(-1)?.id || null;
+    for (let i=0;i<bloques.length;i+=100) {
+      vigente();
+      const lote = bloques.slice(i,i+100);
+      registro.intento = { despues:anteriorAlLote, huellas:lote.map(huella) };
+      guardados();
+      const respuesta = await notion(`blocks/${id}/children`,'PATCH',{children:lote});
+      const ids = respuesta.results?.map(x => x.id) || [];
+      if (ids.length !== lote.length || ids.some(x => !x)) throw new Error('Notion no confirmó todos los bloques de la pizarra.');
+      delete registro.intento;
+      registro.enCurso.push(...ids); anteriorAlLote = ids.at(-1); guardados();
+    }
+    registro.limpiar = registro.bloques || [];
+    registro.bloques = registro.enCurso; delete registro.enCurso; registro.hash = h;
+    guardados();
+    await limpiar([...registro.limpiar]);
+    return { id,url,nuevo };
+  };
+  const promesa = (navigator.locks ? navigator.locks.request('notion-pizarra:'+llave,enviar) : enviar()).finally(() => pzEnvios.delete(llave));
+  pzEnvios.set(llave,promesa);
+  return promesa;
 }
 async function pzEnviarNotion(b, btn) {
-  if (!ntOk()) return notionSheet();
+  if (!ntCfg().token) return notionSheet();
   if (btn) btn.disabled = true;
-  try { const pg = await ntCrearPagina(b.nombre, pzBloques(b)); b.notion = { id: pg.id, url: pg.url }; pzGuardar(); toast('Listo: la pizarra está en Notion.'); }
-  catch (e) { toast(e.message); }
-  if (btn) btn.disabled = false;
+  try {
+    const destino = await ntDestinoDeEnvio('pizarras');
+    await pzSincronizar(b,destino);
+    const actual = ES.pizarras.find(x => x.id === b.id);
+    if (actual && actual.notion?.hash !== pzHashVisual(actual)) await pzSincronizar(actual,destino);
+    toast('Pizarra guardada en Notion.');
+  } catch (e) { toast(e.message); }
+  finally { if (btn) btn.disabled = false; }
 }
 function toastIdeas(t) { const el = pzW.querySelector('#dj-toast'); if (el) { el.textContent = t; el.hidden = false; setTimeout(() => { el.hidden = true; }, 3500); } }
 // ====================================================================
@@ -10115,7 +10567,7 @@ const jrTipo = k => JR_TIPOS.find(t => t[0] === k) || JR_TIPOS[0];
 const jrFechaCorta = d => { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
 // Títulos como los de siempre: «Journaling dd/mm/aaaa» y «Journaling de trabajo dd/mm/aaaa»; el tipo va en su propiedad.
 const jrTitulo = x => `Journaling${x.tipo === 'trabajo' ? ' de trabajo' : ''} ${jrFechaCorta(x.d)}`;
-const ntDiarioOk = () => !!(ntCfg().token && ntCfg().diario?.id);
+const ntDiarioOk = () => !!(auth && ntCfg().token);
 // Estados de espera solo en memoria: si la app se cierra a medias, nada queda bloqueado.
 const jrEnviando = new Set(), jrOrdenando = new Set(), jrReenviar = new Set();
 // Cortes de hasta 2000 caracteres (el límite de Notion por trozo) sin partir un emoji en dos.
@@ -10170,6 +10622,9 @@ const sinGuiones = id => String(id || '').replace(/-/g, '');
 // Lee una base de datos de Notion y reconoce sus propiedades: título, fecha, tipo (con la opción «Diario») y estado («Completado»).
 async function ntLeerBase(id, token) {
   const db = await notion(`databases/${id}`, 'GET', undefined, true, token);
+  return ntDatosBase(db, id);
+}
+function ntDatosBase(db, id = db.id) {
   const props = Object.entries(db.properties || {});
   const title = props.find(([, p]) => p.type === 'title')?.[0] || 'Name';
   const fecha = (props.find(([n, p]) => p.type === 'date' && /fecha|date/i.test(n)) || props.find(([, p]) => p.type === 'date'))?.[0] || '';
@@ -10189,7 +10644,7 @@ function jrProps(x, titulo = jrTitulo(x), tipoNotion = jrTipo(x.tipo)[2]) {
 }
 // alCrear(pg) se llama en cuanto la página existe: si después falla el resto del contenido, el reintento completa esa misma página.
 async function jrCrearEnNotion(x, bloques, titulo = jrTitulo(x), tipoNotion = jrTipo(x.tipo)[2], alCrear) {
-  const D = ntCfg().diario; if (!D?.id) throw new Error('Elige el destino del Journaling en Notion.');
+  const D = await ntDestinoDeEnvio('diario');
   const pg = await notion('pages', 'POST', { parent: D.db ? { database_id: D.id } : { page_id: D.id }, properties: jrProps(x, titulo, tipoNotion), children: bloques.slice(0, 100) });
   alCrear?.(pg);
   for (let i = 100; i < bloques.length; i += 100) await notion(`blocks/${pg.id}/children`, 'PATCH', { children: bloques.slice(i, i + 100) });
@@ -10259,6 +10714,8 @@ async function jrEnviar(x, silencioso = false) {
     return ok;
   };
   try {
+    await ntDestinoDeEnvio('diario');
+    if (jrBorrada(x)) return fin(false);
     let pg = x.notion?.id && !x.notion.legado ? await jrReemplazarEnNotion(x, bloques, silencioso, anotar) : null;
     if (pg === 'cancelado') { jrEnviando.delete(x.id); jrReenviar.delete(x.id); jrRefrescar(x); return false; }
     if (!pg) pg = await jrCrearEnNotion(x, bloques, undefined, undefined, p => { anotar({ id: p.id, url: ntUrl(p.url), en: Date.now(), hash: null }); guardar(); });
@@ -10372,7 +10829,7 @@ function renderJournal() {
     <button class="row" id="jr-new" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:var(--text)"></span><span class="t"><div>Nueva entrada</div><small>${esc(jrPregHoy())}</small></span><span class="tag">›</span></button>
     <button class="row" id="jr-rf" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:var(--green)"></span><span class="t"><div>Reflexiones guiadas</div><small>${esc(rfLinea())}</small></span><span class="tag">›</span></button>
     ${hoyL.map(x => `<button class="row" data-jr="${esc(x.id)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>Seguir con la de ${x.d === today() ? 'hoy' : 'ayer'} · ${esc(jrTipo(x.tipo)[1])}</div><small>${esc(x.txt.split('\n')[0].slice(0, 70))}</small></span><span class="tag">›</span></button>`).join('')}
-    <button class="row" id="jr-nt" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:${ntDiarioOk() ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${ntDiarioOk() ? `Va directo a «${esc(c.diario.t)}»` : c.token ? 'Elige el destino en Notion' : 'Conectar Notion'}</div><small>${ntDiarioOk() ? `${c.diario.db ? 'Base de datos' : 'Página'} · cada entrada se envía al guardar${pend ? ` · ${pend} pendiente${pend === 1 ? '' : 's'}` : ''}` : 'Para que cada entrada llegue a tu Journaling sin copiar nada'}</small></span><span class="tag">${ntDiarioOk() ? 'Cambiar' : '›'}</span></button>
+    <button class="row" id="jr-nt" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:${ntDiarioOk() ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${c.diario?.id && c.token ? `Va directo a «${esc(c.diario.t)}»` : c.token ? 'Journaling en Notion' : 'Conectar Notion'}</div><small>${ntDiarioOk() ? `${c.diario?.id ? (c.diario.db ? 'Base de datos' : 'Página') + ' · ' : ''}Cada entrada se envía al guardar${pend ? ` · ${pend} pendiente${pend === 1 ? '' : 's'}` : ''}` : 'Para que cada entrada llegue a tu Journaling sin copiar nada'}</small></span><span class="tag">${ntDiarioOk() ? 'Cambiar' : '›'}</span></button>
     ${pend ? `<p class="more"><button class="link" id="jr-reintentar">Enviar ${pend === 1 ? 'la pendiente' : 'las ' + pend + ' pendientes'}</button></p>` : ''}
     <h3>Entradas</h3>
     ${L.length ? `<div class="rows">${L.slice(0, 30).map(x => `<button class="row" data-jr="${esc(x.id)}"><span class="dot" style="--c:${x.notion && !jrPendiente(x) ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${esc(x.txt.split('\n')[0].slice(0, 70) || '(vacía)')}</div>
@@ -10904,39 +11361,33 @@ function notionSheet(foco = '') {
     $('#nw-cerrar').onclick = closeSheet;
     $('#nw-reintentar').onclick = () => notionSheet(foco);
     ntCuentaRestaurar().then(conectada => {
-      if (estado.isConnected) conectada ? notionSheet(foco) : ntGuia(foco);
+      if (sheet.open && estado.isConnected) conectada ? notionSheet(foco) : ntGuia(foco);
     }).catch(e => {
       if (estado.isConnected) { estado.textContent = e.message; $('#nw-reintentar').hidden = false; }
     });
     return;
   }
   if (!c.token) return ntGuia(foco);
-  // La guía quedó a medias (secreto validado, página sin elegir): se retoma en el paso 2.
-  if (c.guia === 2 && !c.raiz?.id && !ntDest('estudio', c) && !ntDest('pizarras', c) && foco !== 'avanzado') return ntGuia(foco, false, 2);
+  if (c.malo?.k === 'secreto' && foco !== 'avanzado') return ntGuia1();
+  if (foco !== 'avanzado' && (nwAutoActivos.has(auth?.uid) || NT_SEC.some(sec => !ntDest(sec.k, c)))) return nwAutoMostrar();
   // 2.20.1 (N) · las opciones de siempre van plegadas; se abren solas para «Cambiar» el destino de una sección que ya lo tiene,
   // o cuando una sección pide su destino y no hay página elegida en la guía.
   const avz = foco === 'avanzado' || (['estudio', 'diario', 'pizarras'].includes(foco) && (!!ntDest(foco, c) || !c.raiz?.id));
-  showSheet(`<h2>Notion</h2>${ntYaHtml(c)}<details class="nw-avz" id="nt-avz"${avz ? ' open' : ''}><summary>Opciones avanzadas</summary>
-    ${c.token ? `<p class="note">Conectado. El Journaling va a <b>${esc(c.diario?.t || 'sin destino')}</b>${c.diario?.db ? ' (base de datos, con fecha, tipo y estado)' : ''}; las pizarras, a <b>${esc(c.pageTitle || 'sin destino')}</b>; las rutas de estudio, a <b>${esc(c.estudio?.t || 'sin destino')}</b>.</p>` : `
-    <p class="note">Cada entrada del Journaling y cada pizarra se envían directo a Notion. Se configura una vez:</p>
-    <ol class="pros" style="padding-left:20px">
-      <li style="margin-bottom:6px">Una sola vez, en tu proyecto de Supabase: Edge Functions → Deploy a new function → via Editor → nombre <b>notion</b> → pega el archivo <b>supabase/functions/notion/index.ts</b> del repositorio → Deploy.</li>
-      <li style="margin-bottom:6px">En <a href="https://app.notion.com/developers/connections" target="_blank" rel="noopener">Conexiones de Notion</a> crea una conexión de tipo «Internal», llámala «Organización Personal» y copia el «Internal Integration Secret» (empieza por <b>ntn_</b>).</li>
-      <li style="margin-bottom:6px">En Notion, abre tu base «📓 Journaling» (y la página donde quieras las pizarras), toca «···» → «Conexiones» → añade la integración.</li>
-      <li>Pega aquí el secreto: la base «Journaling» se detecta sola.</li>
-    </ol>`}
-    <div class="field"><label for="nt-tok">Cambiar el secreto de Notion en mi cuenta</label><input id="nt-tok" type="password" autocomplete="off" value="" placeholder="ntn_…"></div>
-    ${c.token ? `<p class="more" id="nt-nuevo-p" hidden><button class="link" id="nt-nuevo">Guardar este secreto en mi cuenta</button></p>
-    <div class="set-row"><span>Journaling<small>${c.diario ? esc(c.diario.t) + (c.diario.db ? ' · base de datos' : ' · página') : 'Sin destino'}</small></span><button class="link" data-el="diario">${c.diario ? 'Cambiar' : 'Elegir'}</button></div>
-    <div class="set-row"><span>Pizarras e ideas<small>${c.pageTitle ? esc(c.pageTitle) : 'Sin destino'}</small></span><button class="link" data-el="pizarras">${c.pageId ? 'Cambiar' : 'Elegir'}</button></div>
-    <div class="set-row"><span>Estudio<small>${c.estudio?.id ? esc(c.estudio.t || '') + (c.estudio.db ? ' · base de datos' : ' · página') : 'Sin destino'}</small></span><button class="link" data-el="estudio">${c.estudio?.id ? 'Cambiar' : 'Elegir'}</button></div>` : ''}
-    <div id="nt-pages"></div>
-    <p class="meta red" id="nt-err"></p></details>
+  showSheet(`<h2>Notion</h2>${ntYaHtml(c)}<details class="nw-avz" id="nt-avz"${avz ? ' open' : ''}><summary>Ajustar destinos</summary>
+    ${NT_SEC.map(sec => {
+      const d = ntDest(sec.k, c);
+      return `<div class="set-row"><span>${esc(sec.n)}<small>${d ? esc(d.t || sec.n) : 'Sin destino'}</small></span><button class="link" data-el="${sec.k}">${d ? 'Cambiar' : 'Elegir'}</button></div>`;
+    }).join('')}
+    <div id="nt-pages"></div><p class="meta red" id="nt-err" role="alert"></p>
+    <details class="nw-avz"><summary>Cambiar el permiso de Notion</summary>
+      <div class="field"><label for="nt-tok">Nuevo secreto o token</label><input id="nt-tok" type="password" autocomplete="off" placeholder="Pega el nuevo permiso"></div>
+      <p class="more" id="nt-nuevo-p" hidden><button class="link" id="nt-nuevo">Guardar en mi cuenta</button></p>
+    </details></details>
     <div class="actions">${!c.cuenta && c.token ? '<button class="outline" id="nt-subir">Guardar en mi cuenta</button>' : ''}${c.token ? `<button class="link red" id="nt-off">Desconectar ${c.cuenta ? 'de mi cuenta' : 'en este dispositivo'}</button>` : ''}<button class="link" id="nt-cancel">Cerrar</button>${c.token ? '' : '<button class="primary" id="nt-con" data-guarda>Conectar</button>'}</div>`);
   const body = $('#sheet-body');
   const refrescar = () => { renderPizarras(); renderJournal(); tdRepintar(); };
   ntCheckWire({}); $('#nw-rehacer')?.addEventListener('click', () => ntGuia(foco, true));   // 2.20.1 (N)
-  if (avz && foco !== 'avanzado') try { $('#nt-avz').scrollIntoView({ block: 'start' }); } catch {}
+  if (avz) $('#nt-avz').scrollIntoView({ block:'start' });
   $('#nt-cancel').onclick = () => { closeSheet(); refrescar(); };
   $('#nt-subir')?.addEventListener('click', async e => {
     const btn = e.currentTarget; btn.disabled = true;
@@ -10951,25 +11402,45 @@ function notionSheet(foco = '') {
       if (btn.isConnected) { closeSheet(); refrescar(); }
     } catch (err) { if (btn.isConnected) { toast(err.message); btn.disabled = false; } }
   });
-  const titulo = p => p.object === 'database' ? (p.title || []).map(x => x.plain_text).join('') || '(Base sin título)' : (Object.values(p.properties || {}).find(x => x.type === 'title')?.title || []).map(x => x.plain_text).join('') || '(Sin título)';
+  let busqueda = 0;
   const listar = async que => {
-    $('#nt-err').textContent = ''; $('#nt-pages').innerHTML = '<p class="meta">Buscando…</p>';
+    const sec = NT_SEC.find(x => x.k === que);
+    if (!sec) return;
+    const uid = auth?.uid, caja = $('#nt-pages'), err = $('#nt-err'), turno = ++busqueda;
+    const vigente = () => sheet.open && caja.isConnected && auth?.uid === uid && turno === busqueda;
+    err.textContent = ''; caja.innerHTML = '<p class="meta">Buscando destinos…</p>';
+    const buscar = async tipo => {
+      const todo = [];
+      const lista = ntListarCompleto(cursor => notion('search', 'POST', { filter:{ property:'object', value:tipo }, page_size:100, ...(cursor ? { start_cursor:cursor } : {}) }, true));
+      for await (const x of lista) {
+        if (!vigente()) return [];
+        if (x.id && !x.archived && !x.in_trash) todo.push({ id:x.id, t:ntTituloDe(x), db:tipo === 'database', url:ntUrl(x.url) });
+      }
+      return todo;
+    };
     try {
-      const pags = (await notion('search', 'POST', { filter: { property: 'object', value: 'page' }, page_size: 30, sort: { direction: 'descending', timestamp: 'last_edited_time' } })).results || [];
-      const bases = que === 'diario' || que === 'estudio' ? (await notion('search', 'POST', { filter: { property: 'object', value: 'database' }, page_size: 20 })).results || [] : [];   // 2.14 (S) · Estudio admite página o base
-      const todo = [...bases.map(b => ({ id: b.id, t: titulo(b), db: true })), ...pags.map(p => ({ id: p.id, t: titulo(p), db: false }))].sort((a, b) => (/journal|diario/i.test(b.t) ? 1 : 0) - (/journal|diario/i.test(a.t) ? 1 : 0));
-      if (!todo.length) { $('#nt-pages').innerHTML = ''; $('#nt-err').textContent = 'La integración no ve nada. En Notion, abre el destino → «···» → Conexiones → añade la integración, y vuelve a intentar.'; return; }
-      const actual = que === 'diario' ? ntCfg().diario?.id : que === 'estudio' ? ntCfg().estudio?.id : ntCfg().pageId;
-      $('#nt-pages').innerHTML = `<p class="meta" style="margin:0 0 4px">Destino para ${que === 'diario' ? 'el Journaling' : que === 'estudio' ? 'las rutas de estudio' : 'las pizarras'}:</p><div class="rows">${todo.map(p => `<button class="row" data-pg="${esc(p.id)}" data-t="${esc(p.t)}" data-db="${p.db ? 1 : ''}"><span class="dot" style="--c:${actual === p.id ? 'var(--green)' : p.db ? 'var(--accent)' : 'var(--empty)'}"></span><span class="t"><div>${esc(p.t)}</div><small>${p.db ? 'Base de datos' : 'Página'}</small></span><span class="tag">›</span></button>`).join('')}</div>`;
-      $('#nt-pages').querySelectorAll('[data-pg]').forEach(b => b.onclick = async () => {
+      const tipos = que === 'pizarras' ? ['page'] : ['database','page'];
+      const todo = (await Promise.all(tipos.map(buscar))).flat();
+      if (!vigente()) return;
+      if (!todo.length) { caja.textContent = ''; err.textContent = 'Comparte el destino con la conexión en Notion y vuelve a buscar.'; return; }
+      const actual = ntDest(que)?.id;
+      caja.innerHTML = `<p class="meta">Destino para ${esc(sec.n)}</p><div class="rows">${todo.map((d,i) => `<button class="row" data-pg="${esc(d.id)}" data-idx="${i}"><span class="dot" style="--c:${ntMismo(actual,d.id) ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${esc(d.t)}</div><small>${d.db ? 'Base de datos' : 'Página'}</small></span><span class="tag">›</span></button>`).join('')}</div>`;
+      caja.querySelectorAll('[data-pg]').forEach(btn => btn.onclick = async () => {
+        if (caja.getAttribute('aria-busy') === 'true') return;
+        caja.setAttribute('aria-busy','true');
         try {
-          if (que === 'diario') { const d = b.dataset.db ? await ntLeerBase(b.dataset.pg) : { id: b.dataset.pg, t: b.dataset.t, db: false }; ntSetCfg({ ...ntCfg(), diario: d }); toast(`Journaling → «${d.t}».`); }
-          else if (que === 'estudio') { const d = b.dataset.db ? await ntLeerBase(b.dataset.pg) : { id: b.dataset.pg, t: b.dataset.t, db: false }; ntSetCfg({ ...ntCfg(), estudio: d }); toast(`Estudio → «${d.t}».`); }   // 2.14 (S)
-          else { ntSetCfg({ ...ntCfg(), pageId: b.dataset.pg, pageTitle: b.dataset.t, pageUrl: '' }); toast(`Pizarras → «${b.dataset.t}».`); }
+          const elegido = todo[+btn.dataset.idx], d = elegido.db ? { ...(await ntLeerBase(elegido.id)), url:elegido.url } : elegido;
+          if (!vigente()) return;
+          const anterior = ntCfg(), cambio = que === 'pizarras' ? { pageId:d.id, pageTitle:d.t, pageUrl:d.url } : { [que]:d };
+          const raiz = anterior.raiz;
+          if (raiz && !ntMismo(actual,d.id)) cambio.raiz = { ...raiz, secs:ntSecsDe(raiz).filter(k => k !== que) };
+          ntSetCfg({ ...anterior, ...cambio }); toast(`${sec.n} → «${d.t}».`);
           notionSheet('avanzado');
-        } catch (e) { $('#nt-err').textContent = e.message; }
+        } catch (e) { if (vigente()) err.textContent = e.message; }
+        finally { caja.removeAttribute('aria-busy'); }
       });
-    } catch (e) { $('#nt-pages').innerHTML = ''; $('#nt-err').textContent = e.message; }
+      caja.scrollIntoView({ block:'nearest' });
+    } catch (e) { if (vigente()) { caja.textContent = ''; err.textContent = e.message; } }
   };
   body.querySelectorAll('[data-el]').forEach(b => b.onclick = () => listar(b.dataset.el));
   // El secreto solo se guarda si Notion lo acepta; si falla, todo queda como estaba.
@@ -10977,10 +11448,9 @@ function notionSheet(foco = '') {
     const tok = $('#nt-tok').value.trim(); if (!tok) { $('#nt-tok').focus(); return; }
     btn.disabled = true; $('#nt-err').textContent = '';
     try {
-      const { detectado } = await ntValidar(tok, false);
-      if (!btn.isConnected) return;
-      toast(detectado ? `Notion conectado. Journaling → «${detectado.t}».` : 'Notion conectado. Elige el destino del Journaling.');
-      notionSheet('avanzado'); if (!detectado) listar('diario'); else if (!ntCfg().pageId) listar('pizarras');
+      await ntValidar(tok, false);
+      if (btn.isConnected && sheet.open) nwAutoMostrar();
+      else ntAsegurarDestinos().catch(() => {});
     } catch (err) { if (btn.isConnected) { $('#nt-err').textContent = err.message; btn.disabled = false; } }
   };
   $('#nt-con')?.addEventListener('click', e => conectar(e.target));
@@ -11004,15 +11474,127 @@ const ntY = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + (/^h?i(?![aeou])/
 const ntAbrir = d => { if (!d) return ''; const u = ntUrl(d.url); if (u) return u; const h = String(d.id || '').replace(/-/g, ''); return /^[0-9a-f]{32}$/i.test(h) ? 'https://www.notion.so/' + h : ''; };
 const ntDest = (k, c = ntCfg()) => k === 'pizarras' ? (c.pageId ? { id: c.pageId, t: c.pageTitle || '', db: false, url: c.pageUrl || '' } : null) : (c[k] && typeof c[k] === 'object' && c[k].id ? c[k] : null);
 const ntTituloDe = p => p?.object === 'database' || (!p?.properties && Array.isArray(p?.title)) ? (p.title || []).map(x => x.plain_text).join('') || '(Base sin título)' : (Object.values(p?.properties || {}).find(x => x?.type === 'title')?.title || []).map(x => x.plain_text).join('') || '(Sin título)';
-const NT_PUENTE_PASOS = 'Una sola vez, en tu proyecto de Supabase: <b>Edge Functions</b> → <b>Deploy a new function</b> → <b>via Editor</b> → nombre <b>notion</b> → pega el archivo <b>supabase/functions/notion/index.ts</b> del repositorio → <b>Deploy</b>. Después, en los ajustes de esa función, desactiva <b>Verify JWT</b> (la función ya comprueba tu sesión).';
-let NW = { timer: 0, listar: null, detectado: null, rehacer: false, foco: '', solo: null, cola: Promise.resolve() };
+// El buscador devuelve metadatos de páginas y bases; una fila con un título parecido no es un destino.
+const NT_NOMBRES_DESTINO = {
+  raiz: ['organizacion personal', 'habit tracker'],
+  diario: ['diario', 'mi diario', 'journal', 'my journal', 'journaling', 'daily journal', 'diario personal'],
+  estudio: ['estudio', 'estudios', 'rutas de estudio', 'study', 'studies', 'study plans', 'study routes'],
+  tareas: ['tareas', 'mis tareas', 'lista de tareas', 'tasks', 'my tasks', 'task list', 'to-do list'],
+  quiero: ['quiero', 'quiero desarrollar y hacer', 'cosas que quiero hacer', 'things i want to do', 'things i want to develop and do', 'bucket list'],
+  pizarras: ['ideas y pizarras', 'pizarras', 'ideas', 'whiteboards', 'ideas and whiteboards', 'ideas and boards'],
+};
+const ntNombreDestino = t => ntNorm(t).normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim();
+const ntClaveDestino = id => String(id || '').replace(/-/g, '').toLowerCase();
+async function* ntListarCompleto(leer) {
+  const vistos = new Set();
+  let cursor;
+  do {
+    const lista = await leer(cursor);
+    if (!Array.isArray(lista?.results)) throw new Error('Notion no devolvió la lista completa. Vuelve a intentarlo.');
+    yield* lista.results;
+    cursor = lista.next_cursor;
+    if (!lista.has_more && !cursor) return;
+    if (!lista.has_more || !cursor || vistos.has(cursor)) throw new Error('No se pudo completar la búsqueda en Notion.');
+    vistos.add(cursor);
+  } while (cursor);
+}
+async function ntDescubrirDestinos(config = ntCfg()) {
+  const uid = auth?.uid, indice = new Map(), destinos = {}, ambiguos = [], dentro = [];
+  const buscar = () => ntListarCompleto(cursor => {
+    ntSesion(uid);
+    return notion('search', 'POST', { page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) }, true);
+  });
+  function registrar(obj) {
+    const id = ntClaveDestino(obj?.id);
+    if (!id || !['page', 'database'].includes(obj.object)) return null;
+    if (obj.archived || obj.in_trash) { indice.delete(id); return null; }
+    const db = obj.object === 'database', t = ntTituloDe(obj), url = ntUrl(obj.url);
+    const tieneTitulo = !db || Object.values(obj.properties || {}).some(p => p?.type === 'title');
+    const d = !db ? { id: obj.id, t, db, url } : tieneTitulo ? { ...ntDatosBase(obj), url } : null;
+    const item = { id: obj.id, t, db, d, padre: ntClaveDestino(obj.parent?.page_id || obj.parent?.block_id),
+      fila: ['database_id', 'data_source_id'].includes(obj.parent?.type) };
+    indice.set(id, item);
+    return item;
+  }
+  async function leer(id, db) {
+    ntSesion(uid);
+    try { return registrar(await notion((db ? 'databases/' : 'pages/') + id)); }
+    catch (e) { if (!ntNoExiste(e)) throw e; indice.delete(ntClaveDestino(id)); return null; }
+  }
+  function ubicacion(item, raizId = '') {
+    const vistos = new Set();
+    while (item && !vistos.has(item)) {
+      if (item.fila) return 'fila';
+      if (raizId && item.padre === raizId) return 'dentro';
+      vistos.add(item);
+      item = indice.get(item.padre);
+    }
+    return 'fuera';
+  }
+  for await (const obj of buscar()) registrar(obj);
+  const secciones = NT_SEC.filter(sec => NT_NOMBRES_DESTINO[sec.k]);
+  // Un destino elegido a mano puede tener otro nombre o no aparecer en el índice de búsqueda.
+  const elegidos = new Set();
+  for (const { k } of secciones) {
+    const previo = ntDest(k, config);
+    if (!previo?.id) continue;
+    const item = await leer(previo.id, !!previo.db);
+    if (item?.d && !(k === 'pizarras' && item.db)) {
+      destinos[k] = { ...previo, ...item.d };
+      elegidos.add(ntClaveDestino(item.id));
+    }
+  }
+  let raiz = config.raiz?.id ? await leer(config.raiz.id, false) : null;
+  let raizAmbigua = false;
+  if (!raiz) {
+    const candidatas = [...indice.values()].filter(i => !i.db && NT_NOMBRES_DESTINO.raiz.includes(ntNombreDestino(i.t)) && ubicacion(i) !== 'fila');
+    raizAmbigua = candidatas.length > 1;
+    if (candidatas.length === 1) {
+      const actual = await leer(candidatas[0].id, false);
+      if (actual && NT_NOMBRES_DESTINO.raiz.includes(ntNombreDestino(actual.t)) && ubicacion(actual) !== 'fila') raiz = actual;
+    }
+  }
+  const raizId = ntClaveDestino(raiz?.id);
+  if (raiz) {
+    // Los hijos recién creados pueden tardar en aparecer en search.
+    const hijos = ntListarCompleto(cursor => {
+      ntSesion(uid);
+      return notion(`blocks/${raiz.id}/children?page_size=100${cursor ? '&start_cursor=' + encodeURIComponent(cursor) : ''}`);
+    });
+    for await (const b of hijos) {
+      if (!b?.id || !['child_database', 'child_page'].includes(b.type) || b.archived || b.in_trash) continue;
+      const id = ntClaveDestino(b.id), t = String(b[b.type]?.title || '');
+      const item = indice.get(id) || { id: b.id, db: b.type === 'child_database', fila: false, d: null };
+      indice.set(id, { ...item, t: t || item.t, padre: raizId });
+    }
+  }
+  for (const { k } of secciones) {
+    if (!destinos[k]) {
+      const candidatas = [...indice.values()].filter(item => ntClaveDestino(item.id) !== raizId && !elegidos.has(ntClaveDestino(item.id))
+        && NT_NOMBRES_DESTINO[k].includes(ntNombreDestino(item.t)) && ubicacion(item) !== 'fila');
+      const propias = candidatas.filter(item => ubicacion(item, raizId) === 'dentro');
+      const opciones = propias.length ? propias : candidatas;
+      if (opciones.length === 1) {
+        const item = opciones[0], actual = await leer(item.id, item.db);
+        // El índice de Notion puede seguir mostrando el nombre o la ubicación anterior.
+        if (actual?.d && (k !== 'pizarras' || !actual.db) && NT_NOMBRES_DESTINO[k].includes(ntNombreDestino(actual.t))
+          && ubicacion(actual) !== 'fila' && (!propias.length || ubicacion(actual, raizId) === 'dentro')) destinos[k] = actual.d;
+        else ambiguos.push(k);
+      } else if (opciones.length > 1) ambiguos.push(k);
+    }
+    if (destinos[k] && ubicacion(indice.get(ntClaveDestino(destinos[k].id)), raizId) === 'dentro') dentro.push(k);
+  }
+  ntSesion(uid);
+  return { raiz: raiz ? { id: raiz.id, t: raiz.t, url: raiz.d?.url || '' } : null, raizAmbigua, destinos, ambiguos, dentro };
+}
+const NT_PUENTE_PASOS = 'El servicio de Notion de la app no está disponible. Vuelve a intentarlo en unos minutos.';
+let NW = { timer: 0, listar: null, rehacer: false, foco: '', solo: null, cola: Promise.resolve() };
 const ntParar = () => { clearInterval(NW.timer); NW.timer = 0; NW.listar = null; };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && NW.listar && $('#nw-pags')) NW.listar(true); });
-const ntPasosHtml = n => `<div class="nw-pasos" role="img" aria-label="Paso ${n} de 3">${['Conexión', 'Página', 'Listo'].map((t, i) => `<span class="${i + 1 === n ? 'on' : i + 1 < n ? 'hecho' : ''}">${i + 1 < n ? '✓' : i + 1} · ${t}</span>`).join('')}</div>`;
 // Un fallo dicho con su salida. El puente sin desplegar (o con Verify JWT) lleva los pasos exactos.
 function ntErrHtml(e, extra = '') {
   const m = String(e?.message || e || 'Notion no respondió.');
-  if (/^Supabase responde/.test(m) || e?.code === 'sin_funcion') return `<p>Supabase responde, pero la función «notion» no.${extra}</p><ol class="nw-ol"><li>${NT_PUENTE_PASOS}</li><li>Vuelve aquí y toca <b>Conectar</b> otra vez.</li></ol><p class="meta">Si ya está desplegada, revisa que <b>Verify JWT</b> esté desactivado. Si abres la app desde otra dirección, vuelve a desplegarla con el archivo de esta versión, que acepta cualquier dirección https.</p>`;
+  if (/^Supabase responde/.test(m) || e?.code === 'sin_funcion') return `<p>${NT_PUENTE_PASOS}${extra}</p>`;
   return `<p>${esc(m)}${extra}</p>`;
 }
 // ¿Responde la función «notion»? Sin el secreto basta con cualquier respuesta (un 400 o un 401 del puente): entonces está desplegada.
@@ -11036,23 +11618,20 @@ function ntValidar(tok, guia = true) {
       if (e.status === 401 || e.status === 0 || e.code === 'sin_funcion' || e.code === 'red') throw e;
       await notion('search', 'POST', { page_size: 1 }, true, tok);
     }
-    let jr = null;
-    try { jr = ((await notion('search', 'POST', { query: 'Journaling', filter: { property: 'object', value: 'database' }, page_size: 10 }, true, tok)).results || []).find(b => /journal/i.test(ntTituloDe(b))) || null; } catch {}
-    const detectado = jr ? await ntLeerBase(jr.id, tok).catch(() => null) : null;
     const c = ntCfg();
     if (!uid || auth?.uid !== uid || c.token !== previo) throw new Error('La conexión cambió mientras se comprobaba el permiso. Vuelve a abrir Notion.');
-    const config = { ...c, token: tok, ws, ...(guia ? { guia: 2 } : {}), ...(detectado && (!guia || !c.diario?.id) ? { diario: detectado } : {}) };
+    const config = { ...c, token: tok, ws, ...(guia ? { guia: 2 } : {}) };
     delete config.malo;
     await ntCuentaConectar(uid, tok, config, version);
-    NW.detectado = detectado;
-    return { ws, detectado };
+    return { ws };
   };
   const p = NW.cola.then(run, run); NW.cola = p.catch(() => {}); return p;
 }
 function ntGuia(foco = '', rehacer = false, paso = 1) {
-  NW.foco = foco; NW.rehacer = !!rehacer; NW.solo = null; NW.detectado = null;
+  NW.foco = foco; NW.rehacer = !!rehacer; NW.solo = null;
   if (!auth) return ntGuiaCuenta();
-  paso === 2 ? ntGuia2(ntCfg().ws || '') : ntGuia1();
+  if (ntCfg().token && ntCfg().malo?.k !== 'secreto') return rehacer ? ntGuia2() : nwAutoMostrar();
+  ntGuia1();
 }
 // Paso 0: Notion pasa por la cuenta de la app (el puente comprueba la sesión).
 function ntGuiaCuenta() {
@@ -11084,22 +11663,20 @@ function ntGuia1() {
   const anterior = ntCfg();
   const tok0 = anterior.cuenta ? '' : anterior.token || '';
   const legado = !anterior.token && ntLeer(NT_KEY).porAsignar ? ntLeer(NT_KEY) : null;
-  showSheet(`<h2 data-sin-hecho>Notion</h2>${ntPasosHtml(1)}
+  showSheet(`<h2 data-sin-hecho>Notion</h2>
     ${anterior.cuenta && !anterior.malo ? '<button class="outline nw-big" id="nw-usar">Seguir con la conexión de mi cuenta</button>' : ''}
     ${legado ? '<button class="outline nw-big" id="nw-recuperar">Guardar la conexión anterior de este dispositivo en mi cuenta</button>' : ''}
-    <p class="nw-sub">${anterior.cuenta ? 'Cambiar el secreto' : 'Crear la conexión'}</p>
-    <ol class="nw-ol" id="nw-ol"><li id="nw-puente" hidden></li>
-      <li>Abre <a href="https://app.notion.com/developers/connections" target="_blank" rel="noopener">Conexiones de Notion</a> y toca <b>Nueva conexión</b> (New connection).</li>
-      <li>Elige <b>Interna</b>, ponle de nombre <b>Organización Personal</b>, elige tu espacio de trabajo y guarda.</li>
-      <li>En <b>Configuration</b>, busca el secreto de la conexión y toca <b>Mostrar</b>, cópialo (empieza por <b>ntn_</b>) y pégalo aquí abajo.</li></ol>
-    <a class="outline btn nw-big" href="https://app.notion.com/developers/connections" target="_blank" rel="noopener">Abrir Notion</a>
-    <div class="field"><label for="nt-tok">Secreto de la integración</label>
+    <p class="nw-sub">${anterior.cuenta ? 'Cambiar la conexión' : 'Conectar tu espacio'}</p>
+    <div id="nw-puente" hidden></div>
+    <div class="field"><label for="nt-tok">Token personal o secreto de integración</label>
       <div class="nw-pega"><input id="nt-tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ntn_…" value="${esc(tok0)}"><button class="outline" id="nw-pegar" type="button"${navigator.clipboard?.readText ? '' : ' hidden'}>Pegar</button></div></div>
-    <p class="meta">Al conectar, tu cuenta guardará el permiso de Notion para usarlo también en tus otros dispositivos.</p><p class="meta nw-ok" id="nw-ok" role="status"></p>
+    <p class="meta">Al conectar, la app buscará un destino para cada sección y creará lo que falte. Los destinos se guardan en tu cuenta.</p>
+    <details class="nw-avz"><summary>Cómo obtener un token</summary><p class="meta">Si usas Notion para ti, crea un <a href="https://www.notion.so/developers/tokens" target="_blank" rel="noopener">token personal</a> con el permiso Notion API. También puedes usar el secreto de una <a href="https://app.notion.com/developers/connections" target="_blank" rel="noopener">integración interna</a> con acceso a tus páginas.</p></details>
+    <p class="meta nw-ok" id="nw-ok" role="status"></p>
     <div class="meta red nw-err" id="nt-err" role="alert"></div>
     <div class="actions"><button class="link" id="nw-cerrar">${NW.rehacer ? 'Volver' : 'Cancelar'}</button><button class="primary" id="nt-con">Conectar a mi cuenta</button></div>`);
   const inp = $('#nt-tok'), btn = $('#nt-con');
-  $('#nw-usar')?.addEventListener('click', () => ntGuia2(anterior.ws));
+  $('#nw-usar')?.addEventListener('click', () => nwAutoMostrar());
   $('#nw-recuperar')?.addEventListener('click', async e => {
     const b = e.currentTarget, uid = auth?.uid, version = ntLeer(ntCuentaKey(uid)).version || null;
     b.disabled = true; btn.disabled = true;
@@ -11117,8 +11694,9 @@ function ntGuia1() {
     btn.disabled = true;
     $('#nt-err').replaceChildren(); $('#nw-ok').textContent = 'Comprobando con Notion…';
     try {
-      const r = await ntValidar(tok);
-      if (btn.isConnected) ntGuia2(r.ws);
+      await ntValidar(tok);
+      if (btn.isConnected && sheet.open) nwAutoMostrar();
+      else ntAsegurarDestinos().catch(() => {});
     } catch (e) {
       if (!btn.isConnected) return;
       $('#nw-ok').textContent = ''; $('#nt-err').innerHTML = ntErrHtml(e); btn.disabled = false;
@@ -11134,13 +11712,78 @@ function ntGuia1() {
   // Si la función «notion» no responde, ese paso va primero en la lista.
   ntPuenteVivo().then(p => { const li = $('#nw-puente'); if (li && !p.ok && p.puente) { li.innerHTML = NT_PUENTE_PASOS; li.hidden = false; } });
 }
+// Una misma preparación continúa aunque se cierre y vuelva a abrir la hoja.
+const nwAutoActivos = new Map();
+function nwAutoMostrar(raiz) {
+  ntParar();
+  const uid = auth?.uid, cfg = ntCfg();
+  if (!uid) return ntGuiaCuenta();
+  if (!cfg.token || cfg.malo?.k === 'secreto') return ntGuia1();
+  let trabajo = nwAutoActivos.get(uid);
+  const nuevo = !trabajo || trabajo.token !== cfg.token;
+  if (nuevo) {
+    trabajo = { token:cfg.token, estados:{}, resultado:null, error:null };
+    nwAutoActivos.set(uid, trabajo);
+  }
+  showSheet(`<div id="nw-auto" data-sin-hecho data-estado="preparando">
+    <h2 tabindex="-1">Destinos de Notion</h2>
+    <p class="meta" id="nw-auto-status" role="status"></p>
+    <div class="nw-check" id="nw-auto-lista"></div>
+    <p class="meta nw-err" id="nw-auto-aviso" hidden></p>
+    <div class="actions"><button type="button" class="primary" id="nw-auto-pagina" hidden>Elegir página de destino</button><button type="button" class="outline" id="nw-auto-reintentar" hidden>Reintentar</button></div>
+    <div class="actions"><button type="button" class="link" id="nw-auto-ajustar" hidden>Ajustar destinos</button><button type="button" class="link" id="nw-auto-cerrar">Cerrar</button></div>
+  </div>`);
+  const panel = $('#nw-auto');
+  panel.querySelector('h2').focus({ preventScroll:true });
+  $('#nw-auto-cerrar').onclick = closeSheet;
+  $('#nw-auto-pagina').onclick = () => ntGuia2();
+  $('#nw-auto-ajustar').onclick = () => notionSheet('avanzado');
+  $('#nw-auto-reintentar').onclick = () => nwAutoMostrar(raiz);
+  const pinta = () => {
+    if (!sheet.open || !panel.isConnected || auth?.uid !== uid || ntCfg().token !== trabajo.token) return;
+    const r = trabajo.resultado, vivo = !r && !trabajo.error;
+    const fase = trabajo.error ? 'error' : vivo ? 'preparando' : r.pendientes.length ? 'pendiente' : 'listo';
+    panel.dataset.estado = fase;
+    const estado = k => {
+      if (r?.estados?.[k]) return r.estados[k];
+      const paso = trabajo.estados[k];
+      if (vivo || paso === 'creada' || paso === 'existente') return paso || 'buscando';
+      return r?.destinos?.[k] ? 'existente' : 'pendiente';
+    };
+    const listos = NT_SEC.filter(sec => ['existente','creada'].includes(estado(sec.k))).length;
+    $('#nw-auto-status').textContent = vivo ? `Preparando tus destinos · ${listos} de ${NT_SEC.length} listos` : `${listos} de ${NT_SEC.length} destinos listos`;
+    const etiquetas = { buscando:'Buscando en tu espacio…', preparando:'Preparando el destino…', existente:'Se usa el destino existente', creada:'Creado ahora', pendiente:'Pendiente', error:'Requiere atención' };
+    $('#nw-auto-lista').innerHTML = NT_SEC.map(sec => {
+      const k = sec.k, e = estado(k), listo = e === 'creada' || e === 'existente';
+      const d = r?.destinos?.[k] || (listo ? ntDest(k) : null), url = listo && ntAbrir(d);
+      const txt = r?.errores?.[k] || (r?.ambiguos?.includes(k) ? 'Hay varias coincidencias. Elige el destino en Ajustar destinos.' : '') || etiquetas[e] || 'Preparando…';
+      return `<div class="nw-it${listo ? ' ok' : e === 'error' ? ' mal' : ''}" data-nwa-k="${k}" data-estado="${esc(e)}"><span class="nw-ic" aria-hidden="true">${listo ? '✓' : e === 'error' ? '!' : vivo ? '…' : '○'}</span><span class="nw-tx"><b>${esc(sec.n)}</b><small>${esc(txt)}${listo && d?.t ? ` · ${esc(d.t)}` : ''}</small></span>${url ? `<a class="link nw-auto-abrir" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Abrir ${esc(sec.n)} en Notion">Abrir</a>` : ''}</div>`;
+    }).join('');
+    const aviso = $('#nw-auto-aviso');
+    aviso.textContent = trabajo.error?.message || (r?.elegirPagina ? 'Elige una página compartida para crear los destinos pendientes.' : '');
+    aviso.hidden = !aviso.textContent;
+    $('#nw-auto-pagina').hidden = !r?.elegirPagina;
+    $('#nw-auto-reintentar').hidden = fase !== 'error' && fase !== 'pendiente';
+    $('#nw-auto-ajustar').hidden = vivo;
+  };
+  trabajo.pinta = pinta;
+  pinta();
+  if (!nuevo) return;
+  const onPaso = (k, estado) => { trabajo.estados[k] = estado; trabajo.pinta(); };
+  Promise.resolve().then(() => ntAsegurarDestinos({ raiz, onPaso })).then(resultado => { trabajo.resultado = resultado; })
+    .catch(error => { trabajo.error = error; })
+    .finally(() => {
+      if (nwAutoActivos.get(uid) === trabajo) nwAutoActivos.delete(uid);
+      trabajo.pinta();
+      if (auth?.uid === uid) { renderJournal(); renderPizarras(); tdRepintar(); }
+    });
+}
 // Paso 2: elegir UNA página entre las que la conexión ve (se refresca sola mientras está a la vista).
 function ntGuia2(ws = ntCfg().ws || '') {
   ntParar();
-  showSheet(`<h2 data-sin-hecho>Notion</h2>${ntPasosHtml(2)}
-    <p class="nw-sub">Elige una página</p>
+  showSheet(`<h2 data-sin-hecho>Elegir página de destino</h2>
     <p class="meta green nw-conectado">✓ Conectado${ws ? ` a «${esc(ws)}»` : ''}</p>
-    <ol class="nw-ol"><li>Abre en Notion la página donde quieras todo (o crea una, por ejemplo «Organización Personal»).</li>
+    <ol class="nw-ol"><li>Abre en Notion la página donde quieras crear los destinos que faltan.</li>
       <li>Toca <b>···</b> (arriba a la derecha) → <b>Conexiones</b> → <b>Organización Personal</b>.</li>
       <li>Vuelve aquí: la página aparece sola. Tócala.</li></ol>
     <a class="outline btn nw-big" href="https://www.notion.so/" target="_blank" rel="noopener">Abrir Notion</a>
@@ -11148,145 +11791,225 @@ function ntGuia2(ws = ntCfg().ws || '') {
     <div class="rows" id="nw-pags" aria-live="polite"><p class="meta">Buscando…</p></div>
     <div class="meta red nw-err" id="nw-err" role="alert"></div>
     <div class="actions"><button class="link" id="nw-atras">Atrás</button><button class="link" id="nw-cerrar">Cerrar</button></div>`);
+  const uid = auth?.uid, caja = $('#nw-pags');
+  const vigente = () => sheet.open && caja.isConnected && auth?.uid === uid;
   let ocupado = false, firma = '';
   const listar = async silencio => {
     if (ocupado) return; ocupado = true;
     const rb = $('#nw-ref'); if (rb && !silencio) rb.disabled = true;
     try {
-      const r = await notion('search', 'POST', { filter: { property: 'object', value: 'page' }, page_size: 50, sort: { direction: 'descending', timestamp: 'last_edited_time' } });
-      const box = $('#nw-pags'); if (!box) return;
-      const pags = (r?.results || []).filter(p => p && p.id && !p.archived && !p.in_trash && p.parent?.type !== 'database_id')
-        .map(p => ({ id: String(p.id).slice(0, 80), t: ntTituloDe(p).slice(0, 200), ic: p.icon?.type === 'emoji' ? String(p.icon.emoji || '').slice(0, 8) : '' }));
+      const pags = []; let cursor;
+      do {
+        const r = await notion('search', 'POST', { filter:{ property:'object', value:'page' }, page_size:100, ...(cursor ? { start_cursor:cursor } : {}) });
+        if (!vigente()) return;
+        for (const p of r.results || []) {
+          if (p?.id && !p.archived && !p.in_trash && !p.parent?.database_id && !p.parent?.data_source_id) {
+            pags.push({ id:p.id, t:ntTituloDe(p), ic:p.icon?.type === 'emoji' ? p.icon.emoji : '' });
+          }
+        }
+        cursor = r.has_more && r.next_cursor;
+      } while (cursor);
+      const box = caja;
       const f = JSON.stringify(pags); $('#nw-err').innerHTML = '';
       if (silencio && f === firma) return; firma = f;
-      box.innerHTML = pags.length ? pags.map(p => `<button class="row" data-nwpg="${esc(p.id)}" data-t="${esc(p.t)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>${esc((p.ic ? p.ic + ' ' : '') + p.t)}</div><small>Poner todo aquí</small></span><span class="tag">›</span></button>`).join('')
+      box.innerHTML = pags.length ? pags.map(p => `<button class="row" data-nwpg="${esc(p.id)}" data-t="${esc(p.t)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>${esc((p.ic ? p.ic + ' ' : '') + p.t)}</div><small>Usar esta página</small></span><span class="tag">›</span></button>`).join('')
         : '<p class="meta nw-vacio">Todavía no veo ninguna página. Haz el paso 2 en Notion y vuelve: la lista se actualiza sola.</p>';
-      box.querySelectorAll('[data-nwpg]').forEach(b => b.onclick = () => ntGuia3({ id: b.dataset.nwpg, t: b.dataset.t }));
-    } catch (e) { const el = $('#nw-err'); if (el) el.innerHTML = ntErrHtml(e); }
-    finally { ocupado = false; const b2 = $('#nw-ref'); if (b2) b2.disabled = false; }
+      box.querySelectorAll('[data-nwpg]').forEach(b => b.onclick = () => nwAutoMostrar({ id: b.dataset.nwpg, t: b.dataset.t }));
+    } catch (e) { if (vigente()) $('#nw-err').innerHTML = ntErrHtml(e); }
+    finally { ocupado = false; if (vigente()) $('#nw-ref').disabled = false; }
   };
   NW.listar = listar;
   NW.timer = setInterval(() => { if (!sheet.open || !$('#nw-pags')) return ntParar(); if (document.visibilityState === 'visible') listar(true); }, 8000);
   $('#nw-ref').onclick = () => listar(false);
-  $('#nw-atras').onclick = () => ntGuia1();
+  $('#nw-atras').onclick = () => notionSheet('avanzado');
   $('#nw-cerrar').onclick = () => { ntParar(); closeSheet(); renderPizarras(); renderJournal(); };
   listar(false);
 }
-// Paso 3: preparar las secciones debajo de la página elegida y mostrar la lista con «Probar».
-// La página solo queda guardada como «raíz» cuando al menos una sección quedó lista; ntCfg().raiz.secs dice cuáles viven dentro.
-function ntGuia3(raiz) {
-  ntParar();
-  raiz = { id: String(raiz.id), t: String(raiz.t || '').slice(0, 200) };
-  showSheet(`<h2 data-sin-hecho>Notion</h2>${ntPasosHtml(3)}
-    <p class="nw-sub">Listo</p>
-    <p class="meta" id="nw-est" role="status">Preparando todo dentro de «${esc(raiz.t)}»…</p>
-    <div class="nw-check" id="nw-check"></div>
-    <div class="actions"><button class="link" id="nw-avz">Opciones avanzadas</button><button class="primary" id="nw-listo">Listo</button></div>`);
-  const est = { _raiz: raiz, _rehacer: NW.rehacer, _guarda: true }, solo = NW.solo; NW.solo = null;
-  const pinta = () => {
-    const b = $('#nw-check'); if (b) { b.innerHTML = ntCheckHtml(est); ntCheckWire(est, pinta); }
-    const el = $('#nw-est'); if (el && est._fin && !NT_SEC.some(x => est[x.k]?.e === 'trab')) el.textContent = ntResumen(raiz, est);
-  };
-  $('#nw-listo').onclick = () => { closeSheet(); renderPizarras(); renderJournal(); tdRepintar(); };
-  $('#nw-avz').onclick = () => notionSheet('avanzado');
-  ntCorrer(raiz, solo, NW.rehacer, est, pinta).then(() => { est._fin = true; pinta(); });
-}
-// Lo que dice el paso 3 al terminar: «Todo listo dentro de…» solo cuando de verdad todo está dentro de esa página.
-function ntResumen(raiz, est) {
-  if (NT_SEC.some(x => est[x.k]?.e === 'err')) return 'Casi: lo marcado con «!» no quedó listo. Toca el botón de esa fila para intentarlo otra vez.';
-  const c = ntCfg(), secs = ntMismo(c.raiz?.id, raiz.id) ? ntSecsDe(c.raiz) : [];
-  const dentro = NT_SEC.filter(x => secs.includes(x.k) && ntDest(x.k, c)).map(x => x.n);
-  const fuera = NT_SEC.filter(x => !secs.includes(x.k) && ntDest(x.k, c)).map(x => x.n);
-  const sin = NT_SEC.filter(x => !ntDest(x.k, c)).map(x => x.n);
-  if (!fuera.length && !sin.length) return `Todo listo dentro de «${raiz.t}». Lo que escribas en cada sección llega ahí.`;
-  return [dentro.length ? `${ntY(dentro)} ${dentro.length > 1 ? 'quedan' : 'queda'} dentro de «${raiz.t}».` : '',
-    fuera.length ? `${ntY(fuera)} ${fuera.length > 1 ? 'siguen' : 'sigue'} donde ${fuera.length > 1 ? 'estaban' : 'estaba'}.` : '',
-    sin.length ? `${ntY(sin)} ${sin.length > 1 ? 'siguen' : 'sigue'} sin destino: toca «Crear».` : ''].filter(Boolean).join(' ');
-}
-// La base «Journaling» que ya tenías, buscada otra vez al preparar (en el paso 1 la conexión todavía no veía nada).
-// Primero la que está dentro de la página elegida.
-async function ntBuscarJournaling(raizId) {
-  const r = await notion('search', 'POST', { query: 'Journaling', filter: { property: 'object', value: 'database' }, page_size: 20 });
-  const xs = (r?.results || []).filter(b => b?.id && !b.archived && !b.in_trash && /journal/i.test(ntTituloDe(b)));
-  xs.sort((a, b) => ntMismo(b.parent?.page_id, raizId) - ntMismo(a.parent?.page_id, raizId));
-  for (const b of xs.slice(0, 5)) {
-    const d = await ntLeerBase(b.id).catch(() => null);
-    if (d) return { d: { ...d, ...(ntUrl(b.url) ? { url: ntUrl(b.url) } : {}) }, dentro: ntMismo(b.parent?.page_id, raizId) };
+// Organización de destinos. Primero se completa el descubrimiento; después solo se crean los que falten.
+const ntRevisarDespues = new Map();
+const ntEsRaizRestringida = e => e?.status === 400 && e.code === 'validation_error'
+  && /parent|workspace|top.level|página raíz|página de nivel superior/i.test(e.message);
+
+// Una escritura puede haber llegado a Notion aunque se pierda la respuesta. Deja tiempo para que
+// su índice muestre el nuevo objeto. Las secciones ya confirmadas se conservan incluso tras cerrar la app.
+async function ntCrearUnaVez(uid, clave, crear) {
+  const key = NT_KEY + '-creacion:' + uid + ':' + clave;
+  if (Number(ntLeer(key)) > Date.now()) {
+    throw new Error('Notion aún puede estar registrando la creación anterior. Vuelve a comprobar en unos minutos.');
   }
-  return null;
+  ntEscribir(key, Date.now() + 180000);
+  try {
+    const creado = await crear();
+    if (!creado?.id) throw new Error('Notion todavía no confirmó la creación. Vuelve a comprobar en unos minutos.');
+    // El llamante confirma y guarda el ID antes de que otra ejecución pueda empezar.
+    return creado;
+  } catch (e) {
+    if (e?.status >= 400 && e.status < 500) ntEscribir(key, null);
+    throw e;
+  }
 }
-// Debajo de la página: lo que ya tenga el mismo título se reutiliza (si es una base, con título y fecha); si no, se crea.
-// Un destino que ya tenías se respeta (salvo «Volver a configurar»); para el Journaling, antes que crear otra se usa la base que ya tenías.
-async function ntPreparar(raiz, rehacer, solo, aviso) {
-  const uid = auth?.uid, hijos = []; let cursor = '';
-  do {
-    ntSesion(uid);
-    const q = await notion(`blocks/${raiz.id}/children?page_size=100${cursor ? '&start_cursor=' + encodeURIComponent(cursor) : ''}`);
-    for (const b of q?.results || []) {
-      if (b?.type === 'child_database') hijos.push({ id: b.id, t: String(b.child_database?.title || ''), db: true });
-      else if (b?.type === 'child_page') hijos.push({ id: b.id, t: String(b.child_page?.title || ''), db: false });
+function ntAsegurarDestinos({ raiz, secciones, onPaso } = {}) {
+  const configInicial = ntCfg(), uid = auth?.uid, token = configInicial.token;
+  const solicitadas = NT_SEC.filter(sec => !secciones || secciones.includes(sec.k));
+  if (!uid || !token) return Promise.reject(new Error('Conecta Notion en tu cuenta de la app.'));
+  return ntConTurnoOrganizar(uid, async (comprobarTurno) => {
+    const vigente = () => {
+      ntSesion(uid);
+      if (ntCfg().token !== token) throw new Error('La conexión de Notion cambió. Vuelve a comprobar los destinos.');
+    };
+    vigente();
+    const res = { destinos: {}, estados: {}, errores: {}, pendientes: [], ambiguos: [], elegirPagina: false };
+    const marcar = (k, estado, mensaje = '') => { res.estados[k] = estado; onPaso?.(k, estado, mensaje); };
+    const terminar = () => {
+      res.pendientes = solicitadas.filter(s => !res.destinos[s.k]).map(s => s.k);
+      return res;
+    };
+    function listo(k, d, estado) {
+      res.destinos[k] = d;
+      marcar(k, estado, d.t);
     }
-    cursor = q?.has_more ? q.next_cursor : '';
-  } while (cursor && hijos.length < 500);
-  const esHijo = id => hijos.some(h => ntMismo(h.id, id));
-  for (const sec of NT_SEC.filter(x => !solo || solo.includes(x.k))) {
-    ntSesion(uid);
-    aviso(sec.k, { e: 'trab', txt: 'Preparando…' });
-    try {
-      const actual = ntDest(sec.k);
-      let d = null, como = '', dentro = false;
-      if (actual && !rehacer) { d = actual; como = 'ya'; dentro = esHijo(actual.id); }
-      if (!d) {
-        const hijo = hijos.find(h => h.db === sec.db && ntNorm(h.t) === ntNorm(sec.t));
-        if (hijo) {
-          d = sec.db ? await ntLeerBase(hijo.id).catch(() => null) : { id: hijo.id, t: hijo.t, db: false };
-          if (d && sec.db && !d.props?.fecha) d = null;   // una base con ese nombre pero sin fecha no sirve: se crea otra
-          if (d) { como = 'reusada'; dentro = true; }
+    const config = ntCfg();
+    for (const { k } of solicitadas) marcar(k, 'buscando');
+    const elegida = raiz?.id ? { id: raiz.id, t: raiz.t || 'Página elegida', secs: [] } : null;
+    const hallados = await ntDescubrirDestinos(elegida ? { ...config, raiz: elegida } : config);
+    await comprobarTurno();
+    vigente();
+    const raizCambio = () => new Error('Cambió la página de destino mientras se organizaba Notion. Vuelve a comprobar.');
+    if ((ntCfg().raiz?.id || '') !== (config.raiz?.id || '')) throw raizCambio();
+    if (elegida && !ntMismo(elegida.id, hallados.raiz?.id)) {
+      throw new Error('Notion no encuentra la página elegida. Compártela con la conexión y vuelve a comprobar.');
+    }
+    const raizInaccesible = config.raiz?.id && !elegida && !ntMismo(config.raiz.id, hallados.raiz?.id);
+    let base = raizInaccesible ? null : hallados.raiz;
+    let huboCambio = false;
+    const dentro = new Set(hallados.dentro || []);
+    const guardar = (k, d) => {
+      vigente();
+      const c = ntCfg();
+      if (base?.id) {
+        const previas = ntMismo(base.id, c.raiz?.id) ? ntSecsDe(c.raiz) : [];
+        c.raiz = { id: base.id, t: base.t, secs: [...new Set([...previas, ...dentro])].filter(s => ntDest(s, c) || s === k) };
+      }
+      if (d && !ntDest(k, c)) {
+        if (k === 'pizarras') Object.assign(c, { pageId: d.id, pageTitle: d.t, pageUrl: ntUrl(d.url) });
+        else c[k] = d;
+      }
+      if (!ntIgual(ntDestinos(ntCfg()), ntDestinos(c))) { ntSetCfg(c); huboCambio = true; }
+    };
+    if (base) guardar();
+    const faltan = [];
+    for (const sec of solicitadas) {
+      const previo = ntDest(sec.k), d = hallados.destinos[sec.k];
+      if (previo && !ntMismo(previo.id, d?.id)) {
+        res.errores[sec.k] = 'Notion no encuentra el destino guardado. Comprueba el acceso o cámbialo en las opciones de la sección.';
+        marcar(sec.k, 'error', res.errores[sec.k]);
+      } else if (d) {
+        guardar(sec.k, d); listo(sec.k, ntDest(sec.k) || d, 'existente');
+      } else if (hallados.ambiguos.includes(sec.k)) {
+        res.ambiguos.push(sec.k);
+        marcar(sec.k, 'pendiente', 'Hay coincidencias. Elige el destino de esta sección.');
+      } else faltan.push(sec);
+    }
+    if (faltan.length && !base?.id) {
+      if (hallados.raizAmbigua || raizInaccesible) res.elegirPagina = true;
+      else {
+        try {
+          await comprobarTurno();
+          vigente();
+          if (ntCfg().raiz?.id) throw raizCambio();
+          const pg = await ntCrearUnaVez(uid, 'raiz', () => notion('pages', 'POST', {
+            parent: { type: 'workspace', workspace: true }, properties: { title: { title: ntRt('Organización Personal') } }
+          }));
+          if (ntCfg().raiz?.id) throw raizCambio();
+          base = { id: pg.id, t: 'Organización Personal' };
+          guardar();
+          ntEscribir(NT_KEY + '-creacion:' + uid + ':raiz', null);
+        } catch (e) {
+          if (!ntEsRaizRestringida(e)) throw e;
+          res.elegirPagina = true;
         }
       }
-      if (!d && sec.k === 'diario') {
-        const j = await ntBuscarJournaling(raiz.id).catch(() => null);
-        if (j) { d = j.d; dentro = j.dentro || esHijo(j.d.id); }
-        else if (NW.detectado) { d = NW.detectado; dentro = esHijo(d.id); }
-        if (d) como = 'ya';
+    }
+    for (const sec of faltan) {
+      const k = sec.k;
+      if (res.elegirPagina) { marcar(k, 'pendiente', 'Elige una página para organizar esta sección.'); continue; }
+      await comprobarTurno();
+      vigente();
+      if (!ntMismo(ntCfg().raiz?.id, base.id)) throw raizCambio();
+      const previo = ntDest(k);
+      if (previo) { listo(k, previo, 'existente'); continue; }
+      marcar(k, 'preparando');
+      try {
+        const d = await ntCrearUnaVez(uid, base.id + ':' + k, () => ntCrearSeccion(sec, base.id));
+        vigente();
+        if (!ntMismo(ntCfg().raiz?.id, base.id)) throw raizCambio();
+        dentro.add(k); guardar(k, d);
+        ntEscribir(NT_KEY + '-creacion:' + uid + ':' + base.id + ':' + k, null);
+        listo(k, ntDest(k) || d, 'creada');
+      } catch (e) {
+        vigente();
+        res.errores[k] = e.message || 'No se pudo crear el destino.';
+        marcar(k, 'error', res.errores[k]);
+        // Un problema general de la conexión tampoco permite crear el resto de objetos.
+        if (e.code === 'unauthorized' || e.code === 'red' || e.status === 401 || e.status === 429 || e.status >= 500) break;
       }
-      ntSesion(uid);
-      if (!d) { d = await ntCrearSeccion(sec, raiz.id); como = 'creada'; dentro = true; }
-      ntSesion(uid);
-      if (sec.k === 'pizarras') ntSetCfg({ ...ntCfg(), pageId: d.id, pageTitle: d.t, pageUrl: ntUrl(d.url) });
-      else ntSetCfg({ ...ntCfg(), [sec.k]: d });
-      aviso(sec.k, { e: 'ok', dentro, txt: como === 'creada' ? 'Creada ahora en tu página.' : como === 'reusada' ? 'Ya estaba en tu página: se usa esa.'
-        : dentro ? 'Ya la tenías: sigue igual.' : `Sigue en tu ${sec.db ? 'base' : 'página'} de antes, fuera de «${raiz.t}».` });
-    } catch (e) { aviso(sec.k, { e: 'err', txt: e?.message || 'Notion no respondió.' }); }
+    }
+    for (const sec of faltan) {
+      if (res.estados[sec.k] === 'buscando') marcar(sec.k, 'pendiente', 'Pendiente de reintentar.');
+    }
+    if (huboCambio && typeof ntaPronto === 'function') ntaPronto();
+    return terminar();
+  });
+}
+// La exportación ordinaria solicita solo su sección. Las pendientes se reexaminan al volver a intentar
+// manualmente o tras un breve intervalo para que la cola de envíos no insista continuamente.
+async function ntAsegurarDestino(k) {
+  const d = ntDest(k);
+  if (d || !ntCfg().token) return d;
+  const uid = auth?.uid, key = uid + ':' + k;
+  if ((ntRevisarDespues.get(key) || 0) > Date.now()) return null;
+  try {
+    const r = await ntAsegurarDestinos({ secciones: [k] });
+    if (!r.destinos[k]) ntRevisarDespues.set(key, Date.now() + 90000);
+    return r.destinos[k] || null;
+  } catch (e) {
+    ntRevisarDespues.set(key, Date.now() + 30000);
+    throw e;
   }
 }
+// La respuesta de creación ya contiene el identificador de la base y su esquema conocido.
+// Así un fallo de lectura posterior no hace perder el ID de una base que sí llegó a crearse.
+function ntBaseCreada(sec, properties, db) {
+  if (!db?.id) throw new Error('Notion todavía no confirmó la base creada.');
+  const esquema = Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, { ...v, type: Object.keys(v)[0] }]));
+  const d = ntDatosBase({ properties: { ...esquema, ...(db.properties || {}) }, title: db.title }, db.id);
+  return { ...d, t: sec.t, url: ntUrl(db.url) };
+}
 async function ntCrearSeccion(sec, parent) {
-  if (!sec.db) { const pg = await ntCrearPagina(sec.t, [ntBloque('paragraph', 'Aquí llegan las pizarras que envías desde Organización Personal.')], parent); return { id: String(pg.id), t: sec.t, db: false, url: ntUrl(pg.url) }; }
+  if (!sec.db) {
+    const pg = await ntCrearPagina(sec.t, [ntBloque('paragraph', 'Aquí llegan las pizarras que envías desde Organización Personal.')], parent);
+    return { id: pg?.id, t: sec.t, db: false, url: ntUrl(pg?.url) };
+  }
   const properties = sec.k === 'diario'
     ? { Entrada: { title: {} }, Fecha: { date: {} }, Tipo: { select: { options: [...new Set(JR_TIPOS.map(t => t[2]))].map(name => ({ name })) } }, Estado: { select: { options: [{ name: 'Completado' }, { name: 'Borrador' }] } } }
     : { Nombre: { title: {} }, Fecha: { date: {} } };
   const db = await notion('databases', 'POST', { parent: { type: 'page_id', page_id: parent }, title: ntRt(sec.t), properties });
-  return { ...(await ntLeerBase(db.id)), url: ntUrl(db.url) };
+  return ntBaseCreada(sec, properties, db);
 }
-// Corre la preparación y, al final, guarda la página como raíz con las secciones que viven dentro:
-// en la guía (est._guarda), solo si algo quedó listo; con «Crear» en una sección, se suma a la raíz que ya había.
 async function ntCorrer(raiz, solo, rehacer, est, pinta) {
-  const uid = auth?.uid, ks = solo || NT_SEC.map(x => x.k);
-  for (const k of ks) est[k] = { e: 'trab', txt: 'Preparando…' };
-  pinta();
-  try { await ntPreparar(raiz, rehacer, solo, (k, v) => { est[k] = v; pinta(); }); }
-  catch (e) {
-    const txt = ntNoExiste(e) ? `Notion no encuentra «${raiz.t}»: compártela otra vez con la conexión o elige otra página.` : e?.message || 'Notion no respondió.';
-    for (const k of ks) if (est[k]?.e === 'trab') est[k] = { e: 'err', txt };
+  const uid = auth?.uid, secciones = solo || NT_SEC.map(x => x.k);
+  try {
+    await ntAsegurarDestinos({ raiz, secciones, onPaso(k, estado, txt) {
+      if (auth?.uid !== uid) return;
+      const e = estado === 'preparando' || estado === 'buscando' ? 'trab' : estado === 'creada' || estado === 'existente' ? 'ok' : 'err';
+      est[k] = { e, txt, dentro: ntSecsDe(ntCfg().raiz).includes(k) };
+      pinta();
+    } });
+  } catch (e) {
+    if (auth?.uid !== uid) return;
+    for (const k of secciones) if (!ntDest(k)) est[k] = { e: 'err', txt: e.message };
+    pinta();
   }
-  if (auth?.uid !== uid) return;
-  const c = ntCfg(), misma = ntMismo(c.raiz?.id, raiz.id), base = misma ? ntSecsDe(c.raiz) : [];
-  const algo = ks.some(k => est[k]?.e === 'ok');
-  if (algo && (est._guarda || misma)) {
-    const secs = NT_SEC.map(x => x.k).filter(k => ks.includes(k) && est[k]?.e === 'ok' ? !!est[k].dentro : base.includes(k));
-    const n = { ...c, raiz: { id: raiz.id, t: raiz.t, secs } }; delete n.guia; ntSetCfg(n);
-  }
-  pinta();
 }
 // «Probar»: lee el destino de vuelta (no escribe nada en tu Notion).
 async function ntProbar(k) {
@@ -11302,7 +12025,7 @@ function ntCheckHtml(est = {}) {
     const ic = e.e === 'trab' ? '…' : e.e === 'err' ? '!' : d ? '✓' : '○';
     const reintentar = e.e === 'err' && !e.roto && est._raiz;
     const acc = e.e === 'trab' ? '' : reintentar ? `<button class="link" data-nwcrear="${sec.k}">Reintentar</button>`
-      : d && !e.roto ? `<button class="link" data-nwprobar="${sec.k}">Probar</button>${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener">Abrir</a>` : ''}` : `<button class="link" data-nwcrear="${sec.k}">${e.roto ? 'Crear otra' : 'Crear'}</button>`;
+      : d && !e.roto ? `<button class="link" data-nwprobar="${sec.k}">Probar</button>${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener">Abrir</a>` : ''}` : `<button class="link" data-nwcrear="${sec.k}">${e.roto ? 'Cambiar' : 'Preparar'}</button>`;
     const fuera = d && c.raiz?.id && !secs.includes(sec.k) && !e.txt ? ` · fuera de «${esc(c.raiz.t || '')}»` : '';
     return `<div class="nw-it${e.e === 'err' ? ' mal' : d ? ' ok' : ''}" data-nwk="${sec.k}"><span class="nw-ic" aria-hidden="true">${ic}</span><span class="nw-tx"><b>${sec.n}</b><small>${d ? esc(d.t || '') + (d.db ? ' · base de datos' : ' · página') + fuera : 'Sin destino'}</small>${e.txt ? `<small class="nw-st">${esc(e.txt)}</small>` : ''}</span><span class="nw-acc">${acc}</span></div>`;
   }).join('') + `<div class="nw-it${c.token ? ' ok' : ''}"><span class="nw-ic" aria-hidden="true">${c.token ? '✓' : '○'}</span><span class="nw-tx"><b>Iniciativas desde Notion</b><small>Lee cualquier página que compartas con la conexión</small></span><span class="nw-acc"></span></div>`;
@@ -11317,10 +12040,10 @@ function ntCheckWire(est = {}, pinta) {
     pinta();
   });
   box.querySelectorAll('[data-nwcrear]').forEach(b => b.onclick = () => {
-    const k = b.dataset.nwcrear, raiz = est._raiz || ntCfg().raiz;
-    // Sin página elegida: se elige una y se preparan ahí esta sección y las que tampoco tienen destino.
-    if (!raiz?.id) { NW.solo = NT_SEC.filter(x => x.k === k || !ntDest(x.k)).map(x => x.k); NW.rehacer = !!est[k]?.roto; return ntGuia2(); }
-    ntCorrer(raiz, [k], !!est[k]?.roto || !!est._rehacer || !ntDest(k), est, pinta);
+    const k = b.dataset.nwcrear;
+    if (!est[k]?.roto) return nwAutoMostrar();
+    notionSheet('avanzado');
+    $('#sheet-body').querySelector('[data-el="' + k + '"]')?.click();
   });
 }
 const ntYaHtml = c => {
@@ -11332,10 +12055,6 @@ const ntYaHtml = c => {
   <div class="actions nw-ya-acc"><button class="outline" id="nw-rehacer">Volver a configurar</button></div>`;
 };
 { const st = document.createElement('style'); st.id = 'nw-css'; st.textContent = `
-  .nw-pasos { display: flex; gap: 6px; margin: 0 0 12px; }
-  .nw-pasos span { flex: 1; min-width: 0; text-align: center; font-size: .74rem; padding: 6px 2px; border-radius: 999px; background: var(--soft); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .nw-pasos span.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-  .nw-pasos span.hecho { color: var(--green); }
   .nw-sub { font-size: 1.08rem; font-weight: 600; margin: 2px 0 6px; }
   .nw-ol { padding-left: 22px; margin: 6px 0 10px; line-height: 1.45; }
   .nw-ol li { margin-bottom: 6px; overflow-wrap: anywhere; }
@@ -11356,6 +12075,12 @@ const ntYaHtml = c => {
   .nw-acc .link { min-height: 44px; display: inline-flex; align-items: center; }
   .nw-lh { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; color: var(--muted); font-size: .85rem; }
   .nw-lh .link { min-height: 44px; }
+  #nw-auto [hidden] { display:none !important; }
+  #nw-auto .actions:not(:has(> :not([hidden]))) { display:none; }
+  #nw-auto-ajustar, #nw-auto-cerrar { min-width:44px; min-height:44px; }
+  #nw-auto .nw-tx { overflow-wrap:anywhere; }
+  #nw-auto h2:focus { outline:none; }
+  #nw-auto .nw-auto-abrir { display:inline-flex; align-items:center; min-height:44px; }
   .nw-ya-acc { justify-content: flex-start; margin-top: 10px; } .nw-ya-acc .outline { margin: 0; min-height: 44px; }
   .nw-avz { margin-top: 12px; } .nw-avz > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); }`; ov.appendChild(st); }
 window.notionSheet = notionSheet;   // 2.20.1 (N) · la entrada a Notion, para otros módulos y las pruebas
@@ -22404,7 +23129,7 @@ function esNtProps(r) {
   return props;
 }
 async function esNtCrear(r) {
-  const D = esNtDestino(); if (!D) throw new Error('Elige el destino de Estudio en Notion.');
+  const D = await ntDestinoDeEnvio('estudio');
   const bloques = esNtBloques(r);
   if (!D.db) return ntCrearPagina(esNtTitulo(r), bloques, D.id);
   const pg = await notion('pages', 'POST', { parent: { database_id: D.id }, properties: esNtProps(r), children: bloques.slice(0, 100) });
@@ -22418,14 +23143,18 @@ async function esNtReenviar(r) {
   const bloques = [ntBloque('heading_2', `Actualizado el ${esFechaLarga(today())}`),
     ntBloque('paragraph', `Temas vistos ${s.temasHechos || 0} de ${s.temasTotal || 0} · bloques hechos ${s.bloquesHechos || 0} de ${s.bloquesTotal || 0} · ${s.minHechos || 0} de ${s.minPlan || 0} min${s.ejPlan ? ` · ${s.ejHechos || 0} de ${s.ejPlan} ejercicios` : ''}`),
     ...esNtReal(r, 'heading_3'), ntBloque('heading_3', 'Plan'), ...esNtPlan(r)];   // 2.21.7 (E)
-  try { for (let i = 0; i < bloques.length; i += 100) await notion(`blocks/${r.notion.id}/children`, 'PATCH', { children: bloques.slice(i, i + 100) }); return r.notion; }
+  const D = await ntDestinoDeEnvio('estudio');
+  try {
+    const pg = await notion(`pages/${r.notion.id}`);
+    if (pg.archived || pg.in_trash || !ntMismo(pg.parent?.database_id || pg.parent?.page_id, D.id)) return esNtCrear(r);
+    for (let i = 0; i < bloques.length; i += 100) await notion(`blocks/${r.notion.id}/children`, 'PATCH', { children: bloques.slice(i, i + 100) }); return r.notion; }
   catch (e) { if (ntNoExiste(e)) return esNtCrear(r); throw e; }
 }
 function esNtHtml(r) {
   const c = ntCfg(), D = esNtDestino();
-  if (!c.token || !D) return `<h3>Notion</h3><p class="meta">${c.token ? 'Elige en qué página o base van las rutas de estudio.' : 'Conecta Notion para enviar la ruta como una página con su plan.'}</p><div class="actions"><button class="link" id="es-nt-conectar">${c.token ? 'Elegir el destino' : 'Conecta Notion'}</button></div>`;
+  if (!c.token) return '<h3>Notion</h3><div class="actions"><button class="link" id="es-nt-conectar">Conectar Notion</button></div>';
   const n = r.notion && typeof r.notion === 'object' && r.notion.id ? r.notion : null, url = n ? ntUrl(n.url) : '';
-  return `<h3>Notion</h3><p class="meta">Destino: ${esc(D.t || '')}${D.db ? ' · base de datos' : ' · página'}.</p>
+  return `<h3>Notion</h3><p class="meta">${D ? `Destino: ${esc(D.t)} · ${D.db ? 'base de datos' : 'página'}.` : 'La ruta se guardará en Estudio.'}</p>
     ${n ? `<p class="meta">Enviada el ${esc(esFechaLarga(dayKey(new Date(+n.en || Date.now()))))}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">Abrir en Notion</a>` : ''} · <button class="link" id="es-nt-re">Volver a enviar</button></p>`
       : '<div class="actions"><button class="link" id="es-nt-enviar">Enviar la ruta a Notion</button></div>'}
     <p class="meta red" id="es-nt-err" hidden></p>`;
@@ -33049,39 +33778,9 @@ function qdEstado(x) {
   return { k: 'pend', t: ntCfg().token ? 'Pendiente de enviar' : 'Pendiente: va a Notion cuando lo conectes' };
 }
 const qdFecha = x => { const d = /^\d{4}-\d\d-\d\d$/.test(x?.d || '') ? x.d : ''; if (!d) return ''; try { return new Date(d + 'T12:00').toLocaleDateString('es', { day: 'numeric', month: 'short' }); } catch { return d; } };
-// El destino: la base «🌱 Quiero desarrollar y hacer». Si falta, se reutiliza o se crea dentro de tu página de Notion (la raíz de la guía);
-// sin raíz, debajo de la página elegida. Sin página, no hay destino. Una sola búsqueda o creación a la vez (si no, dos envíos seguidos
-// crearían dos bases con el mismo nombre).
-let qdDestP = null;
-function qdDestino() {
-  const d = ntDest('quiero'); if (d) return Promise.resolve(d);
-  if (!qdDestP) qdDestP = qdDestino0().finally(() => { qdDestP = null; });
-  return qdDestP;
-}
-// La base ya no está en Notion (se borró): se olvida, y el siguiente envío la reutiliza o la crea otra vez.
-function qdOlvidarDestino(id) {
-  const c = ntCfg(); if (!c.quiero || (id && !ntMismo(c.quiero.id, id))) return;
-  const c2 = { ...c }; delete c2.quiero;
-  if (c2.raiz && Array.isArray(c2.raiz.secs)) c2.raiz = { ...c2.raiz, secs: c2.raiz.secs.filter(k => k !== 'quiero') };
-  ntSetCfg(c2);
-}
-async function qdDestino0() {
-  let d = ntDest('quiero'); if (d) return d;
-  const c = ntCfg(), sec = NT_SEC.find(x => x.k === 'quiero');
-  if (c.raiz?.id) {
-    let err = '';
-    await ntPreparar(c.raiz, false, ['quiero'], (k, v) => { if (v?.e === 'err') err = v.txt || ''; });
-    d = ntDest('quiero');
-    if (d) { const c2 = ntCfg(); if (c2.raiz?.id && Array.isArray(c2.raiz.secs) && !c2.raiz.secs.includes('quiero')) ntSetCfg({ ...c2, raiz: { ...c2.raiz, secs: [...c2.raiz.secs, 'quiero'] } }); return d; }
-    if (err) throw new Error(err);
-  }
-  if (!c.pageId || !sec) return null;
-  d = await ntCrearSeccion(sec, c.pageId);
-  ntSetCfg({ ...ntCfg(), quiero: d });
-  return d;
-}
 function qdProps(d, x, nuevo) {
-  const P = d?.props || {}, props = { [P.title || 'Nombre']: { title: ntRt(String(x.t).trim()) } };
+  if (!d.db) return { title: { title: ntRt(String(x.t).trim()) } };
+  const P = d.props || {}, props = { [P.title || 'Nombre']: { title: ntRt(String(x.t).trim()) } };
   if (P.tipo) props[P.tipo] = { select: { name: QD_TIPOS[qdTipo(x)] } };
   if (nuevo && P.fecha) props[P.fecha] = { date: { start: /^\d{4}-\d\d-\d\d$/.test(x.d || '') ? x.d : today() } };
   if (nuevo && P.estado) props[P.estado] = { select: { name: 'Pendiente' } };
@@ -33090,30 +33789,29 @@ function qdProps(d, x, nuevo) {
 // Envía (o actualiza) una entrada. Devuelve true si quedó en Notion. Sin Notion o sin red no hace nada: sigue pendiente.
 async function qdEnviar(x0) {
   const id = x0?.id; if (!id || qdEnviando.has(id) || !qdNtListo() || navigator.onLine === false) return false;
-  let x = qdDe(id); if (!x || !qdPend(x)) return !!x;
+  let x = qdDe(id); if (!x || (!qdPend(x) && !ntaQdAjena(x))) return !!x;
   qdEnviando.add(id); tdRepintar();
   const h = qdHash(x);
   try {
-    let n = qdNtDe(x), hecho = false;
-    if (n) {
-      try {
-        const d0 = ntDest('quiero'), d = d0 && (!n.db || ntMismo(d0.id, n.db)) ? d0 : n.db ? await ntLeerBase(n.db) : d0;
-        if (d) { await notion(`pages/${n.id}`, 'PATCH', { properties: qdProps(d, x, false) }, true); hecho = true; }
-      } catch (e) { if (!ntNoExiste(e)) throw e; }   // la página ya no está (se borró en Notion): se crea otra
+    const dd = await ntDestinoDeEnvio('quiero'), n = qdNtDe(x);
+    if (dd.db && !n) {
+      const prep = await ntaPrepDb(dd);
+      if (prep.gone) throw ntErrorDestino({ code: 'object_not_found' }, dd);
     }
-    let pg = null, dd = null;
+    let hecho = false, pg = null;
+    if (n && (!n.db || ntMismo(n.db, dd.id))) {
+      try {
+        const previa = n.db ? null : await notion(`pages/${n.id}`);
+        if (!previa || (!previa.archived && !previa.in_trash && ntMismo(previa.parent?.database_id || previa.parent?.page_id, dd.id))) {
+          await notion(`pages/${n.id}`, 'PATCH', { properties: qdProps(dd, x, false) }, true);
+          hecho = true;
+        }
+      } catch (e) { if (!ntNoExiste(e)) throw e; }
+    }
     if (!hecho) {
-      const sinPag = () => Object.assign(new Error('Elige una página de Notion en Ajustes › Conexiones.'), { code: 'sin_pagina' });
-      const crear = () => notion('pages', 'POST', { parent: { database_id: dd.id }, properties: qdProps(dd, x, true), children: [ntBloque('paragraph', `${QD_TIPOS[qdTipo(x)]} · desde Organización Personal`)] });
-      dd = await qdDestino(); if (!dd) throw sinPag();
-      try { pg = await crear(); }
-      catch (e) {
-        if (!ntNoExiste(e)) throw e;
-        qdOlvidarDestino(dd.id);   // la base se borró en Notion: se crea (o se reutiliza) otra y se reintenta una vez
-        dd = await qdDestino(); if (!dd) throw sinPag();
-        try { pg = await crear(); }
-        catch (e2) { if (ntNoExiste(e2)) throw Object.assign(new Error('Notion no encuentra la base. Toca «Reintentar» para crearla otra vez.'), { code: 'object_not_found' }); throw e2; }
-      }
+      try {
+        pg = await notion('pages', 'POST', { parent: dd.db ? { database_id: dd.id } : { page_id: dd.id }, properties: qdProps(dd, x, true), children: [ntBloque('paragraph', `${QD_TIPOS[qdTipo(x)]} · desde Organización Personal`)] });
+      } catch (e) { throw ntErrorDestino(e, dd); }
     }
     x = qdDe(id); if (!x) return false;   // se borró mientras tanto
     x.nt = pg ? { id: String(pg.id), url: ntUrl(pg.url) || '', db: String(dd.id), en: Date.now(), h } : { ...qdNtDe(x), en: Date.now(), h };
@@ -33230,8 +33928,7 @@ function tdAtajosHtml() {
   }).join('');
 }
 function tdCxEstado() {
-  const c = ntCfg();
-  const nt = !c.token ? 'Falta conectar' : c.pageId || c.raiz?.id ? 'Conectado' : 'Falta elegir la página';
+  const nt = cxNtEstado().t;
   let g = 'Falta conectar';
   try { const gc = gCfg(); if (gc.ok && gValid()) g = 'Conectado'; else if (gc.ok) g = 'Falta renovar el permiso'; } catch {}
   return { nt, g };
@@ -33268,7 +33965,7 @@ function qdVistaHtml() {
   const c = ntCfg(), L = qdItems().slice().sort((a, b) => (+b.en || 0) - (+a.en || 0)), p = L.filter(qdPend).length, d = ntDest('quiero'), u = d ? ntAbrir(d) : '';
   const cx = !c.token ? `<p class="meta">Notion sin conectar. Lo que guardes espera aquí y se envía al conectarlo.</p><div class="qd-cx"><button type="button" class="link" data-td="cx-notion">Conectar Notion</button></div>`
     : !cxNtListo() ? `<div class="qd-cx"><span class="meta">${esc(cxNtEstado().t)}</span><button type="button" class="link" data-td="cx-notion">Continuar con Notion</button></div>`
-    : `<div class="qd-cx"><span class="meta">${d ? `Va a «${esc(d.t || '🌱 Quiero desarrollar y hacer')}» en tu Notion.` : 'Va a tu Notion: la base se crea con lo primero que envíes.'}</span>${u ? `<a class="link" href="${esc(u)}" target="_blank" rel="noopener">Abrir la base</a>` : ''}${p ? `<button type="button" class="link" data-td="qd-todas">Enviar ${p === 1 ? 'la pendiente' : `las ${p} pendientes`}</button>` : ''}</div>`;
+    : `<div class="qd-cx"><span class="meta">${d ? `Va a «${esc(d.t || '🌱 Quiero desarrollar y hacer')}» en tu Notion.` : 'Al enviar, la app buscará el destino en tu Notion.'}</span>${u ? `<a class="link" href="${esc(u)}" target="_blank" rel="noopener">Abrir en Notion</a>` : ''}${p ? `<button type="button" class="link" data-td="qd-todas">Enviar ${p === 1 ? 'la pendiente' : `las ${p} pendientes`}</button>` : ''}</div>`;
   const it = x => {
     const e = qdEstado(x), n = qdNtDe(x), url = n ? ntAbrir(n) : '', id = esc(x.id);
     return `<div class="qd-it" data-qd="${id}"><div class="qd-it-t">${esc(x.t)}</div><div class="qd-it-m">${QD_TIPOS[qdTipo(x)]}${qdFecha(x) ? ' · ' + esc(qdFecha(x)) : ''} · <span class="${e.k === 'ok' ? 'ok' : e.k === 'err' ? 'err' : ''}">${esc(e.t)}</span>${e.k === 'err' && x.ntErr ? `<br><span class="err">${esc(x.ntErr)}</span>` : ''}</div>
@@ -33387,7 +34084,7 @@ ntCrearSeccion = (f => async function (sec, parent) {
   if (sec?.k !== 'quiero') return f.apply(this, arguments);
   const properties = { Nombre: { title: {} }, Tipo: { select: { options: [{ name: 'Desarrollar' }, { name: 'Hacer' }] } }, Fecha: { date: {} }, Estado: { select: { options: [{ name: 'Pendiente' }, { name: 'En curso' }, { name: 'Hecho' }] } } };
   const db = await notion('databases', 'POST', { parent: { type: 'page_id', page_id: parent }, title: ntRt(sec.t), properties });
-  return { ...(await ntLeerBase(db.id)), url: ntUrl(db.url) };
+  return ntBaseCreada(sec, properties, db);
 })(ntCrearSeccion);
 // Para las pruebas.
 window.tdOpc = { sub: () => tdSub, pag: () => tdPag, render: () => tdRender(true), items: () => JSON.parse(JSON.stringify(qdItems())), guardar: (t, tipo) => qdGuardar(t, tipo)?.id || null, enviar: () => qdEnviarPend(true), estado: id => { const x = qdDe(id); return x ? qdEstado(x) : null; }, secs: () => NT_SEC.map(x => ({ ...x })) };
@@ -33479,8 +34176,8 @@ const cxNtEstado = () => {
   const c = ntCfg();
   if (c.token && c.malo?.k === 'secreto') return { k: 'medio', t: 'Notion no acepta tu secreto', paso: 'Toca «Seguir» y pega el secreto otra vez.', malo: 'secreto' };
   if (c.token && c.malo?.k === 'puente') return { k: 'medio', t: 'Falta un paso técnico', paso: 'El puente de Notion no responde. Abajo tienes cómo arreglarlo, una sola vez.', malo: 'puente' };
-  if (!c.token) return auth ? { k: 'falta', t: 'Falta conectar', paso: 'Toca «Conectar»: pegas tu secreto y eliges una página.' } : { k: 'falta', t: 'Falta conectar', paso: 'Primero entra en tu cuenta de la app.' };
-  if (!(c.pageId || c.raiz?.id)) return { k: 'medio', t: 'Falta elegir la página', paso: 'Toca «Seguir» y elige la página de Notion donde va todo.' };
+  if (!c.token) return auth ? { k: 'falta', t: 'Falta conectar', paso: 'Conecta tu espacio para detectar los destinos.' } : { k: 'falta', t: 'Falta conectar', paso: 'Primero entra en tu cuenta de la app.' };
+  if (!NT_SEC.some(sec => ntDest(sec.k, c))) return { k: 'medio', t: 'Conectado · destinos pendientes', paso: 'Toca «Organizar destinos» para buscar las páginas de cada sección.' };
   if (!auth) return { k: 'medio', t: 'Conectado, falta tu cuenta', paso: 'Entra en tu cuenta de la app para enviar a Notion.' };
   return { k: 'ok', t: 'Conectado' };
 };
@@ -33546,9 +34243,9 @@ function cxAjustesHtml(directo = false) {
   const listo = n.k === 'ok', viejo = !gc.ok && cxGViejo();
   const raiz = c.raiz?.id ? c.raiz : c.pageId ? { id:c.pageId, t:c.pageTitle, url:c.pageUrl } : null;
   const url = raiz && ntAbrir(raiz);
-  const destinos = listo ? NT_SEC.filter(x => ntDest(x.k, c)).map(x => x.t) : [];
+  const destinos = listo ? NT_SEC.filter(sec => ntDest(sec.k, c)).map(sec => sec.n + ' → ' + ntDest(sec.k, c).t) : [];
   const nEstado = listo ? (c.cuenta ? 'Conectado a tu cuenta' : 'Conectado en este dispositivo') : n.t;
-  const nAccion = listo ? 'Gestionar' : n.malo === 'secreto' ? 'Renovar' : c.token && !raiz ? 'Elegir página' : c.token ? 'Continuar' : 'Conectar';
+  const nAccion = listo ? 'Gestionar' : n.malo === 'secreto' ? 'Renovar' : c.token && !n.malo ? 'Organizar destinos' : c.token ? 'Continuar' : 'Conectar';
   const gEstado = (e, tasks) => {
     if (e.k !== 'ok') return e.t;
     if (gc.grant) return 'Conectado a tu cuenta';
@@ -33578,10 +34275,10 @@ function cxAjustesHtml(directo = false) {
       ${!auth && !listo ? '<p class="cx-paso">Necesitas iniciar sesión en la app.</p>' : ''}
       <details class="cx-mas"><summary>${listo ? 'Opciones de Notion' : 'Detalles de conexión'}</summary>
         ${listo ? `${c.ws ? `<p class="cx-det">Espacio: ${esc(c.ws)}</p>` : ''}
-          <p class="cx-det">Página: ${esc(raiz?.t || 'Sin título')}${url ? ` · <a class="link" href="${esc(url)}" target="_blank" rel="noopener">Abrir</a>` : ''}</p>
+          ${c.raiz?.id && url ? `<p class="cx-det"><a class="link" href="${esc(url)}" target="_blank" rel="noopener">${esc(c.raiz.t || 'Abrir página de la app')}</a></p>` : ''}
           ${destinos.length ? `<p class="cx-det">Destinos: ${esc(destinos.join(', '))}</p>` : ''}
           ${ntaHtml()}<div class="cx-acc"><button class="link" id="s-nt-traer">Traer de Notion</button></div>` :
-          `<p class="cx-paso">${!auth ? 'Después de iniciar sesión, conecta Notion y elige una página.' : !c.token ? 'Conecta tu espacio de Notion y elige una página de destino.' : esc(n.paso)}</p>
+          `<p class="cx-paso">${esc(n.paso)}</p>
           <div class="cx-puente" id="cx-puente"${n.malo === 'puente' ? `>${NT_PUENTE_PASOS}` : ' hidden>'}</div>`}
         ${c.token ? '<div class="cx-acc"><button class="link red" id="s-nt-off">Desconectar Notion</button></div>' : ''}
       </details>
@@ -33926,20 +34623,6 @@ function cxTraer() {
 }
 
 // ---------- Enviar
-// El destino de las tareas en Notion: la base «✅ Tareas» (se reutiliza o se crea dentro de tu página; sin ella, debajo de la página elegida).
-// Una sola búsqueda o creación a la vez (dos envíos seguidos no crean dos bases).
-let cxNtDestP = null;
-function cxNtDestino() {
-  const d = ntDest('tareas'); if (d) return Promise.resolve(d);
-  if (!cxNtDestP) cxNtDestP = cxNtDestino0().finally(() => { cxNtDestP = null; });
-  return cxNtDestP;
-}
-function cxNtOlvidarDestino(id) {   // la base «✅ Tareas» se borró en Notion: se olvida y se reutiliza o se crea otra
-  const c = ntCfg(); if (!c.tareas || (id && !ntMismo(c.tareas.id, id))) return;
-  const c2 = { ...c }; delete c2.tareas;
-  if (c2.raiz && Array.isArray(c2.raiz.secs)) c2.raiz = { ...c2.raiz, secs: c2.raiz.secs.filter(k => k !== 'tareas') };
-  ntSetCfg(c2);
-}
 // Una base reutilizada (otro teléfono, o tras desconectar) no trae la casilla «Hecha» en props: se busca una vez y se recuerda.
 async function cxNtHecha(dd) {
   if (!dd || dd.props?.hecha !== undefined) return dd;
@@ -33949,52 +34632,26 @@ async function cxNtHecha(dd) {
   if (c.tareas && ntMismo(c.tareas.id, dd.id)) ntSetCfg({ ...c, tareas: d2 });
   return d2;
 }
-async function cxNtDestino0() {
-  let d = ntDest('tareas'); if (d) return d;
-  const c = ntCfg(), sec = NT_SEC.find(x => x.k === 'tareas');
-  if (c.raiz?.id) {
-    let err = '';
-    await ntPreparar(c.raiz, false, ['tareas'], (k, v) => { if (v?.e === 'err') err = v.txt || ''; });
-    d = ntDest('tareas');
-    if (d) { const c2 = ntCfg(); if (c2.raiz?.id && Array.isArray(c2.raiz.secs) && !c2.raiz.secs.includes('tareas')) ntSetCfg({ ...c2, raiz: { ...c2.raiz, secs: [...c2.raiz.secs, 'tareas'] } }); return d; }
-    if (err) throw new Error(err);
-  }
-  if (!c.pageId || !sec) return null;
-  d = await ntCrearSeccion(sec, c.pageId);
-  ntSetCfg({ ...ntCfg(), tareas: d });
-  return d;
-}
 const cxTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
 function cxSinConexion(k) { return Object.assign(new Error(k === 'notion' ? 'Falta conectar Notion.' : 'Falta conectar Google.'), { code: 'sin_conexion', k }); }
 async function cxANotion(d, tipo) {
-  if (!cxNtListo()) throw cxSinConexion('notion');
-  const c = ntCfg(), bloques = d.detalle ? ntBloquesTexto(d.detalle) : [];
-  if (tipo === 'nota' && (c.pageId || c.raiz?.id)) { const pg = await ntCrearPagina(d.titulo, bloques, c.pageId || c.raiz.id); return { id: String(pg.id), url: ntAbrir({ id: pg.id, url: pg.url }) }; }
-  let dd = await cxNtDestino();
-  if (!dd) {
-    if (!c.pageId) throw Object.assign(new Error('Elige una página de Notion en Ajustes › Conexiones.'), { code: 'sin_pagina' });
-    const pg = await ntCrearPagina(d.titulo, [{ object: 'block', type: 'to_do', to_do: { rich_text: ntRt(d.titulo), checked: !!d.hecha } }, ...bloques]);
-    return { id: String(pg.id), url: ntAbrir({ id: pg.id, url: pg.url }) };
-  }
-  const children = tipo === 'nota' ? bloques : [{ object: 'block', type: 'to_do', to_do: { rich_text: ntRt(d.titulo), checked: !!d.hecha } }, ...bloques];
-  const crear = async () => {
+  if (!auth || !ntCfg().token) throw cxSinConexion('notion');
+  const esNota = tipo === 'nota', bloques = d.detalle ? ntBloquesTexto(d.detalle) : [];
+  const children = esNota ? bloques : [{ object: 'block', type: 'to_do', to_do: { rich_text: ntRt(d.titulo), checked: !!d.hecha } }, ...bloques];
+  let dd = await ntDestinoDeEnvio(esNota ? 'pizarras' : 'tareas'), pg;
+  try {
+    if (!dd.db) {
+      pg = await ntCrearPagina(d.titulo, children, dd.id);
+      return { id: String(pg.id), url: ntAbrir(pg) };
+    }
     dd = await cxNtHecha(dd);
     const P = dd.props || {}, props = { [P.title || 'Nombre']: { title: ntRt(d.titulo) } };
     if (P.fecha && d.fecha) props[P.fecha] = { date: d.hora ? { start: `${d.fecha}T${d.hora}:00`, ...(cxTz() ? { time_zone: cxTz() } : {}) } : { start: d.fecha } };
     if (P.tipo) props[P.tipo] = { select: { name: tipo === 'nota' ? 'Nota' : tipo === 'evento' ? 'Evento' : 'Tarea' } };
     if (P.hecha) props[P.hecha] = { checkbox: !!d.hecha };
-    return notion('pages', 'POST', { parent: { database_id: dd.id }, properties: props, children: children.slice(0, 100) });
-  };
-  let pg;
-  try { pg = await crear(); }
-  catch (e) {
-    if (!ntNoExiste(e)) throw e;
-    cxNtOlvidarDestino(dd.id);   // la base «✅ Tareas» ya no está en Notion: se crea (o se reutiliza) otra y se reintenta una vez
-    dd = await cxNtDestino();
-    if (!dd) throw Object.assign(new Error('Elige una página de Notion en Ajustes › Conexiones.'), { code: 'sin_pagina' });
-    try { pg = await crear(); }
-    catch (e2) { if (ntNoExiste(e2)) throw Object.assign(new Error('No encuentro la base «✅ Tareas» en Notion. Toca otra vez para crearla.'), { code: 'object_not_found' }); throw e2; }
-  }
+    pg = await notion('pages', 'POST', { parent: { database_id: dd.id }, properties: props, children: children.slice(0, 100) });
+    for (let i = 100; i < children.length; i += 100) await notion(`blocks/${pg.id}/children`, 'PATCH', { children: children.slice(i, i + 100) });
+  } catch (e) { throw ntErrorDestino(e, dd); }
   return { id: String(pg.id), url: ntAbrir({ id: pg.id, url: pg.url }) };
 }
 async function cxAGcal(d, ref = '') {
@@ -34234,8 +34891,8 @@ ntCrearSeccion = (f => async function (sec, parent) {
   if (sec?.k !== 'tareas') return f.apply(this, arguments);
   const properties = { Nombre: { title: {} }, Fecha: { date: {} }, Tipo: { select: { options: [{ name: 'Tarea' }, { name: 'Evento' }, { name: 'Nota' }] } }, Hecha: { checkbox: {} } };
   const db = await notion('databases', 'POST', { parent: { type: 'page_id', page_id: parent }, title: ntRt(sec.t), properties });
-  const d = await ntLeerBase(db.id);
-  return { ...d, props: { ...d.props, hecha: 'Hecha' }, url: ntUrl(db.url) };
+  const d = ntBaseCreada(sec, properties, db);
+  return { ...d, props: { ...d.props, hecha: 'Hecha' } };
 })(ntCrearSeccion);
 // Rápido: debajo de los mosaicos de Notion y Google, «Traer a la app» y «Enviar una nota».
 tdCxHtml = (f => function () {
@@ -35197,7 +35854,7 @@ notion = (f => async function (path, method = 'GET', body) {
 })(notion);
 // Las propiedades de siempre, con la clave de la app cuando la base la tiene.
 jrProps = (f => function (x) { const props = f.apply(this, arguments); try { const D = ntCfg().diario, p = D?.db && x && typeof x.id === 'string' && x.id ? ntaIdProp(D.id) : ''; if (p) props[p] = { rich_text: ntRt('j:' + x.id) }; } catch {} return props; })(jrProps);
-qdProps = (f => function (d, x, nuevo) { const props = f.apply(this, arguments); try { const p = nuevo && d?.id && x?.id ? ntaIdProp(d.id) : ''; if (p) props[p] = { rich_text: ntRt('q:' + x.id) }; } catch {} return props; })(qdProps);
+qdProps = (f => function (d, x, nuevo) { const props = f.apply(this, arguments); try { const p = nuevo && d?.db && x?.id ? ntaIdProp(d.id) : ''; if (p) props[p] = { rich_text: ntRt('q:' + x.id) }; } catch {} return props; })(qdProps);
 if (typeof esNtProps === 'function') esNtProps = (f => function (r) { const props = f.apply(this, arguments); try { const D = esNtDestino(), p = D?.db && r?.id ? ntaIdProp(D.id) : ''; if (p) props[p] = { rich_text: ntRt('e:' + r.id) }; } catch {} return props; })(esNtProps);
 // Con el agradecimiento enviándose solo (su propia fila), la página del día no lo repite (ni se queda vieja al editarlo): remite a su fila.
 jrBloques = (f => function (x) {
@@ -35256,7 +35913,6 @@ const ntaBuenasPorDia = () => {
   }
   return [...m.values()].filter(o => o.items.length);
 };
-const ntaPzTexto = b => (Array.isArray(b?.els) ? b.els : []).some(e => e && ['nota', 'texto', 'zona'].includes(e.t) && String(e.txt || '').trim() && !/^(Idea|Tema central|Zona)$/.test(String(e.txt).trim()));
 let ntaCambio = false;   // marcas adoptadas al revisar: se guardan una vez
 function ntaLista() {
   const out = [], ahora = Date.now(), c = ntCfg(), D = c.diario && c.diario.id ? c.diario : null, PB = ntaPorBase();
@@ -35303,18 +35959,15 @@ function ntaLista() {
     } });
   }
   // Pizarras: una página por pizarra dentro de «💡 Ideas y pizarras» (la enviada a mano a este destino cuenta como enviada).
-  if (ntaOn('pizarras') && c.pageId) { const dP = ntaDestId('pizarras'); for (const b of Array.isArray(ES.pizarras) ? ES.pizarras : []) {
-    if (!b || typeof b.id !== 'string' || !ntaPzTexto(b)) continue;
-    const kb = 'p:' + b.id, k = ntaK(kb, dP), bloques = pzBloques(b), h = ntaH([b.nombre || '', bloques]); const m = ntaMarca(k);
-    if ((!m || !m.id) && b.notion && b.notion.id && !ntaAjena(PB, kb, dP, b.notion.id)) { ntaMarcar(k, { id: b.notion.id, url: b.notion.url, h }); ntaCambio = true; continue; }
-    if (m && m.id && m.h === h) continue;
-    const tit = String(b.nombre || 'Pizarra').slice(0, 200);
-    out.push({ k, tipo: 'pizarras', tit, orden: +b.creado || +b.cambiado || 0, nuevo: !(m && m.id), estable: ntaEstable(k, h, 20000), run: async () => {
-      const r = await ntaEscribir(k, { parent: { page_id: ntCfg().pageId }, props: { title: { title: ntRt(tit) } }, bloques });
-      ntaMarcar(k, { ...r, h });
-      const bb = (ES.pizarras || []).find(z => z && z.id === b.id); if (bb) bb.notion = { id: r.id, url: r.url };
-      return r;
-    } });
+  const destinoPizarras = ntDest('pizarras', c);
+  if (ntaOn('pizarras') && destinoPizarras) { const dP = ntaSinG(destinoPizarras.id); for (const b of Array.isArray(ES.pizarras) ? ES.pizarras : []) {
+    if (!b || typeof b.id !== 'string' || !Array.isArray(b.els)) continue;
+    const kb = 'p:' + b.id, k = ntaK(kb, dP), h = pzHashVisual(b), m = ntaMarca(k);
+    if (!b.els.length && !m?.id && !b.notion?.id) continue;
+    if (m?.id && m.h === h && !b.notion?.limpiar?.length && !b.notion?.intento && !b.notion?.enCurso?.length) continue;
+    const tit = String(b.nombre || 'Pizarra').slice(0,200);
+    out.push({ k, tipo:'pizarras', tit, orden:+b.creado || +b.cambiado || 0, nuevo:!(m?.id || b.notion?.id),
+      estable:ntaEstable(k,h,20000), run:() => pzSincronizar(b,destinoPizarras) });
   } }
   // Estudio: la ruta, una vez por destino (como «Enviar la ruta a Notion»; «Volver a enviar» sigue en su ficha).
   if (ntaOn('estudio') && typeof esNtDestino === 'function' && esNtDestino() && typeof esNtCrear === 'function') {
@@ -35344,11 +35997,8 @@ const ntaQdBaseK = () => { const c = ntCfg(); return ntaK('Q:base', ntaSinG(c.ra
 async function ntaQdBase() {
   if (ntDest('quiero')) return true;
   const tk = ntaQdBaseK(), mt = ntaMarca(tk);
-  if (mt && mt.id) {
-    try { const d = await ntLeerBase(mt.id); const c = ntCfg(); ntSetCfg({ ...c, quiero: d, ...(c.raiz?.id && Array.isArray(c.raiz.secs) && !c.raiz.secs.includes('quiero') ? { raiz: { ...c.raiz, secs: [...c.raiz.secs, 'quiero'] } } : {}) }); return true; }
-    catch (e) { if (!ntNoExiste(e)) return false; }   // ya no está: se crea (o se reutiliza) otra
-  } else if (mt && mt.c && mt.c !== NTA_DEV && Date.now() - (+mt.ce || 0) < 600000) return false;   // la crea otro teléfono
-  const d = await qdDestino(); if (!d) return false;
+  if (mt && !mt.id && mt.c && mt.c !== NTA_DEV && Date.now() - (+mt.ce || 0) < 600000) return false;
+  const d = await ntDestinoDeEnvio('quiero');
   ntaMarcar(tk, { id: d.id, url: d.url || '', h: 1 }); guardar();
   return true;
 }
@@ -35374,26 +36024,6 @@ function ntaAnotarFallo(k, e, fila) {
   ntaInfo.err = msg;
   return !prev || prev.e !== msg ? { ...fila, e: msg } : null;   // al historial, una vez por motivo
 }
-// Notion ya no encuentra la base del Journaling: se crea (o se reutiliza) otra bajo tu página y todo vuelve a ir allí.
-async function ntaRehacerDiario() {
-  const c = ntCfg(), viejo = c.diario, sec = NT_SEC.find(x => x.k === 'diario');
-  if (!viejo || !sec) return false;
-  if (!(c.raiz?.id || c.pageId)) { cxhPon({ s: 'notion', k: 'err', txt: 'Notion no encuentra tu Journaling. Elígelo otra vez en Conexiones.' }); return false; }
-  cxhPon({ s: 'notion', k: 'err', txt: 'Notion no encuentra tu Journaling: lo creo otra vez.' });
-  try { if (NW && NW.detectado && ntMismo(NW.detectado.id, viejo.id)) NW.detectado = null; } catch {}
-  const c2 = { ...c }; delete c2.diario;
-  if (c2.raiz && Array.isArray(c2.raiz.secs)) c2.raiz = { ...c2.raiz, secs: c2.raiz.secs.filter(k => k !== 'diario') };
-  ntSetCfg(c2);
-  let d = null, dentro = false;
-  try {
-    if (c.raiz?.id) { let err = ''; await ntPreparar(c.raiz, false, ['diario'], (k, v) => { if (v?.e === 'err') err = v.txt || ''; if (v?.e === 'ok') dentro = !!v.dentro; }); d = ntDest('diario'); if (!d && err) throw new Error(err); }
-    if (!d && c.pageId) { d = await ntCrearSeccion(sec, c.pageId); ntSetCfg({ ...ntCfg(), diario: d }); }
-  } catch (e) { d = null; ntaInfo.err = ntaMotivo(e); }
-  if (!d || ntMismo(d.id, viejo.id)) { ntSetCfg({ ...ntCfg(), diario: viejo, ...(c.raiz ? { raiz: c.raiz } : {}) }); cxhPon({ s: 'notion', k: 'err', txt: 'No se pudo crear otra vez tu Journaling. Se reintenta solo.' }); return false; }
-  const c3 = ntCfg(); if (dentro && c3.raiz?.id && Array.isArray(c3.raiz.secs) && !c3.raiz.secs.includes('diario')) ntSetCfg({ ...c3, raiz: { ...c3.raiz, secs: [...c3.raiz.secs, 'diario'] } });
-  cxhPon({ s: 'notion', k: 'con', txt: `Journaling creado otra vez en Notion («${ntaCorto(d.t, 60)}»). Lo tuyo se envía solo.` });
-  return true;
-}
 async function ntaCorrer() {
   if (ntaCorriendo) { ntaOtra = true; return; }
   if (!ntaListo() || Date.now() < ntaPausa) { ntaPintarEstado(); return; }
@@ -35402,15 +36032,16 @@ async function ntaCorrer() {
   let siguiente = 0;
   const luego = ms => { siguiente = siguiente ? Math.min(siguiente, ms) : ms; };
   try {
-    // Las bases ganan «ID app» (y el Journaling, los tipos Agradecimiento y Reflexión). Si la del Journaling ya no está, se crea otra vez.
-    const c = ntCfg();
-    if (c.diario?.db && (ntaOn('diario') || ntaOn('gratitud') || ntaOn('reflexion'))) {
-      const r = await ntaPrepDb(c.diario, ['Agradecimiento', 'Reflexión'], ntaRevisar); ntaRevisar = false;
-      if (r.gone && !(await ntaRehacerDiario())) { luego(120000); throw Object.assign(new Error('Notion no encuentra tu Journaling.'), { code: 'nta_sin_diario' }); }
-      if (r.gone) await ntaPrepDb(ntCfg().diario, ['Agradecimiento', 'Reflexión'], true);
+    const pendientes = [];
+    if (!ntDest('diario') && ((ntaOn('diario') && ES.diario?.length) || (ntaOn('gratitud') && ES.buenas?.length) || (ntaOn('reflexion') && typeof rfL === 'function' && rfL().length))) pendientes.push('diario');
+    if (!ntDest('pizarras') && ntaOn('pizarras') && ES.pizarras?.some(b => b?.els?.length || b?.notion?.id)) pendientes.push('pizarras');
+    if (!ntDest('estudio') && ntaOn('estudio') && window.est?.rutas?.().some(r => !r.archivada)) pendientes.push('estudio');
+    if (!ntDest('quiero') && ntaOn('quiero') && qdItems().some(qdPend)) pendientes.push('quiero');
+    const faltan = pendientes.filter(k => (ntRevisarDespues.get(uid + ':' + k) || 0) <= Date.now());
+    if (faltan.length) {
+      const resultado = await ntAsegurarDestinos({ secciones: faltan });
+      for (const k of faltan) if (!resultado.destinos[k]) ntRevisarDespues.set(uid + ':' + k, Date.now() + 90000);
     }
-    if (ntaOn('estudio') && c.estudio?.db) await ntaPrepDb(c.estudio);
-    if (ntaOn('quiero') && c.quiero?.db) await ntaPrepDb(c.quiero);
     // 1 · Reclamar lo nuevo (para que otro teléfono no lo envíe a la vez) y dejar que la nube combine.
     ntSesion(uid);
     let L = ntaLista(); if (ntaCambio) { ntaCambio = false; guardar(); }
@@ -35441,6 +36072,13 @@ async function ntaCorrer() {
       if (hechos >= 30) { luego(1500); break; }
       hechos++;
       try {
+        const diario = NTA_JR.includes(it.tipo), d = ntDest(diario ? 'diario' : it.tipo);
+        if (d?.db) {
+          const opcion = it.tipo === 'gratitud' ? ['Agradecimiento'] : it.tipo === 'reflexion' ? ['Reflexión'] : [];
+          const info = await ntaPrepDb(d, opcion, diario && ntaRevisar);
+          if (diario) ntaRevisar = false;
+          if (info.gone) throw ntErrorDestino({ code: 'object_not_found' }, d);
+        }
         const r = await it.run();
         ntaFallos.delete(it.k); guardar();
         lote.ok.push({ t: ntaCorto(it.tit, 120), tipo: it.tipo, d: ntaCorto(ntaDestT(it.tipo), 80), u: ntUrl(r?.url) || ntAbrir(r), a: r?.nuevo ? 'nuevo' : 'act' });
@@ -35468,7 +36106,6 @@ async function ntaCorrer() {
         if (nuevo && !(mc && mc.c === NTA_DEV && !mc.id)) { if (!mc) luego(4000); continue; }   // sin reclamar aún, de otro teléfono o ya enviado desde otro
         if (hechos >= 30) { luego(1500); break; }
         hechos++;
-        if (!qdPend(x) && ntaQdAjena(x)) { const y = qdDe(x.id); if (y) { delete y.nt; delete y.ntErr; } }   // en otro destino: va otra vez al de ahora
         let ok = false; try { ok = await qdEnviar(x); } catch {}
         if (kc) { const y = qdDe(x.id), n = y && qdNtDe(y); if (ok && n) ntaMarcar(kc, { id: n.id, url: n.url, h: 1 }); else { const mm = ntaMarca(kc); if (mm && !mm.id && mm.c === NTA_DEV) delete ntaM()[kc]; } guardar(); }
         if (ntaSucio && Date.now() - ntaFlushT > 20000) ntaFlush();
