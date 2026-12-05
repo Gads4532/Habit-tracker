@@ -957,7 +957,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.15';
+const APP_VERSION = '2.33.16';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21608,7 +21608,7 @@ function euWirePend(cont, pintar) {
 // [Empezar]: sesión de enfoque con el texto y los minutos del bloque; ES.sesion.est deja dicho qué bloque es (lo lee finishFocus, área X).
 function euEmpezar(id) {
   const E = EU(), b = E ? euBloqueDe(id) : null; if (!b) return;
-  if (E.ruta(b.ruta)?.metaTipo === 'ej') { exCompletar(id); return; }
+  if (exBloqueConEjercicios(b, E.ruta(b.ruta))) { exModoExamen(id); return; }
   closeSheet(); irA('enfoque'); startFocus(E.textoBloque(b), Math.max(5, Math.min(120, b.min || 25)), '', 0, 'estudio');
   if (ES.sesion) { ES.sesion.est = b.id; guardar(); euMinimosFoco(b.id); }   // queda en el registro local del teléfono junto con la sesión
 }
@@ -22836,6 +22836,97 @@ function exCuantoHoja(id) {   // 2.22.6 (E) · la hoja «Completar», ya hecha: 
 // 2.22.6 (E) · «Completar»: minutos (los del bloque), ejercicios (los sugeridos; a la vista si la ruta tiene meta de ejercicios o ejercicios
 // por día, si no en «Ejercicios (opcional)») y nota opcional. «Guardar» marca el bloque por el camino de siempre de cada sitio (o.marcar: mismo
 // XP y mismo «Deshacer»; sin él, el de la ruta). Ya hecho: cambia lo anotado (sin XP) o «Desmarcar». o.volver: a dónde vuelve al terminar.
+function exBloqueConEjercicios(b, r) {
+  return !!b && (r?.metaTipo === 'ej' || +b.ej > 0 || ['practica','simulacro'].includes(b.tipo));
+}
+// Cada intento tiene una hora de cierre absoluta. El reloj solo la muestra;
+// al registrar también se comprueba el plazo, incluso al volver de otra app.
+function exModoExamen(id, opciones = {}) {
+  const b = euBloqueDe(id), E = window.est;
+  if (!b || b.hecho || E.ruta(b.ruta)?.terminada || !E.jornadaPermitida(id)) return;
+  const uid = auth?.uid || '', clave = 'est-examen:' + uid + ':' + id;
+  const titulo = esc(E.textoBloque(b));
+  const leer = () => { try { return JSON.parse(localStorage.getItem(clave)); } catch { return null; } };
+  const guardarIntento = intento => {
+    try { localStorage.setItem(clave, JSON.stringify(intento)); return true; }
+    catch { toast('No se pudo guardar el intento en este dispositivo.'); return false; }
+  };
+  const volver = () => { if (opciones.volver) opciones.volver(); else closeSheet(); };
+  const intento = leer();
+  if (!intento) {
+    const cantidad = Math.max(1, b.ej || E.ruta(b.ruta)?.minEjSesion || 1);
+    showSheet(`<form id="ex-config" data-sin-hecho><h2>Modo examen</h2><p class="meta">${titulo}</p>
+      <div class="field"><label for="ex-total">Cantidad de ejercicios</label><input id="ex-total" type="number" inputmode="numeric" min="1" max="10000" required value="${cantidad}"></div>
+      <div class="field"><label for="ex-limite">Minutos máximos por ejercicio</label><input id="ex-limite" type="number" inputmode="numeric" min="1" max="240" required value="5"></div>
+      <div class="actions"><button type="button" class="link" id="ex-salir">Cancelar</button><button type="submit" class="primary">Empezar examen</button></div></form>`);
+    const form = $('#ex-config');
+    $('#ex-salir').onclick = volver;
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (!form.reportValidity() || (auth?.uid || '') !== uid) return;
+      const limite = $('#ex-limite').valueAsNumber * 60000;
+      const nuevo = { total:$('#ex-total').valueAsNumber, limite, vistos:0, resueltos:0, usado:0, fin:Date.now()+limite, terminado:false };
+      if (leer() || guardarIntento(nuevo)) exModoExamen(id, opciones);
+    };
+    return;
+  }
+  const vigente = () => {
+    if ((auth?.uid || '') !== uid || !sheet.open || !panel.isConnected) return false;
+    if (JSON.stringify(leer()) === JSON.stringify(intento)) return true;
+    exModoExamen(id, opciones); return false;
+  };
+  const texto = intento.terminado ? 'Resultado del examen' : intento.fin ? `Ejercicio ${intento.vistos + 1} de ${intento.total}` : `Ejercicio ${intento.vistos} de ${intento.total}`;
+  showSheet(`<section id="ex-intento" data-sin-hecho><p class="paso">Modo examen · ${titulo}</p><h2>${texto}</h2>
+    ${intento.fin || intento.agotado ? '<output id="ex-reloj" role="timer" aria-label="Tiempo restante" style="font-size:2rem;font-variant-numeric:tabular-nums">0:00</output>' : ''}
+    <p class="meta" role="status" id="ex-estado"></p>
+    <p>${intento.resueltos} de ${intento.total} resueltos</p>
+    <div class="actions">${intento.terminado ? `<button class="primary" id="ex-guardar">${intento.resueltos ? 'Guardar y completar sesión' : 'Cerrar examen'}</button>`
+      : intento.fin ? '<button class="primary" id="ex-resuelto">Resuelto</button><button class="link" id="ex-pasar">Pasar</button>'
+      : '<button class="primary" id="ex-siguiente">Empezar siguiente</button><button class="link" id="ex-terminar">Terminar examen</button>'}</div></section>`);
+  const panel = $('#ex-intento');
+  const avanzar = (cambios) => {
+    if (guardarIntento({...intento,...cambios})) exModoExamen(id, opciones);
+  };
+  const cerrarEjercicio = resuelto => {
+    if (!vigente()) return;
+    const ahora = Date.now(), vistos = intento.vistos + 1;
+    const usado = Math.min(intento.limite, Math.max(0, ahora - (intento.fin - intento.limite)));
+    avanzar({vistos, usado:intento.usado + usado, resueltos:intento.resueltos + Number(resuelto && ahora < intento.fin),
+      agotado:ahora >= intento.fin, fin:0, terminado:vistos === intento.total});
+  };
+  if (intento.agotado && !intento.fin) $('#ex-estado').textContent = 'Tiempo agotado. El ejercicio quedó sin resolver.';
+  if (intento.fin) {
+    $('#ex-resuelto').onclick = () => cerrarEjercicio(true);
+    $('#ex-pasar').onclick = () => cerrarEjercicio(false);
+    const reloj = $('#ex-reloj');
+    const actualizar = () => {
+      if (!panel.isConnected || !sheet.open || (auth?.uid || '') !== uid) return;
+      const faltan = Math.max(0, Math.ceil((intento.fin - Date.now()) / 1000));
+      if (!faltan) { cerrarEjercicio(false); return; }
+      reloj.textContent = Math.floor(faltan / 60) + ':' + String(faltan % 60).padStart(2, '0');
+      setTimeout(actualizar, Math.min(250, Math.max(1, intento.fin - Date.now())));
+    };
+    actualizar();
+  } else if (!intento.terminado) {
+    $('#ex-siguiente').onclick = () => { if (vigente()) avanzar({fin:Date.now() + intento.limite, agotado:false}); };
+    $('#ex-terminar').onclick = () => { if (vigente()) avanzar({terminado:true}); };
+  } else {
+    $('#ex-guardar').onclick = () => {
+      if (!vigente()) return;
+      const actual = euBloqueDe(id), ruta = actual && E.ruta(actual.ruta);
+      if (intento.resueltos && actual && !actual.hecho && ruta && !ruta.terminada) {
+        if (!E.jornadaPermitida(id)) return;
+        const min = ruta.metaTipo === 'ej' ? 0 : Math.floor(intento.usado / 60000);
+        E.completarCon({id, min, ej:intento.resueltos, nota:'Modo examen'});
+        window.exCuantoNo = true;
+        try { if (opciones.marcar) opciones.marcar(); else exCompletarMarcar(id); }
+        finally { E.completarCon(null); window.exCuantoNo = false; }
+        if (!euBloqueDe(id)?.hecho) return;
+      }
+      localStorage.removeItem(clave); volver();
+    };
+  }
+}
 function exCompletarMarcar(id) { if (typeof euMarcar === 'function') euMarcar(id, undefined, null); else window.est.marcar(id, true); }
 function exCompletar(id, o = {}) {
   const E = window.est, b = (typeof euBloqueDe === 'function' ? euBloqueDe(id) : null) || exBloque(id); if (!E || !b) { toast('Ese bloque ya no está en el plan.'); return; }
@@ -22850,12 +22941,14 @@ function exCompletar(id, o = {}) {
   const volver = () => { if (typeof o.volver === 'function') { try { o.volver(); } catch (e) { console.warn('Completar', e); closeSheet(); } } else closeSheet(); try { renderAg(); } catch {} try { if (view === 'estudio') window.renderEstudio?.(); } catch {} try { if (view === 'inicio') iniRepintar(); } catch {} };
   showSheet(`<p class="paso">${esc([ses, cuando].filter(Boolean).join(' · '))}</p><h2>${b.hecho ? '¿Cuánto estudiaste?' : 'Completar'}</h2>
     <p class="note">${esc(E.textoBloque(b))} ${soloEj ? (b.ej ? ' · ' + exEj(b.ej) : '') : ' · ' + fmtMin(b.min) + (b.ej ? ' · ' + exEj(b.ej) : '')}.</p>
+    ${!b.hecho && (soloEj || ejOn || b.tipo === 'simulacro' || b.tipo === 'practica') ? '<button type="button" class="outline" id="exc-examen">Modo examen</button>' : ''}
     <div class="exq exq-in exq-hoja exc" data-exq-ref="" data-sin-hecho>${soloEj ? '' : cMin}${ejOn || soloEj ? cEj : `<details class="eu-sec exc-ej"><summary>Ejercicios (opcional)</summary>${cEj}</details>`}</div>
     <p class="meta" role="status" data-ej-progreso hidden></p>
     <div class="field" style="margin-top:12px"><label for="exc-nota">Nota <span class="meta">(opcional)</span></label><textarea id="exc-nota" class="eu-res exc-nota" rows="2" maxlength="200" placeholder="Qué hiciste o qué quedó pendiente">${esc(nota)}</textarea></div>
     <div class="actions">${b.hecho ? '<button class="link" id="exc-undo" style="min-height:44px">Desmarcar</button>' : ''}<button class="link" id="exc-x" style="min-height:44px">Cancelar</button><button class="primary" id="exc-ok" style="min-height:44px">Guardar</button></div>`);
   const body = $('#sheet-body'); body.scrollTop = 0;
   euProgresoEjWire(body, () => r, hi?.ej || 0);
+  body.querySelector('#exc-examen')?.addEventListener('click', () => exModoExamen(id, o));
   body.querySelector('#exc-x').onclick = () => volver();
   body.querySelector('#exc-undo')?.addEventListener('click', () => {
     try { if (typeof o.desmarcar === 'function') o.desmarcar(); else { const it = exItemDe(id); if (it) agMarcar(it, false); else E.marcar(id, false); } } catch (e) { console.warn('Completar', e); }
@@ -32334,6 +32427,8 @@ function agUnaHoy(its) {
   const jornada = it && agJornada(it);
   const ejercicios = it && agSoloEj(it);
   const nombre = it && (jornada?.titulo || (it.foco ? agbFocoTitulo(it) : agTituloEst(it)));
+  const bloque = it?.tipo === 'estudio' ? euBloqueDe(it.ref) : null;
+  const conExamen = bloque && exBloqueConEjercicios(bloque, window.est.ruta(bloque.ruta));
   const editable = it && ['tarea','ini','prio','libre','cons','estudio'].includes(it.tipo);
   const hora = it && (it.h ? fmtHora(it.h) : editable ? 'Poner hora' : 'Todo el día');
   const paso = it && (agFuente(it)?.paso || it.paso);
@@ -32341,10 +32436,11 @@ function agUnaHoy(its) {
   agW.innerHTML = `${dia}${agcSegHtml(true)}<section class="ag-una" aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
     ${it ? `<div class="ag-una-cab"><span>Paso ${its.length - pendientes.length + 1} de ${its.length}</span>${editable ? `<button type="button" class="link" id="ag-una-h" aria-label="Cambiar hora · ${esc(hora)}">${esc(hora)}</button>` : `<span>${esc(hora)}</span>`}</div>
     <h2 id="ag-una-t" tabindex="-1">${esc(nombre)}</h2>${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
-    <div class="ag-una-acciones"><button type="button" class="primary" data-foco="hecho">${ejercicios ? (ejercicios.ej ? 'Anotar · ' + exEj(ejercicios.ej) : 'Anotar ejercicios') : 'Hecho'}</button>${ejercicios || it.tipo === 'evento' ? '' : agEmpBtn(it)}
+    <div class="ag-una-acciones"><button type="button" class="primary" data-foco="hecho">${ejercicios ? (ejercicios.ej ? 'Anotar · ' + exEj(ejercicios.ej) : 'Anotar ejercicios') : 'Hecho'}</button>${conExamen ? '<button type="button" class="outline" id="ag-una-examen">Modo examen</button>' : it.tipo === 'evento' ? '' : agEmpBtn(it)}
     <button type="button" class="link" id="ag-una-ficha">Ver detalles</button></div>`
     : `<h2 id="ag-una-t" tabindex="-1">${its.length ? 'Completaste las actividades de hoy' : 'Tu agenda de hoy está vacía'}</h2>`}
     </section><button type="button" class="link" data-foco="add">+ Añadir a la agenda</button>`;
+  agW.querySelector('#ag-una-examen')?.addEventListener('click', () => exModoExamen(it.ref, {marcar:exCompDeAg(it.ref,it.id)}));
   agW.querySelector('#ag-una-h')?.addEventListener('click', () => agElegirHora(nombre, it.h, h => agMover(it, h), 'Guardar hora'));
   agW.querySelector('#ag-una-ficha')?.addEventListener('click', () => agItemSheet(it));
   if (it && marcaBloq('ag', it.id)) {
@@ -35847,7 +35943,7 @@ function erFilaHtml(r, x, run, prim) {
   const b = x.b, t = erTitulo(r, b), hi = x.hecho ? r.hechos[b.id] : null, et = erEtq(x);
   const der = x.hecho ? `<span class="er-ok" aria-label="Hecho">✓</span>`
     : run && run.id === b.id ? `<span class="er-on">${+run.pausa > 0 ? 'En pausa' : 'En marcha'}</span>`
-    : `<button type="button" class="${prim ? 'primary' : 'outline'} er-go" data-er-go="${esc(b.id)}" aria-label="Ejecutar ${esc(et)}: ${esc(t)}">Ejecutar ${esc(et)}</button>`;
+    : `<button type="button" class="${prim ? 'primary' : 'outline'} er-go" data-er-go="${esc(b.id)}" aria-label="${exBloqueConEjercicios(b, r) ? 'Modo examen' : 'Ejecutar ' + esc(et)} · ${esc(t)}">${exBloqueConEjercicios(b, r) ? 'Modo examen' : 'Ejecutar ' + esc(et)}</button>`;
   const sub = r.metaTipo === 'ej' ? (x.hecho ? 'Hecho · ' + exEj(hi.ej) : erCuando(b) + ' · ' + exEj(window.est.ejSug(r, b))) : x.hecho ? `Hecho · ${Math.max(0, Math.round(+hi.min || 0))} min` : `${erCuando(b)} · ${b.min} min${b.d < today() ? ' · quedó sin hacer' : ''}`;
   const cab = x.n ? `<span class="er-n">Bloque ${x.n}</span> · ${esc(t)}` : `<span class="er-n">${esc(t)}</span>`;   // un repaso ya dice «Repaso» en su texto
   return `<div class="er-b${x.hecho ? ' er-hecho' : ''}" data-er-b="${esc(b.id)}"><span class="er-t">${cab}<small>${esc(sub)}</small></span>${der}</div>`;
@@ -35918,7 +36014,7 @@ euBloqueSheet = (f => function (id) {
     const E = EU(), b = euBloqueDe(id), r = b ? E?.ruta(b.ruta) : null, sb = euBody(), go = sb?.querySelector('#eu-b-go');
     if (b && !b.hecho && erVivaR(r) && go) {
       const x = erInfo(r, id), et = erEtq(x), run = erRun();
-      go.insertAdjacentHTML('beforebegin', run && run.id === id ? `<p class="meta er-on">${esc(erMay(erRunEt(run)))} ${+run.pausa > 0 ? 'en pausa' : 'en marcha'}: <b data-er-clock>${fmtClock(erResta(run) / 1000)}</b></p>` : x ? `<button type="button" class="primary er-go" data-er-go="${esc(id)}" style="width:100%">Ejecutar ${esc(et)}</button>` : '');
+      go.insertAdjacentHTML('beforebegin', run && run.id === id ? `<p class="meta er-on">${esc(erMay(erRunEt(run)))} ${+run.pausa > 0 ? 'en pausa' : 'en marcha'}: <b data-er-clock>${fmtClock(erResta(run) / 1000)}</b></p>` : x ? `<button type="button" class="primary er-go" data-er-go="${esc(id)}" style="width:100%">${exBloqueConEjercicios(b, r) ? 'Modo examen' : 'Ejecutar ' + esc(et)}</button>` : '');
       if (!(run && run.id === id) && x) go.className = 'outline';
     }
   } catch (e) { console.warn('Ejecutar bloque', e); }
@@ -35961,7 +36057,7 @@ function erEjecutar(id) {
   const E = EU(), b = E ? euBloqueDe(id) : null; if (!b) { toast('Ese bloque ya no está en el plan.'); return; }
   const r = E.ruta(b.ruta); if (!erVivaR(r)) { toast('La ruta está terminada: queda como registro.'); return; }
   if (b.hecho) { toast('Ese bloque ya está hecho.'); erPintar(); return; }
-  if (r.metaTipo === 'ej') { exCompletar(id); return; }
+  if (exBloqueConEjercicios(b, r)) { exModoExamen(id); return; }
   if (ES.sesion) { toast('Ya hay una sesión de enfoque en marcha.'); return; }
   const cur = erRun(), et = erEtqDe(r, id);
   if (cur && cur.id === id) { toast(`El ${et} ya está en marcha.`); return; }
