@@ -957,7 +957,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.11';
+const APP_VERSION = '2.33.12';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -5826,7 +5826,7 @@ function renderTareas() {
     <div class="actions" style="margin-top:28px">
       ${V === 'lista' ? `<button class="link" data-tact="renamelist">Renombrar lista</button>
       ${T.listas.length > 1 ? `<button class="link" data-tact="dellist">Borrar lista</button>` : ''}` : ''}
-      <button class="link" data-tact="google">${gCfg().ok ? (gSyncing ? 'Google Tasks: sincronizando…' : 'Google Tasks ↻') : 'Conectar Google Tasks'}</button>
+      <button class="link" data-tact="google">${gCfg().ok ? (gSyncing ? 'Google Tasks: sincronizando…' : 'Google Tasks ↻') : auth?.uid ? 'Google Tasks · Ver conexión' : 'Conectar Google Tasks'}</button>
     </div>`;
   justDoneTask = null; newTaskId = null; undoneTask = null; cleanJust = false;
   if (view === 'tareas') renderTitle();
@@ -6179,6 +6179,9 @@ document.addEventListener('click', () => {
 setTimeout(() => { if (!gCfg().ok) return; if (OP_ANDROID) { gNatRenovar(); gVivo(true); return; } gLoad().then(() => gVivo(true)).catch(() => {}); }, 2500);
 function gtasksSheet() {
   const c = gCfg();
+  if (auth?.uid && c.clientId === G_CLIENT && (!c.ok || !c.grant) && window.cxAjustes) {
+    window.cxAjustes('google'); return;
+  }
   if (OP_ANDROID && !c.ok && !gNat()) {   // 2.21.7 (A) · 2.22.2 (G) · solo la APK vieja, sin el puente de Google
     showMsg(`<h2>Conectar Google Tasks</h2>
       <p class="meta" style="margin-top:12px" id="g-opa">${OP_G_MSG} <a href="${OP_APK}" id="g-apk" rel="noopener">Descargar la app</a></p>
@@ -6382,7 +6385,12 @@ document.querySelector('.tabs').addEventListener('click', e => {
   contenidoApp.scrollTo(0, 0);
   if (!vacActiva() && view === 'enfoque') window.enfoqueVisible?.();
   // Se precarga el inicio de sesión de Google para que la ventana de permiso abra al primer toque.
-  if (!vacActiva() && view === 'tareas') { if (!OP_ANDROID) gLoad().catch(() => {}); if (gCfg().ok && gValid()) gSync(false); else if (OP_ANDROID) gNatRenovar(); }
+  if (!vacActiva() && view === 'tareas') {
+    const c = gCfg();
+    if (auth?.uid && c.clientId === G_CLIENT && (!c.ok || !c.grant)) window.gCuentaAlEntrar?.();
+    if (c.ok && (gValid() || c.grant)) gSync(false);
+    else if (OP_ANDROID) gNatRenovar();
+  }
 });
 // 2.14 · La barra se desplaza: el degradado del borde (mas-izq / mas-der) dice que hay más pestañas hacia ese lado.
 { const nav = document.querySelector('.tabs'); const borde = () => { nav.classList.toggle('mas-izq', nav.scrollLeft > 2); nav.classList.toggle('mas-der', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2); };
@@ -14015,11 +14023,12 @@ function agActualizarTareas(ok) {
   }
   const c = gCfg(), estado = $('#aa-tareas-sync');
   if (typeof ok === 'boolean') estado.dataset.fallo = String(!ok);
-  const texto = !c.ok ? 'Google Tasks sin conectar' : navigator.onLine === false ? 'Sin conexión · copia guardada' : gSyncing ? 'Actualizando Google Tasks…' : estado.dataset.fallo === 'true' ? 'No se pudo actualizar · copia guardada' : c.ultima ? 'Última actualización · ' + new Date(c.ultima).toLocaleString('es', {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) : 'Pendiente de sincronizar';
+  const pendienteCuenta = !c.ok && auth?.uid && c.clientId === G_CLIENT && gCuentaInfo?.uid !== auth.uid;
+  const texto = pendienteCuenta ? (gCuentaConsulta ? 'Comprobando tu cuenta…' : 'Conexión de la cuenta sin verificar') : !c.ok ? 'Google Tasks sin conectar' : navigator.onLine === false ? 'Sin conexión · copia guardada' : gSyncing ? 'Actualizando Google Tasks…' : estado.dataset.fallo === 'true' ? 'No se pudo actualizar · copia guardada' : c.ultima ? 'Última actualización · ' + new Date(c.ultima).toLocaleString('es', {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) : 'Pendiente de sincronizar';
   const etiqueta = estado.querySelector('small');
   if (etiqueta.textContent !== texto) etiqueta.textContent = texto;
-  $('#aa-actualizar').textContent = c.ok ? 'Actualizar' : 'Conectar';
-  $('#aa-actualizar').disabled = gSyncing || navigator.onLine === false;
+  $('#aa-actualizar').textContent = pendienteCuenta ? 'Comprobar' : c.ok ? 'Actualizar' : 'Conectar';
+  $('#aa-actualizar').disabled = gSyncing || !!(pendienteCuenta && gCuentaConsulta) || navigator.onLine === false;
 }
 window.addEventListener('tasks-sincronizando', () => agActualizarTareas());
 window.addEventListener('tasks-actualizadas', e => agActualizarTareas(e.detail));
@@ -14057,8 +14066,15 @@ function agAddSheet(tipo = '') {
       if (t) poner('tarea', t.id, t.titulo, t.hora, t.min || AG_MIN.tarea, { exito:t.exito || '', iden:t.iden || '' });
       else agActualizarTareas();
     };
-    $('#aa-actualizar').onclick = () => gCfg().ok ? gSync(!gValid() && !gCfg().grant) : cxAjustes('google');
-    if (gCfg().ok && navigator.onLine !== false && !gSyncing) { gVivoUlt = Date.now(); void gSync(false); }
+    $('#aa-actualizar').onclick = () => {
+      if (gCfg().ok) return gSync(!gValid() && !gCfg().grant);
+      if (auth?.uid && !gCuentaInfo) return gCuentaRestaurar(null, true);
+      cxAjustes('google');
+    };
+    if (navigator.onLine !== false) {
+      if (auth?.uid && (!gCfg().ok || !gCfg().grant)) void gCuentaRestaurar(null, true);
+      if (gCfg().ok && !gSyncing) { gVivoUlt = Date.now(); void gSync(false); }
+    }
   }
   b.querySelectorAll('.rows [data-k]').forEach(x => x.onclick = () => { const k = x.dataset.k; iniElegir(k, r => {
     if (!r) return agAddSheet('ini');
@@ -34631,10 +34647,10 @@ function cxAjustesHtml(directo = false) {
   return `${directo ? '<div class="cx-titulo" data-sin-hecho><h2 id="s-cx" tabindex="-1">Conexiones</h2><button class="link" id="s-cx-cerrar">Cerrar</button></div>' : '<h3 id="s-cx">Conexiones</h3>'}
     <div class="cx-blq" id="cx-g" data-cxk="google">
       ${gFila(g.tasks, true)}
-      ${!OP_ANDROID && gc.clientId === G_CLIENT && !gc.grant ? '<button type="button" class="link" id="s-g-duradero" hidden>Mantener Google Tasks conectado</button>' : ''}
+      ${!OP_ANDROID && gc.clientId === G_CLIENT && !gc.grant ? `<button type="button" class="link" id="s-g-duradero"${gc.ok ? '' : ' hidden'}>Guardar Google Tasks en mi cuenta</button>` : ''}
       ${gc.grant ? '<p class="cx-det">Renovación automática activa</p>' : ''}
       ${gFila(g.cal, false)}
-      ${OP_ANDROID && (!gc.grant || !gc.cal) ? '<a class="link" href="intent://gads4532.github.io/Habit-tracker/?v=google-calendar#Intent;scheme=https;S.browser_fallback_url=https%3A%2F%2Fgads4532.github.io%2FHabit-tracker%2F%3Fv%3Dgoogle-calendar;end">Guardar Calendar en mi cuenta desde el navegador</a>' : ''}
+      ${OP_ANDROID && (!gc.grant || !gc.cal) ? '<a class="link" href="intent://gads4532.github.io/Habit-tracker/?v=google-calendar#Intent;scheme=https;S.browser_fallback_url=https%3A%2F%2Fgads4532.github.io%2FHabit-tracker%2F%3Fv%3Dgoogle-calendar;end">Guardar la conexión de Google en mi cuenta desde el navegador</a>' : ''}
       ${!OP_ANDROID && gc.clientId === G_CLIENT && g.cal.k === 'ok' && !gc.grant ? '<button type="button" class="link" id="s-cal-duradero">Guardar Calendar en mi cuenta</button>' : ''}
       <details class="cx-mas"><summary>Opciones de Google</summary>
         ${gc.ok ? `<p class="cx-det" id="cx-g-cuenta">${esc(gc.cuenta || '')}${gc.ultima ? ` · Última sincronización de Tasks: ${esc(new Date(gc.ultima).toLocaleString('es', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }))}` : ''}</p>
@@ -34662,18 +34678,27 @@ function cxAjustesWire(aplicar) {
   const B = $('#sheet-body'); if (!B || !B.querySelector('#s-cx')) return;
   const ap = () => { try { aplicar?.(); } catch {} };
   const duradero = B.querySelector('#s-g-duradero'), uid = auth?.uid;
-  if (duradero && uid) {
-    gGrantEstado(uid).then(r => {
-      if (!duradero.isConnected || auth?.uid !== uid) return;
-      if (r.connected && r.version !== gCfg().grant) { void gCuentaRestaurar(r); return; }
-      duradero.hidden = !(r.configured && gCfg().ok);
+  if (uid && gCfg().clientId === G_CLIENT && (!gCfg().ok || !gCfg().grant)) {
+    const bloque = B.querySelector('#cx-g'), controles = bloque.querySelectorAll('#s-gt,#s-gcal');
+    const esperando = !gCfg().ok;
+    if (esperando) {
+      bloque.querySelectorAll('.cx-st').forEach(el => { el.textContent = 'Comprobando tu cuenta…'; });
+      controles.forEach(el => { el.disabled = true; });
+    }
+    gGrantEstado(uid).then(async r => {
+      if (!bloque.isConnected || auth?.uid !== uid) return;
+      if (r.connected && (r.version !== gCfg().grant || !gCfg().ok)) { await gCuentaRestaurar(r); return; }
+      if (duradero) duradero.hidden = !gCfg().ok;
+      if (esperando) bloque.querySelectorAll('.cx-st').forEach(el => { el.textContent = r.configured ? 'Sin conexión guardada en la cuenta' : 'Conexión entre dispositivos pendiente de configuración'; });
       const conectar = B.querySelector('#s-gt');
-      if (conectar && r.configured && !gCfg().ok) {
+      if (conectar && !OP_ANDROID && r.configured && !gCfg().ok) {
         conectar.dataset.duradero = '1';
         conectar.textContent = 'Conectar a mi cuenta';
         conectar.setAttribute('aria-label', 'Conectar Google Tasks a mi cuenta');
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (esperando && bloque.isConnected) bloque.querySelectorAll('.cx-st').forEach(el => { el.textContent = 'Cuenta sin verificar'; });
+    }).finally(() => { if (bloque.isConnected) controles.forEach(el => { el.disabled = false; }); });
   }
   const activarDuradero = async (boton, calendario = false) => {
     if (!auth) { ap(); closeSheet(); accountForm('in', () => cxAjustes('google')); return; }
@@ -34708,7 +34733,12 @@ function cxAjustesWire(aplicar) {
   const g = cxGEstado();
   const gAcc = async (e, que) => {
     ap();
-    if (e.k === 'ok') { if (que === 'cal') cxTraerSheet('gcal'); else gtasksSheet(); return; }
+    if (e.k === 'ok') {
+      if (que === 'cal') cxTraerSheet('gcal');
+      else if (gCfg().grant || !auth?.uid || gCfg().clientId !== G_CLIENT) gtasksSheet();
+      else { closeSheet(); document.querySelector('.tabs .tab[data-view="tareas"]')?.click(); }
+      return;
+    }
     if (que === 'cal' && !OP_ANDROID && gCfg().clientId === G_CLIENT && !(gCfg().grant && gCfg().cal)) return activarDuradero(B.querySelector('#s-gcal'), true);
     if (que === 'tasks' && !gCfg().ok && B.querySelector('#s-gt')?.dataset.duradero) {
       return activarDuradero(B.querySelector('#s-gt'));
@@ -36678,15 +36708,17 @@ function gGrantEstado(uid) {
   gCuentaConsulta = consulta;
   return consulta.promesa;
 }
-async function gCuentaRestaurar(estado) {
+async function gCuentaRestaurar(estado, forzar = false) {
   const uid = auth?.uid;
   if (!uid) return;
   const antes = gCfg(), epoch = gCuentaEpoch;
   const intervalo = gCuentaInfo?.uid === uid && !gCuentaInfo.configured ? 900000 : 60000;
-  if (antes.clientId !== G_CLIENT || navigator.onLine === false || document.hidden || (!estado && Date.now() - gCuentaUltima < intervalo)) return;
+  if (antes.clientId !== G_CLIENT || navigator.onLine === false || document.hidden || (!estado && !forzar && Date.now() - gCuentaUltima < intervalo)) return;
   gCuentaUltima = Date.now();
   try {
-    const r = estado || await gGrantEstado(uid);
+    const consulta = estado || gGrantEstado(uid);
+    window.agRefrescarSelectorTareas?.();
+    const r = await consulta;
     if (!r.configured || auth?.uid !== uid || epoch !== gCuentaEpoch || gCfg().grant !== antes.grant) return;
     if (r.disconnecting) {
       // Finish a user-requested disconnect if their previous device lost the response.
@@ -36700,14 +36732,21 @@ async function gCuentaRestaurar(estado) {
       }
       return;
     }
-    if (antes.grant === r.version) return;
+    if (antes.grant === r.version && antes.ok && antes.grantOwner === uid) return;
     gCuentaEpoch++;
     gSetCfg({ clientId: G_CLIENT, ok: true, grant: r.version, grantOwner: uid,
       cal: String(r.scope || '').split(' ').includes(G_CAL), token: '', exp: 0 });
     gaProx = 0; await gaSilencio(false);
     if (auth?.uid === uid && sheet.open && $('#s-cx-cerrar')) cxAjustes('google');
-  } catch {} // No service: leave any existing local connection intact.
+  } catch {} // Sin red se mantiene la copia local.
+  finally {
+    if (auth?.uid === uid) {
+      window.agRefrescarSelectorTareas?.();
+      if (view === 'tareas' && (gCfg().grant !== antes.grant || gCfg().ok !== antes.ok)) renderTareas();
+    }
+  }
 }
+window.gCuentaAlEntrar = () => gCuentaRestaurar(null, true);
 window.gCuentaSesion = () => {
   gCuentaEpoch++; gCuentaUltima = 0; gCuentaInfo = null;
   if (auth?.uid) void gCuentaRestaurar();
@@ -36886,9 +36925,9 @@ gCalFetch = (f => async function (url, opt) {
 })(gCalFetch);
 // Renovar antes de que venza: en Android, el puente (al abrir, al volver y cada 20 s si quedan menos de 6 minutos). En el navegador, los
 // temporizadores no abren ventanas: solo miran el estado (el toque renueva).
-function gaTick() {
+function gaTick(alVolver = false) {
   try {
-    void gCuentaRestaurar(); gaVigilar();
+    void gCuentaRestaurar(null, alVolver && !gCfg().ok); gaVigilar();
     const c = gCfg(); if (!c.ok || cxGViejo()) { gaBanner(); return; }
     if (navigator.onLine === false) { gaBanner(); return; }
     const queda = (+c.exp || 0) - Date.now();
@@ -36906,9 +36945,9 @@ function gaTick() {
 }
 setInterval(gaTick, 20000);
 setTimeout(gaTick, 3000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(gaTick, 800); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => gaTick(true), 800); });
 addEventListener('focus', () => setTimeout(gaTick, 800));
-addEventListener('online', () => setTimeout(gaTick, 1500));
+addEventListener('online', () => setTimeout(() => gaTick(true), 1500));
 // El toque: en el navegador, si al permiso le quedan menos de 10 minutos (o ya venció), se renueva dentro de ese toque (la ventana de Google
 // se abre y se cierra sola). Con el aviso a la vista, solo el aviso. Tras un fallo, espera creciente.
 document.addEventListener('click', e => {
@@ -39349,7 +39388,7 @@ const abrirVista = (url, desdeAviso = false) => {
   const enlace = new URL(url, location.href), parametros = enlace.searchParams;
   let v = parametros.get('v');
   if (vacActiva() && (desdeAviso || ['n', 'off', 'temp', 'tk'].some(k => parametros.has(k)) || /[#&]clave=/.test(enlace.hash))) return;
-  if (v === 'google-calendar') { window.cxAjustes?.('google'); return; }
+  if (v === 'google-tasks' || v === 'google-calendar') { window.cxAjustes?.('google'); return; }
   if (v === 'notion') { window.cxAbrirNotion?.(); return; }
   if (v === 'todo') v = 'rapido';
   if (v) document.querySelector(`.tabs .tab[data-view="${CSS.escape(v)}"]`)?.click();

@@ -135,10 +135,31 @@ def verificar(browser, width):
     assert not otra.evaluate("Boolean(gCfg().token)")
     otro_contexto.close()
 
-    # Android can use the existing account link without opening OAuth in its WebView.
+    # La misma cuenta llega al teléfono después de que este ya consultó y no encontró el vínculo.
+    estado.update(connected=False, version=None)
     nativo, app = dispositivo(android=True)
-    app.wait_for_function("gCfg().token === 'nuevo'")
-    assert app.evaluate("OP_ANDROID && !gCfg().nativo && usos.length === 0")
+    app.evaluate("cxAjustes('google')")
+    expect(app.get_by_text("Sin conexión guardada en la cuenta").first).to_be_visible()
+    app.locator("#s-cx-cerrar").click()
+    estado.update(connected=True, version="guardada")
+    acciones.clear()
+    def tareas_android(r):
+        ruta = r.request.url
+        if "/users/@me/lists?" in ruta:
+            return r.fulfill(json={"items":[{"id":"lista","title":"Del navegador"}]})
+        return r.fulfill(json={"items":[{"id":"clase","title":"Preparar mi clase"}]})
+    nativo.route("https://tasks.googleapis.com/**", tareas_android)
+    app.evaluate("document.querySelector('.tabs .tab[data-view=agenda]').click()")
+    app.locator("#ag-add").click()
+    expect(app.locator("#aa-tareas").get_by_text("Preparar mi clase",exact=True)).to_be_visible(timeout=12000)
+    assert app.evaluate("OP_ANDROID && gCfg().grantOwner === 'u' && !gCfg().nativo && usos.length === 0")
+    assert "refresh" in acciones and "connect" not in acciones
+    app.locator("#aa-close").click()
+    # Una caché antigua marcada como desconectada también se recupera, aunque tenga la misma revisión.
+    app.evaluate("gSetCfg({...gCfg(),ok:false,token:'',exp:0}); cxAjustes('google')")
+    app.wait_for_function("gCfg().ok && gCfg().token === 'nuevo'")
+    assert app.evaluate("usos") == []
+    expect(app.locator("#s-gt")).to_have_text("Ver tareas")
     nativo.close()
 
     estado["modo"] = "revocado"
