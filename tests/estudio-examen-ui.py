@@ -27,6 +27,12 @@ def probar(browser, ancho):
     abrir = p.get_by_role('button',name='Modo examen',exact=True)
     abrir.click()
     empezar = p.get_by_role('button',name='Empezar examen',exact=True)
+    limite = p.locator('#ex-limite')
+    expect(limite).to_have_value('')
+    empezar.click()
+    expect(limite).to_be_focused()
+    assert limite.evaluate("e => e.validity.valueMissing")
+    expect(p.locator('#ex-reloj')).to_have_count(0)
     p.locator('#ex-total').fill('3')
     p.locator('#ex-limite').fill('0')
     empezar.click()
@@ -65,7 +71,10 @@ def probar(browser, ancho):
     assert p.evaluate('id=>[est.real(id).ej,est.real(id).min]',ruta) == [1,0]
     abrir.click()
     p.locator('#ex-total').fill('1')
+    expect(limite).to_have_value('')
+    limite.fill('7')
     empezar.click()
+    expect(p.locator('#ex-reloj')).to_have_text('7:00')
     p.locator('#ex-pasar').click()
     p.locator('#ex-guardar').click()
     assert p.evaluate('id=>[est.real(id).ej,Object.keys(est.ruta(id).hechos).length]',ruta) == [1,1]
