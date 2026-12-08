@@ -35,7 +35,7 @@ def probar(browser, ancho):
     def ids():
         return filas.evaluate_all("rows=>rows.map(r=>r.dataset.hv)")
     assert ids() == ["p0","p1","p2"]
-    expect(filas.first.locator(".name")).to_contain_text("Leer 10 minutos en el sofá")
+    expect(filas.first.locator(".name")).to_have_text("Leer 10 minutos")
     expect(filas.last.locator(".name")).to_have_text("Mi paseo")
     p.locator('[data-hv=p0] [data-act=edit]').click()
     p.get_by_role("button", name="Añadir señal", exact=True).click()
@@ -43,7 +43,8 @@ def probar(browser, ancho):
     expect(campo).to_be_focused()
     campo.fill("Después del café")
     p.locator("#form button[type=submit]").click()
-    expect(filas.first.locator(".name")).to_contain_text("Leer 10 minutos en el sofá después del café")
+    expect(filas.first.locator(".name")).to_contain_text("Leer 10 minutos")
+    assert p.evaluate("() => {const h=state.habits.find(h=>h.id==='p0'); return [h.nombre,h.lugar,h.despuesDe]}") == ["Leer 10 minutos","el sofá","Después del café"]
     p.locator('[data-hv=p1] [data-act=edit]').click()
     p.get_by_role("button", name="Añadir cantidad", exact=True).click()
     cantidad = p.get_by_label("Cantidad y unidad", exact=True)

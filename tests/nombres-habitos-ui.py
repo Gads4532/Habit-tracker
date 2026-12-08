@@ -27,8 +27,8 @@ def probar(browser, ancho):
     p.locator("#hb-edit-horario > summary").click()
     p.locator('[data-op="despues"]').click()
     p.locator('[data-senal="Después del café"]').click()
-    esperado = "Leer 5 páginas después del café"
-    expect(vista).to_contain_text(esperado)
+    esperado = "Leer 5 páginas"
+    expect(vista).to_have_text("Nombre automático · " + esperado)
     guardar.click()
     expect(p.locator("#form-dialog")).to_be_hidden()
     assert p.evaluate("state.habits.at(-1).nombre") == esperado
@@ -37,7 +37,7 @@ def probar(browser, ancho):
     expect(campo).to_have_value("Leer 5 páginas")
     p.locator("#hb-edit-detalles > summary").click()
     p.locator('[name=lugar]').fill("en el sofá")
-    expect(vista).to_contain_text("Leer 5 páginas en el sofá después del café")
+    expect(vista).to_have_text("Nombre automático · " + esperado)
     p.locator("#hb-nombre-modo").click()
     campo.fill("Mi lectura")
     guardar.click()
@@ -82,7 +82,7 @@ def probar(browser, ancho):
     p.locator("#hb-mt-tipos label").filter(has_text="Como máximo").click()
     p.locator("#hb-mt-n").fill("0")
     p.locator("#hb-mt-u").fill("tazas")
-    expect(vista).to_contain_text("Tomar café como máximo 0 tazas al día")
+    expect(vista).to_contain_text("Tomar café máx. 0 tazas")
     guardar.click()
     assert p.evaluate("state.habits.at(-1).tipoMeta.n") == 0
     assert not errores, errores

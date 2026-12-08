@@ -957,7 +957,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.20';
+const APP_VERSION = '2.33.21';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -6453,7 +6453,6 @@ function readTime() {
 
 // Los nombres antiguos se convierten una vez. Una elección manual explícita se conserva.
 function hbActualizarNombres(habitos) {
-  const porId = new Map(), grupos = new Map(), anterior = new Map();
   const verbos = { lectura:'Leer', estudio:'Estudiar', práctica:'Practicar', repaso:'Repasar', revisión:'Revisar', escritura:'Escribir' };
   const acciones = { ...verbos, meditación:'Meditar', ejercicio:'Hacer ejercicio', oración:'Orar', hidratación:'Beber agua' };
   for (const h of habitos) {
@@ -6466,29 +6465,17 @@ function hbActualizarNombres(habitos) {
       h.accionNombre = accion || String(h.minima || '').trim();
       if (titulo && titulo !== accion) h.nombreAnterior = titulo;
     }
-    porId.set(h.id, h);
-    if (!h.padre) continue;
-    if (!grupos.has(h.padre)) grupos.set(h.padre, []);
-    grupos.get(h.padre).push(h);
-  }
-  for (const grupo of grupos.values()) {
-    grupo.sort((a,b) => hbOrdN(a, 0) - hbOrdN(b, 0));
-    grupo.slice(1).forEach((h,i) => anterior.set(h.id, grupo[i]));
-  }
-  for (const h of porId.values()) {
-    if (!h.accionNombre) continue;
-    const previo = h.despues === '0' ? null : porId.get(h.despues) || anterior.get(h.id);
-    h.nombre = hbNombreConcreto(h, previo);
+    if (h.accionNombre) h.nombre = hbNombreConcreto(h);
   }
 }
-function hbNombreConcreto(h, previo) {
+function hbNombreConcreto(h) {
   const accion = String(h.accionNombre || '').trim().replace(/\s+/g, ' ');
   if (!accion) return '';
   const partes = [accion.charAt(0).toUpperCase() + accion.slice(1)];
   const agregar = texto => {
     if (texto && !partes.join(' ').toLowerCase().includes(texto.toLowerCase())) partes.push(texto);
   };
-  if (h.tipoMeta && h.tipoMeta.tipo !== 'si') agregar(hbMtRegla(h.tipoMeta).toLowerCase());
+  if (['min','max'].includes(h.tipoMeta?.tipo)) agregar((h.tipoMeta.tipo === 'max' ? 'máx. ' : 'mín. ') + h.tipoMeta.n + ' ' + hbMtU(h.tipoMeta));
   else if (h.meta > 0 && (h.modo === 'tiempo' || h.modo === 'veces')) {
     const tiempo = h.modo === 'tiempo';
     const patron = tiempo ? /\b\d+\s*(?:minutos?|mins?)\b/i : /\b\d+\s*(?:veces|vez)(?: al día)?\b/i;
@@ -6498,13 +6485,6 @@ function hbNombreConcreto(h, previo) {
     else agregar(cantidad);
   }
   if (h.modo === 'check' && !h.tipoMeta) agregar(String(h.medidaNombre || '').trim());
-  const lugar = String(h.lugar || '').trim();
-  if (lugar) agregar(/^(en|al|a la|a los|a las|junto|sobre|bajo|desde|frente)\b/i.test(lugar) ? lugar[0].toLowerCase()+lugar.slice(1) : 'en ' + lugar);
-  const senal = String(previo ? previo.accionNombre || previo.nombre : h.despuesDe || '').trim();
-  if (senal) agregar(!previo && /^(al|cuando|tras|antes|despu[eé]s|cada|a las?)\b/i.test(senal) ? senal[0].toLowerCase()+senal.slice(1) : 'después de ' + senal[0].toLowerCase()+senal.slice(1));
-  if (!previo && h.horas?.length) agregar('a las ' + h.horas.map(fmtHora).join(' y '));
-  if (h.semana) agregar(h.semana + (h.semana === 1 ? ' día por semana' : ' días por semana'));
-  else if (h.dias?.length && h.dias.length < 7) agregar('· ' + h.dias.map(i => ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'][i]).join(', '));
   return partes.join(' ');
 }
 function hbNombreVista() {
@@ -6521,19 +6501,15 @@ function hbNombreVista() {
   if (!auto) return;
   const minima = f.elements.minima.value.trim();
   const accion = f.elements.nombre.value.trim() || (minima !== h2F.auto && minima !== '2 minutos' ? minima : '');
-  const datos = { accionNombre:accion, medidaNombre:f.elements.medidaNombre.value, modo:f.elements.modo.value, meta:+f.elements.meta.value, lugar:f.elements.lugar.value,
-    despuesDe:f.elements.despuesDe.value, horas:[...new Set([...formHoras, readTime()].filter(Boolean))].sort(), dias:[...f.elements.dias].filter(c=>c.checked).map(c=>+c.value) };
+  const datos = { accionNombre:accion, medidaNombre:f.elements.medidaNombre.value, modo:f.elements.modo.value, meta:+f.elements.meta.value };
   datos.tipoMeta = hbMetaDelFormulario(f);
-  const frecuencia = f.elements.frec.value;
-  if (frecuencia !== 'algunos') datos.dias = ALL_DAYS;
-  if (frecuencia === 'semana') datos.semana = Math.max(1, Math.min(6, +f.elements.semana.value || 6));
-  const tras = hbTrasLeer(), id = tras || $('#hb-tras').dataset.ant;
-  const nombre = hbNombreConcreto(datos, state.habits.find(h => h.id === id));
+  const nombre = hbNombreConcreto(datos);
   v.textContent = nombre ? 'Nombre automático · ' + nombre : '';
   v.hidden = !nombre;
   atajos.querySelector('[data-dato=medida]').hidden = datos.modo !== 'check' || !medida.hidden || /\d/.test(accion);
-  atajos.querySelector('[data-dato=senal]').hidden = !!(id && id !== '0' || datos.despuesDe.trim() || datos.horas.length);
-  atajos.querySelector('[data-dato=lugar]').hidden = !!datos.lugar.trim();
+  const tras = hbTrasLeer() || $('#hb-tras').dataset.ant;
+  atajos.querySelector('[data-dato=senal]').hidden = !!(tras && tras !== '0' || f.elements.despuesDe.value.trim() || formHoras.length || readTime());
+  atajos.querySelector('[data-dato=lugar]').hidden = !!f.elements.lugar.value.trim();
 }
 $('#hb-datos-nombre').addEventListener('click', e => {
   const dato = e.target.closest('[data-dato]')?.dataset.dato;
@@ -6664,7 +6640,7 @@ $('#form').addEventListener('submit', e => {
     data.medidaNombre = f.elements.medidaNombre.value.trim();
     data.accionNombre = automatico ? accion || f.elements.minima.value.trim() : '';
     data.accionBaseManual = automatico ? '' : f.elements.nombre.dataset.accion || '';
-    if (data.accionNombre) data.nombre = hbNombreConcreto(data, null);
+    if (data.accionNombre) data.nombre = hbNombreConcreto(data);
     if (data.padre) open.add(data.padre);
   }
   if (editing) { if (!formIsRoutine && (editing.padre || '') !== (data.padre || '')) { hbPrimeroSale(editing); delete editing.orden; editing.ordenEn = Date.now(); } delete editing.horasOrden; delete editing.trasAntesDelOrden; Object.assign(editing, data); }   // 2.21 (M)
@@ -9518,9 +9494,9 @@ const IA_TOOLS = [
     area: { type: 'string', enum: ['estudio', 'proyecto', 'laboral', 'social', 'espiritual', 'salud', 'finanzas', 'orden', 'otro'] }, por_que: S('Por qué importa, o vacío.'), primer_paso: S('Primer paso o rutina semanal, o vacío.') }),
   iaTool('objetivo_avance', 'Registra un avance en un objetivo activo (por su nombre o id).', { objetivo: S('Nombre o id del objetivo.'), cantidad: { type: 'number', description: 'Cuánto avanzó, en su unidad.' }, nota: S('Nota breve o vacío.') }),
   iaTool('estudio_ver', 'Devuelve las rutas de estudio activas en el orden de la persona (rango 1, la primera), con examen, días que faltan, temas y bloques hechos, bloques sin hacer y el aviso de «no cabe todo», los bloques de hoy con su id, hora, minutos, ejercicios y si están hechos, y las tareas y entregas pendientes.', {}),
-  iaTool('estudio_ruta', 'Crea una ruta de estudio hasta un examen (materia, fecha, temas): reparte los temas en bloques por día con hora, minutos y ejercicios. Con dias y horas_total reparte esas horas en total en esos días de la semana, sin importar cuántos sean. Con ruta (sin temas) cambia los días o las horas en total de una ruta que ya existe, y también fechas sueltas: quitar_fecha, agregar_fecha, minutos_fecha (las horas que se quitan quedan como deuda y las que se agregan, como superávit: la meta no cambia) y repartir_deuda. Úsala solo si la persona lo pidió o aceptó.', {
+  iaTool('estudio_ruta', 'Crea una ruta de estudio hasta un examen (materia, fecha y temas opcionales): reparte los temas en bloques por día con hora, minutos y ejercicios. Con dias y horas_total reparte esas horas en total en esos días de la semana, sin importar cuántos sean. Con ruta (sin temas) cambia los días o las horas en total de una ruta que ya existe, y también fechas sueltas: quitar_fecha, agregar_fecha, minutos_fecha (las horas que se quitan quedan como deuda y las que se agregan, como superávit: la meta no cambia) y repartir_deuda. Úsala solo si la persona lo pidió o aceptó.', {
     materia: S('Materia (se crea si no existe).'), examen: S('Nombre del examen: «Parcial 2».'), fecha: S('Fecha del examen, AAAA-MM-DD.'), hora: S('HH:MM en 24 h o vacío.'),
-    temas: { type: 'array', items: { type: 'string' }, description: 'Temas que entran, uno por texto (máximo 30).' }, dias_antes: { type: 'integer', description: 'Días previos al examen para estudiar (1 a 60); 0 para el valor por defecto.' },
+    temas: { type: 'array', items: { type: 'string' }, description: 'Temas opcionales, uno por texto (máximo 30). Usa [] si se omiten.' }, dias_antes: { type: 'integer', description: 'Días previos al examen para estudiar (1 a 60); 0 para el valor por defecto.' },
     minutos_dia: { type: 'integer', description: 'Minutos de estudio por día (15 a 480); 0 para el valor por defecto.' }, ejercicios_dia: { type: 'integer', description: 'Ejercicios por día (0 a 200).' }, hora_preferida: S('HH:MM en 24 h o vacío.'), inicio: S('Día en que empieza a estudiar, AAAA-MM-DD (vacío = hoy). Con ruta, cambia el inicio de una ruta que ya existe: antes de ese día no hay bloques.'),
     dias: S('Días de la semana para estudiar con sus letras L M X J V S D separadas por comas («L,X,V»), o vacío para todos.'), horas_total: { type: 'number', description: 'Horas en total hasta el examen, repartidas en esos días (0 para no fijar meta).' },
     ruta: S('Solo para cambiar una ruta que ya existe: su nombre, materia o id (con dias u horas_total, o con cambios por fecha). Vacío para crear una nueva.'),
@@ -14684,7 +14660,7 @@ function renderAg() {
     const edad = Kt.c && Kt.c.dias > 0 ? `<span class="ag-edad">${tareaHace(Kt.c.dias)}</span>` : '';   // (v2) con «calor», el motivo va en la línea pequeña (la fila roja se explica sola)
     const mas = [agMinTxt(it, ok).replace(/^ · /, ''), Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
-      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${esc(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it))}</span>${agJornadaHtml(jornada)}</div><small>${fo ? 'Bloque protegido' : esc(jornada ? [jornada.tema, jornada.ruta].filter((v, i, datos) => v && v !== jornada.titulo && datos.indexOf(v) === i).join(' · ') : agEtqRut(it, agEtqCat(it)))}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${!iniV && !agcOn && !jornada ? '<div class="ag-fila-controles">' : ''}${!ab && !jornada && !ok && it.tipo !== 'evento' ? agPildoraHtml(it, false).replace(/^ · /, '') : ''}
+      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${esc(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it))}</span>${agJornadaHtml(jornada)}</div><small>${fo ? 'Bloque protegido' : esc(jornada ? [jornada.ruta].filter((v, i, datos) => v && v !== jornada.titulo && datos.indexOf(v) === i).join(' · ') : agEtqRut(it, agEtqCat(it)))}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${!iniV && !agcOn && !jornada ? '<div class="ag-fila-controles">' : ''}${!ab && !jornada && !ok && it.tipo !== 'evento' ? agPildoraHtml(it, false).replace(/^ · /, '') : ''}
       ${jornada && !ok ? agAccionBtnHtml(it, false) : ''}${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${agTagHtml(it, cadM, tardeIt)}${!iniV && !agcOn && !jornada ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${jornada ? '' : agAccionBtnHtml(it, ok)}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a">${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
@@ -20229,7 +20205,7 @@ function estJornadaInfo(id, fecha = today()) {
   const turno = estTurnoDia(r, fecha, sesiones);
   const materia = estMatNombre(r);
   const titulo = materia ? `Estudio para ${materia}` : r.nombre;
-  const tema = estTexto({ ...sesiones[i], ruta: r.id }, false);
+  const tema = sesiones[i].tema ? estTexto({ ...sesiones[i], ruta: r.id }, false) : '';
   return { numero: i + 1, total: sesiones.length, hechas, ruta: r.nombre, titulo, tema, delDia: turno.hechas.length, cantidad: turno.cantidad, fecha };
 }
 function estDiaDeJornada(r, fecha) {
@@ -20432,7 +20408,7 @@ function estPlanificar(r, desde = today(), opts = {}) {
   const meta = estMetaOn(r), diasAntes = Math.max(1, +c.diasAntes || 14), ini = [meta ? desde : [desde, estDia(r.fecha, -diasAntes)].sort().pop(), estIni(r)].sort().pop();   /* 2.22.3 (I) · nunca antes del inicio */   // 2.21.8 (D) · con meta, de hoy a la víspera
   const metaB = estMetaBaseDe(r, meta, desde, opts), flexK = !!metaB && estFechasAct(r);   // 2.21.8 (K) · con meta: la base guardada y encima los cambios por fecha (flexK: con cambios, cualquier día de 15 min o más se parte en bloques)
   const minDe = f => { const v = c.porDia ? c.porDia[estWd(f)] : null; return v === null || v === undefined ? (+c.minDia || cfg.minDia) : +v; };
-  const pend = r.temas.filter(t => !t.hecho);
+  const pend = r.temas.length ? r.temas.filter(t => !t.hecho) : [{ id:'', t:'Estudio', peso:1 }];
   const bloqueMin = [25, 50, 90].includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia = Math.max(0, +c.ejDia || 0), repasos = c.repasos !== false, horaPref = estH(c.horaPref) || cfg.horaPref;
   const ahora = new Date(), ahoraMin = Math.ceil((ahora.getHours() * 60 + ahora.getMinutes()) / 5) * 5, FIN = 23 * 60;
   // La primera hora libre de un día: la preferida (hoy, no antes de ahora) y después de lo que ese día ya tiene hora.
@@ -20737,9 +20713,9 @@ function estCrear(datos = {}) {
   const fecha = estF(datos.fecha); if (!fecha || fecha < hoy) throw new Error('La fecha del examen va de hoy en adelante.');
   const ini = datos.inicio === undefined || datos.inicio === null || datos.inicio === '' ? '' : estF(datos.inicio);   // 2.22.3 (I)
   if (datos.inicio && !ini) throw new Error('La fecha de inicio no es válida.'); if (ini && ini < hoy) throw new Error('El inicio va de hoy en adelante.'); if (ini && ini > hoy && ini >= fecha) throw new Error(EST_INI_MAL);
-  const temas = estTemasDe(datos.temas); if (!temas.length) throw new Error('Añade al menos un tema.');
-  const mtE = ['horas', 'ej', 'ambas'].includes(datos.metaTipo) ? datos.metaTipo : '', mtN = Math.max(0, Math.min(100000, Math.round(+datos.metaEj || 0)));   // 2.22.6 (E)
-  if ((mtE === 'ej' || mtE === 'ambas') && !(mtN > 0)) throw new Error('Escribe cuántos ejercicios en total.');
+  const temas = estTemasDe(datos.temas);
+  const mtE = ['horas', 'ej', 'ambas'].includes(datos.metaTipo) ? datos.metaTipo : datos.meta?.min > 0 ? 'horas' : 'ej', mtN = Math.max(0, Math.min(100000, Math.round(+datos.metaEj || 0)));   // 2.22.6 (E)
+  if (mtE === 'ambas' && !(mtN > 0)) throw new Error('Escribe cuántos ejercicios en total.');
   if (mtE === 'ambas' && !(datos.meta && typeof datos.meta === 'object' && +datos.meta.min > 0)) throw new Error('Elige cuántas horas en total.');   // «Las dos» lleva horas
   if (D.rutas.length >= 40) throw new Error('Ya hay 40 rutas guardadas, contando las archivadas: borra alguna antigua desde su ficha para crear otra.');   // 2.17.1 (D) · antes de crear la materia
   let m = estMateria(datos.materia);
@@ -20767,7 +20743,7 @@ function estEditar(id, cambios = {}) {
   // 2.22.6 (E) · La meta: horas, ejercicios o las dos. Con «Ejercicios» la meta de horas se apaga (min 0, como al quitarla).
   let mtE = null; if (cambios.metaTipo !== undefined || cambios.metaEj !== undefined) {
     const t = ['horas', 'ej', 'ambas'].includes(cambios.metaTipo) ? cambios.metaTipo : estMetaTipo(r), n = cambios.metaEj !== undefined ? Math.max(0, Math.min(100000, Math.round(+cambios.metaEj || 0))) : estMetaEjN(r);
-    if ((t === 'ej' || t === 'ambas') && !(n > 0)) throw new Error('Escribe cuántos ejercicios en total.');
+    if (t === 'ambas' && !(n > 0)) throw new Error('Escribe cuántos ejercicios en total.');
     if ((cambios.metaTipo === 'horas' || cambios.metaTipo === 'ambas') && cambios.meta === undefined && !estMetaOn(r) && +r.metaHAnt > 0) cambios = { ...cambios, meta: { min: Math.round(+r.metaHAnt) } };   // vuelve a las horas que tenía
     const hOn = cambios.meta !== undefined ? +(cambios.meta && cambios.meta.min) > 0 : !!estMetaOn(r);
     if (t === 'ambas' && !hOn) throw new Error('Elige cuántas horas en total.');   // «Las dos» lleva horas
@@ -20781,7 +20757,7 @@ function estEditar(id, cambios = {}) {
   if (cambios.lugar !== undefined) r.lugar = estS(cambios.lugar, 60);
   if (cambios.materia !== undefined && estMateria(cambios.materia)) r.materia = cambios.materia;
   for (const k of ['iden', 'obj', 'habito']) if (cambios[k] !== undefined) r[k] = estS(cambios[k], 60);
-  if (cambios.temas !== undefined) { const t = estTemasDe(cambios.temas, r.temas); if (t.length) { r.temas = t; replan = true; } }
+  if (Array.isArray(cambios.temas)) { r.temas = estTemasDe(cambios.temas, r.temas); replan = true; }
   if (cambios.config && typeof cambios.config === 'object') { const pd = cambios.config.porDia && typeof cambios.config.porDia === 'object' ? { ...r.config.porDia, ...cambios.config.porDia } : r.config.porDia; r.config = estNormRuta({ ...r, config: { ...r.config, ...cambios.config, porDia: pd } }).config; replan = true; }
   // 2.21.8 (D) · La meta de horas: { min, dias } (min 0 = sin meta, y queda escrito para que la fusión no la traiga de vuelta).
   if (cambios.meta !== undefined) { const m = cambios.meta && typeof cambios.meta === 'object' ? cambios.meta : { min: 0 }; r.meta = estNormRuta({ ...r, meta: { min: m.min, dias: Array.isArray(m.dias) && m.dias.length ? m.dias : estMetaDias(r), mod: Math.max(Date.now(), (+(r.meta && r.meta.mod) || 0) + 1), pesos: r.meta && r.meta.pesos } }).meta; replan = true; }
@@ -21690,7 +21666,7 @@ const EU_WD = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];   // 0 = domingo … 6 = sáb
 const EU_HAB_RE = /estudi|leer|curso|aprend|practic|idioma|ingl/i;
 const EU_PIE = '<p class="meta eu-pie"><b>Por qué funciona.</b> Repartir el estudio en varios días rinde más que concentrarlo (Cepeda et al., 2006) y ponerse a prueba fija más que releer (Roediger y Karpicke, 2006).</p>';
 const euBody = () => $('#sheet-body');
-const euPie = (n, t) => `<p class="paso">Paso ${n} de 4 · ${t}</p><div class="meter-bar" role="progressbar" aria-label="Avance de la ruta nueva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${n * 25}" style="height:4px;margin:0 0 14px"><i style="width:${n * 25}%"></i></div>`;
+const euPie = (n, t) => `<p class="paso">Paso ${n} de 3 · ${t}</p><div class="meter-bar" role="progressbar" aria-label="Avance de la ruta nueva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(n * 100 / 3)}" style="height:4px;margin:0 0 14px"><i style="width:${Math.round(n * 100 / 3)}%"></i></div>`;
 // 2.14.1 · «Dejarlo así» se guarda en la propia ruta, en la entrada reservada hechos['aviso'] = { en, min: 0, ej: 0, nota: faltan }: estNorm conserva
 // las claves de hechos que no son bloques, la fusión entre teléfonos se queda con la más reciente y no suma minutos ni ejercicios. El aviso se
 // calla mientras el motor no escriba otra cifra, y nunca sale con el examen hoy o pasado (ya no quedan días que repartir).
@@ -21747,16 +21723,18 @@ function euBloqueRow(b, { botones = true, comp = false } = {}) {
   const E = EU(), hoy = today(), pasado = b.d < hoy && !b.hecho;
   const est = b.hecho ? '' : pasado ? '<span class="amber">quedó sin hacer</span>' : '';
   // 2.22.6 (E) · «Completar» (hoy o antes) y, hecho, «Hecha · 45 min · 12 ejercicios» con «Editar». Nada en una ruta terminada.
-  let ter = false; try { const r = E && b.ruta ? (E.rutas(true) || []).find(x => x.id === b.ruta) : null; ter = !!(r && r.terminada); } catch {}
-  const conComp = (botones || comp) && !ter && (b.hecho || b.d <= hoy);
+  const ruta = b.ruta && E?.ruta(b.ruta);
+  const conComp = (botones || comp) && !ruta?.terminada && (b.hecho || b.d <= hoy);
   const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null;
-  const linea = hi ? `<span class="green">Hecha</span> · ${hi.min} min${hi.ej ? ` · ${euEjT(hi.ej)}` : ''} · ${EU_TIPO[b.tipo] || 'Estudio'}` : `${b.min} min${b.ej ? ` · ${b.ejSug ? '≈ ' : ''}${euEjT(b.ej)}` : ''} · ${EU_TIPO[b.tipo] || 'Estudio'}${est ? ' · ' + est : ''}`;
+  const cantidad = hi ? hi.ej : b.ej;
+  const linea = [hi ? '<span class="green">Hecha</span>' : '', ruta?.metaTipo === 'ej' ? '' : (hi ? hi.min : b.min) + ' min',
+    cantidad || (hi && ruta?.metaTipo === 'ej') ? euEjT(cantidad || 0) : '', EU_TIPO[b.tipo] || 'Estudio', est].filter(Boolean).join(' · ');
   let qn = ''; try { qn = [E && typeof E.sesTexto === 'function' ? E.sesTexto(b) : '', E ? E.textoBloque(b) : b.t].filter(Boolean).join(', '); } catch {}
   const compB = `<button class="eu-btn eu-comp" data-comp="${esc(b.id)}" aria-label="${esc((b.hecho ? 'Editar lo estudiado de ' : 'Completar ') + qn)}">${b.hecho ? 'Editar' : 'Completar'}</button>`;
   const acc = botones && !b.hecho && b.d === hoy ? `<button class="eu-btn" data-go="${esc(b.id)}">Empezar</button><button class="eu-btn" data-ok="${esc(b.id)}" aria-label="${esc('Hecho: ' + qn)}">Hecho</button>${compB}`   // el «Hecho» de un toque de siempre, y «Completar» con lo estudiado
     : conComp ? compB : '';
   return `<div class="row eu-b${b.hecho ? ' eu-hecha' : ''}" data-b="${esc(b.id)}" style="cursor:pointer"><span class="dot" style="--c:${esc(b.color || 'var(--text)')}"></span>
-    <span class="t"><div>${b.h ? `${esc(fmtHora(b.h))} · ` : ''}${(() => { const q = E && typeof E.sesTexto === 'function' ? E.sesTexto(b) : ''; return q ? `<span class="eu-ses-n">${esc(q)}</span> · ` : ''; })()}${esc(E ? E.textoBloque(b) : b.t)}</div><small>${linea}</small>${hi && hi.nota ? `<small class="eu-nota">«${esc(hi.nota)}»</small>` : ''}
+    <span class="t"><div>${b.h ? `${esc(fmtHora(b.h))} · ` : ''}${(() => { const q = E && typeof E.sesTexto === 'function' ? E.sesTexto(b) : ''; return q ? `<span class="eu-ses-n">${esc(q)}</span> · ` : ''; })()}${esc(b.materia || b.rutaNombre || b.t)}</div><small>${linea}</small>${hi && hi.nota ? `<small class="eu-nota">«${esc(hi.nota)}»</small>` : ''}
     ${acc ? `<span class="eu-acc">${acc}</span>` : ''}</span></div>`;
 }
 function euPendRow(p, conRuta = true, quitar = false) {
@@ -21845,10 +21823,10 @@ function euEjLinea(r, ficha = false) {
 }
 function euEjTer(r, id) { const E = EU(); let x = null; try { x = E.ejInfo(r); } catch {} if (!x || !x.on) return ''; return `<p class="meta" id="${id}">Ejercicios: <b>${x.hechos} de ${x.meta}</b>${x.faltan ? '' : ' · meta cumplida'}.</p>`; }
 function euMetaTipoHtml(p, tipo, n, quita = 0, minSesion = 0) {
-  tipo = ['horas', 'ej', 'ambas'].includes(tipo) ? tipo : 'horas'; const v = Math.max(0, Math.round(+n || 0)) || 200;
-  return `<div class="field eu-mt" id="${p}-mt-f"><label>Meta</label>${euPickChips(p + '-mt', [['horas', 'Horas'], ['ej', 'Solo ejercicios'], ['ambas', 'Las dos']], tipo)}</div>
-    <div class="field" id="${p}-mej-f"${tipo === 'horas' ? ' hidden' : ''}><label for="${p}-mej">Mínimo total de ejercicios hasta el examen</label>${euNumChips(p + '-mej', [100, 200, 300, 500], v, 1, 100000)}</div>
+  tipo = ['horas', 'ej', 'ambas'].includes(tipo) ? tipo : 'horas'; const v = Math.max(0, Math.round(+n || 0));
+  return `<div class="field eu-mt" id="${p}-mt-f"><label>Meta</label>${euPickChips(p + '-mt', [['ej', 'Solo ejercicios'], ['horas', 'Horas'], ['ambas', 'Las dos']], tipo)}</div>
     <div class="field"><label for="${p}-minses">Mínimo de ejercicios por sesión</label><input type="number" inputmode="numeric" id="${p}-minses" min="0" max="10000" step="1" placeholder="Sin mínimo" value="${minSesion || ''}"></div>
+    <div class="field" id="${p}-mej-f"${tipo === 'horas' ? ' hidden' : ''}><label for="${p}-mej">Meta total de ejercicios<span data-total-opcional${tipo === 'ej' ? '' : ' hidden'}> (opcional)</span></label>${euNumChips(p + '-mej', [25, 50, 100, 200], v || '', 0, 100000)}</div>
     <p class="meta eu-mt-nota" id="${p}-mt-nota"${tipo === 'ej' ? '' : ' hidden'}>Registra la cantidad que resuelvas en cada sesión.${quita > 0 ? ` <b id="${p}-mt-quita">Se quita la meta de ${esc(fmtMin(quita))}.</b>` : ''}</p>`;
 }
 // Con «Ejercicios» no hay meta de horas: se ocultan las horas (no «¿Qué días estudias?») y mandan los minutos por día.
@@ -21858,7 +21836,7 @@ function euMetaTipoPoner(body, p, t) {
     const el = body.querySelector('#' + p + id) || body.querySelector('[data-pick="' + p + id + '"]');
     const grupo = el?.closest(id === '-pd-0' ? 'details' : '.field'); if (grupo) grupo.hidden = ej;
   }
-  const f = body.querySelector('#' + p + '-mej-f'); if (f) f.hidden = t === 'horas';
+  const f = body.querySelector('#' + p + '-mej-f'); if (f) { f.hidden = t === 'horas'; f.querySelector('[data-total-opcional]').hidden = !ej; }
   const nt = body.querySelector('#' + p + '-mt-nota'); if (nt) nt.hidden = !ej;
   const hb = body.querySelector('#' + p + '-meta'); if (hb) { hb.hidden = false; hb.classList.toggle('eu-meta-ej', ej); const fs = hb.querySelectorAll(':scope > .field'); if (fs[1]) fs[1].hidden = ej; const ml = hb.querySelector('#' + p + '-ml'); if (ml) ml.hidden = ej; }
   const pm = body.querySelector('#' + p + '-pormin'); if (pm) { const su = pm.querySelector(':scope > summary'), pp = pm.querySelector(':scope > p.meta'); if (pp) pp.hidden = ej; if (ej) { if (!pm.dataset.mtAb) pm.dataset.mtAb = pm.open ? '1' : '0'; pm.open = true; if (su) su.hidden = true; } else if (pm.dataset.mtAb) { pm.open = pm.dataset.mtAb === '1'; delete pm.dataset.mtAb; if (su) su.hidden = false; } }
@@ -21900,11 +21878,12 @@ function euCardHtml(r) {
   const sesiones = estJornadas(r), dia = estTurnoDia(r, today(), sesiones);
   const completadas = sesiones.filter(b => r.hechos[b.id]).length;
   const pct = sesiones.length ? Math.round(completadas / sesiones.length * 100) : 0;
-  const avT = euAvSubirT(r, r.config.minDia, true), av = euAvisoVivo(r, s) ? `<p class="meta amber">${esc(euAvTexto(r))}</p><div class="chips eu-av" style="margin-top:8px">${avT ? `<button class="chip" data-av="subir" data-id="${esc(r.id)}">${esc(avT)}</button>` : ''}<button class="chip" data-av="temas" data-id="${esc(r.id)}">Quitar temas</button><button class="chip" data-av="dejar" data-id="${esc(r.id)}">Dejarlo así</button></div>` : '';
+  const avT = euAvSubirT(r, r.config.minDia, true), av = euAvisoVivo(r, s) ? `<p class="meta amber">${esc(euAvTexto(r))}</p><div class="chips eu-av" style="margin-top:8px">${avT ? `<button class="chip" data-av="subir" data-id="${esc(r.id)}">${esc(avT)}</button>` : ''}<button class="chip" data-av="temas" data-id="${esc(r.id)}" ${r.temas.length ? '' : 'hidden'}>Quitar temas</button><button class="chip" data-av="dejar" data-id="${esc(r.id)}">Dejarlo así</button></div>` : '';
   return `<div class="eu-card" data-id="${esc(r.id)}">
     <div class="top"><b>${esc(r.nombre)}</b><span class="tag">${esc(m ? m.nombre : '')}</span></div>
     <p class="meta">Examen ${esc(euFL(r.fecha))}${r.hora ? ` · ${esc(fmtHora(r.hora))}` : ''}${euF(r.fecha) ? ` · ${euDiasT(s.diasRestantes)}` : ''}</p>${euIniFut(r) && !r.archivada ? `<p class="meta eu-ini-t"><b>${esc(euEmpiezaT(euIniFut(r)))}</b></p>` : ''}
     <p>${completadas} de ${sesiones.length} sesiones completadas${dia.plan || dia.hechas.length ? ` · Hoy ${dia.hechas.length}/${dia.cantidad}` : ''}</p>
+    ${r.minEjSesion ? `<p class="meta">Mínimo de ${euEjT(r.minEjSesion)} por sesión</p>` : ''}
     <details class="eu-sec"><summary>Detalles del plan</summary>${euSesLinea(r)}<p class="meta">${s.bloquesTotal ? euProgBl(s) : 'Sin bloques en el plan'}${r.metaTipo === 'ej' || euIniFut(r) && !semPlan ? '' : ` · ${semHecho} de ${semPlan} min esta semana`}</p>${euMetaProgHtml(r) || euRealHtml(r)}${euBalCard(r)}${euEjLinea(r)}</details>
     <div class="meter-bar"><i style="width:${pct}%"></i></div>
     ${s.diasRestantes > 0 ? `<p class="meta">${euSinFuturo(r) ? `Sin bloques por delante: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>` : s.alDia ? (euBalOn(r) || estSesMalR(r) || euEjOnR(r) ? '' : '<span class="green">Al día</span>') : `${euBlT(s.sinHacer)} sin hacer: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>`}</p>` : ''}
@@ -21918,7 +21897,7 @@ function renderEstudio() {
   const hoy = today(), todas = E.rutas(true), activas = E.rutas().filter(r => r.fecha >= hoy), ant = todas.filter(r => r.archivada || r.fecha < hoy);
   if (!todas.length) {
     euW.innerHTML = `${cab}<div class="eu-card"><div class="top"><b>¿Qué examen tienes a la vista?</b></div>
-      <p class="meta">Una ruta es el camino hasta un examen: materia, fecha y temas.</p>
+      <p class="meta">Elige la materia y la fecha del examen para planificar tus sesiones.</p>
       <ul class="pros"><li>Eliges cuántos días antes, cuántos minutos al día y a qué hora.</li><li>La ruta reparte los temas en bloques con día y hora, con ejercicios y repasos.</li><li>La agenda muestra la primera jornada pendiente de cada ruta.</li></ul>
       <div class="row-b"><button class="primary" id="eu-nueva">Nueva ruta</button><button class="outline" id="eu-solo-ej">Solo ejercicios</button></div></div>${euOtrasHtml()}${EU_PIE}`;
     euWireTab(); return;
@@ -21953,7 +21932,7 @@ function euWireTab() {
   W.querySelector('#eu-ir-tareas')?.addEventListener('click', () => { const T = HT().tareas, LE = euListaEst(T); if (T?.listas?.some(l => l.id === LE)) T.activa = LE; irA('tareas'); });
 }
 
-// ---------- Nueva ruta: hoja en cuatro pasos (examen · temas · tiempo · plan). El borrador vive en euN hasta guardar.
+// ---------- Nueva ruta: hoja en tres pasos (examen · meta · plan). El borrador vive en euN hasta guardar.
 let euN = null;
 let euLeerPaso = null;   // 2.17.1 (U) · lee los campos del paso que está en la hoja (al cerrarla, lo escrito queda en euN)
 const euWizEnHoja = () => !!sheet.open && !!euBody()?.querySelector('[aria-label="Avance de la ruta nueva"]');
@@ -21973,17 +21952,17 @@ sheet.addEventListener('close', () => { if (euN && euBody()?.querySelector('[ari
 function euNuevaRuta(pre = {}) {
   const E = EU(); if (!E) { toast('El motor de estudio no está en esta versión.'); return; }
   pre = pre && typeof pre === 'object' ? pre : {};
-  if (euN && !Object.keys(pre).length) { if (euWizLleno(euN) || (euN.paso || 1) > 1) toast('Sigues con la ruta que dejaste a medias.'); euPaso(Math.min(4, Math.max(1, +euN.paso || 1))); return; }   // 2.17.1 (U) · el borrador vivo se reabre en su paso
+  if (euN && !Object.keys(pre).length) { if (euWizLleno(euN) || (euN.paso || 1) > 1) toast('Sigues con la ruta que dejaste a medias.'); euPaso(Math.min(3, Math.max(1, +euN.paso || 1))); return; }   // 2.17.1 (U) · el borrador vivo se reabre en su paso
   const c = E.cfg(), mats = E.materias(), porDia = {}; for (let k = 0; k < 7; k++) porDia[k] = null;
   const pc = pre.config && typeof pre.config === 'object' ? pre.config : {};
   const materiaNombre = euS(pre.materiaNombre, 40), materia = E.materia(pre.materia) ? pre.materia : !materiaNombre && mats.length === 1 ? mats[0].id : '';
-  euN = { paso: 1, metaTipo: pre.metaTipo === 'ej' ? 'ej' : 'horas', materia, nueva: !materia, materiaNombre, materiaColor: '',
+  euN = { paso: 1, metaTipo: ['horas','ambas'].includes(pre.metaTipo) ? pre.metaTipo : 'ej', materia, nueva: !materia, materiaNombre, materiaColor: '',
     nombre: euS(pre.nombre, 80), fecha: euF(pre.fecha), hora: euH(pre.hora), lugar: euS(pre.lugar, 60), iden: euS(pre.iden, 60), habito: euS(pre.habito, 60), obj: euS(pre.obj, 60), inicio: euF(pre.inicio) > today() ? euF(pre.inicio) : '',
     temas: (Array.isArray(pre.temas) ? pre.temas : []).map(x => typeof x === 'string' ? { t: euS(x, 80), peso: 2 } : x && typeof x === 'object' ? { t: euS(x.t, 80), peso: [1, 2, 3].includes(+x.peso) ? +x.peso : 2 } : null).filter(x => x && x.t).slice(0, 30),
     config: { minDia: euNum(pc.minDia, c.minDia, 15, 480), horaPref: euH(pc.horaPref) || c.horaPref, bloqueMin: [25, 50, 90].includes(+pc.bloqueMin) ? +pc.bloqueMin : c.bloqueMin, ejDia: euNum(pc.ejDia, c.ejDia, 0, 200), vispera: ['ligero', 'normal', 'libre'].includes(pc.vispera) ? pc.vispera : c.vispera, repasos: typeof pc.repasos === 'boolean' ? pc.repasos : c.repasos, diasAntes: euNum(pc.diasAntes, 0, 1, 60), porDia } };
   euPaso(1);
 }
-function euPaso(n) { if (!euN) return; euN.paso = n; euLeerPaso = null; [euPaso1, euPaso2, euPaso3, euPaso4][n - 1](); const sb = euBody(); if (sb) sb.scrollTop = 0; }
+function euPaso(n) { if (!euN) return; euN.paso = n; euLeerPaso = null; [euPaso1,euPaso2,euPaso3][n - 1](); const sb = euBody(); if (sb) sb.scrollTop = 0; }
 function euPaso1() {
   const E = EU(), N = euN, mats = E.materias(), hoy = today();
   showSheet(`${euPie(1, 'Examen')}<h2>¿Para qué examen?</h2>
@@ -21997,14 +21976,14 @@ function euPaso1() {
     <div class="field"><label>Lugar <span class="meta">(opcional)</span></label><input id="eu-lugar" maxlength="60" value="${esc(N.lugar)}" placeholder="Aula 4 · En línea"></div>
     ${euIdnChips(N.iden)}
     ${euHabSelect('eu-hab', N.habito)}
-    ${btcChips('eu-bt', N.bt || '')}
+    ${euTemasOpcionales(N)}${btcChips('eu-bt', N.bt || '')}
     <div class="actions" id="eu-p1-acc"><button class="link" id="eu-cancel">Cancelar</button><button class="primary" id="eu-next">Siguiente</button></div>
     <div class="actions" id="eu-descartar" hidden><span class="meta" style="margin:0">¿Descartar la ruta nueva? Lo que escribiste se borra.</span><button class="link" id="eu-desc-no">Seguir</button><button class="primary" id="eu-desc-si">Descartar</button></div>`);
   const body = euBody();
   body.querySelector('#eu-mats').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; N.materia = b.dataset.m; N.nueva = !b.dataset.m; body.querySelectorAll('#eu-mats .chip').forEach(x => x.classList.toggle('on', x === b)); body.querySelector('#eu-mat-nueva').hidden = !N.nueva; if (N.nueva) body.querySelector('#eu-mat-n').focus(); });
   body.querySelector('#eu-mat-c').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; N.materiaColor = b.dataset.c; body.querySelectorAll('.eu-sw').forEach(x => x.classList.toggle('on', x === b)); });
   const leer = () => { N.materiaNombre = euS(body.querySelector('#eu-mat-n').value, 40); N.nombre = euS(body.querySelector('#eu-nombre').value, 80); N.fecha = euF(body.querySelector('#eu-fecha').value); N.hora = euH(body.querySelector('#eu-hora').value); N.lugar = euS(body.querySelector('#eu-lugar').value, 60); N.iden = euIdnLeer(body); N.habito = body.querySelector('#eu-hab').value; N.bt = btcLeer(body, 'eu-bt'); { const i = euF(body.querySelector('#eu-ini')?.value); N.inicio = i && i > hoy ? i : ''; } };   // 2.22.3 (I) · hoy = sin inicio
-  euIniWire(body, 'eu');
+  euIniWire(body, 'eu'); euTemasWire(body, N);
   body.querySelector('#eu-cancel').onclick = () => { euN = null; closeSheet(); };
   euLeerPaso = leer;
   body.querySelector('#eu-desc-no').onclick = () => { body.querySelector('#eu-descartar').hidden = true; body.querySelector('#eu-p1-acc').hidden = false; };
@@ -22012,25 +21991,19 @@ function euPaso1() {
   body.querySelector('#eu-next').onclick = () => { leer(); if (N.nueva ? !N.materiaNombre : !N.materia) { toast('Elige o escribe una materia.'); return; } if (!N.fecha || N.fecha < hoy) { toast('La fecha del examen va de hoy en adelante.'); return; } if (N.inicio && N.inicio >= N.fecha) { toast(EU_INI_MAL); return; } euPaso(2); };
 }
 const euPesosHtml = temas => temas.map((t, i) => `<div class="eu-tema"><span class="t">${esc(t.t)}</span>${euPickChips('eu-peso-' + i, [[1, 'ligero'], [2, 'normal'], [3, 'pesado']], t.peso)}</div>`).join('');
-function euPaso2() {
-  const N = euN;
-  showSheet(`${euPie(2, 'Temas')}<h2>¿Qué entra?</h2><p class="note">Un tema por línea. Debajo, el peso de cada uno: un tema pesado recibe más minutos.</p>
-    <div class="field"><label>Temas</label><textarea id="eu-temas" rows="${Math.min(8, Math.max(3, N.temas.length + 1))}" placeholder="Derivadas&#10;Integrales&#10;Series">${esc(N.temas.map(t => t.t).join('\n'))}</textarea></div>
+function euTemasOpcionales(N) {
+  return `<details class="eu-sec"><summary>Temas (opcional)</summary><div class="field"><label>Temas</label><textarea id="eu-temas" rows="${Math.min(8, Math.max(3, N.temas.length + 1))}" placeholder="Derivadas&#10;Integrales&#10;Series">${esc(N.temas.map(t => t.t).join('\n'))}</textarea></div>
     <p class="more" style="padding:0 0 6px"><button class="link" id="eu-add-tema">+ Añadir tema</button></p>
-    <div id="eu-pesos">${euPesosHtml(N.temas)}</div>
-    <div class="field" style="margin-top:18px"><label>Ejercicios por día</label>${euNumChips('eu-ej', [0, 5, 10, 20], N.config.ejDia, 0, 200)}</div>
-    <div class="actions"><button class="link" id="eu-back">Atrás</button><button class="primary" id="eu-next">Siguiente</button></div>`);
-  const body = euBody(), ta = body.querySelector('#eu-temas'), pesos = body.querySelector('#eu-pesos');
+    <div id="eu-pesos">${euPesosHtml(N.temas)}</div></details>`;
+}
+function euTemasWire(body, N) {
+  const ta = body.querySelector('#eu-temas'), pesos = body.querySelector('#eu-pesos');
   const leerTemas = () => { const prev = new Map(N.temas.map(t => [t.t.toLowerCase(), t.peso])); N.temas = ta.value.split('\n').map(x => euS(x, 80)).filter(Boolean).slice(0, 30).map(t => ({ t, peso: prev.get(t.toLowerCase()) || 2 })); };
   const pintarPesos = () => { pesos.innerHTML = euPesosHtml(N.temas); euWire(pesos); pesos.querySelectorAll('[data-pick]').forEach((c, i) => c.addEventListener('pick', e => { if (N.temas[i]) N.temas[i].peso = +e.detail; })); };
-  euWire(body); pintarPesos();
+  pintarPesos();
   ta.addEventListener('input', () => { leerTemas(); pintarPesos(); });
   body.querySelector('#eu-add-tema').onclick = () => { if (ta.value && !ta.value.endsWith('\n')) ta.value += '\n'; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); };
-  const leer = () => { leerTemas(); N.config.ejDia = euNum(body.querySelector('#eu-ej').value, 0, 0, 200); }; euLeerPaso = leer;
-  body.querySelector('#eu-back').onclick = () => { leer(); euPaso(1); };
-  body.querySelector('#eu-next').onclick = () => { leer(); if (!N.temas.length) { toast('Añade al menos un tema.'); return; } euPaso(3); };
 }
-// Los campos de tiempo (paso 3) también sirven en «Ajustes» de la ficha, con otro prefijo.
 function euTiempoHtml(p, c, hasta, mt) {
   return `${mt ? euMetaHtml(p, mt) + `<details class="eu-sec eu-pormin" id="${p}-pormin"><summary>Prefiero fijar minutos por día</summary><p class="meta" style="margin:6px 0 10px">Con esto mandan los minutos por día en vez de las horas en total.</p>` : ''}<div class="field"><label>Días previos al examen${hasta ? ` <span class="meta">(faltan ${hasta})</span>` : ''}</label>${euNumChips(p + '-dias', [3, 5, 7, 10, 14, 21], c.diasAntes, 1, 60)}</div>
     <div class="field"><label>Minutos por día</label>${euNumChips(p + '-min', [30, 45, 60, 90, 120], c.minDia, 15, 480)}</div>
@@ -22342,7 +22315,7 @@ function euRutaCal(id) {
   body.querySelector('#rc-ok').onclick = () => closeSheet();
   body.querySelector('#rc-ficha').onclick = () => euRutaSheet(id);
 }
-// En «Nueva ruta» (paso 4): los cambios se guardan en el borrador (euN.fechas y la meta con su base) y se deshacen con una copia.
+// En la vista previa de la ruta: los cambios se guardan en el borrador (euN.fechas y la meta con su base) y se deshacen con una copia.
 function euP4Ctx(N, luego) {
   const E = EU(), cp = () => { const r = euCopia(); E.planificar(r); return r; };
   const snap = () => JSON.stringify({ f: N.fechas || null, m: N.meta || null }), volver = t => { const o = JSON.parse(t); if (o.f) N.fechas = o.f; else delete N.fechas; N.meta = o.m; };
@@ -22353,11 +22326,11 @@ function euP4Ctx(N, luego) {
     mover: (a, b) => { const t = snap(), pc = JSON.stringify(N.config.porDia), r = cp(); E.fechasMover(r, a, b); escribir(r); return () => { volver(t); N.config.porDia = JSON.parse(pc); }; },
     repartir: () => { const t = snap(), pc = JSON.stringify(N.config.porDia), r = cp(), res = E.fechasRepartir(r); escribir(r); return { ...res, deshacer: () => { volver(t); N.config.porDia = JSON.parse(pc); } }; } };
 }
-function euPaso3() {
+function euPaso2() {
   const N = euN, c = N.config, hasta = Math.max(1, euDiff(today(), N.fecha));
   if (!(c.diasAntes > 0)) c.diasAntes = Math.min(14, hasta);
   const mt = euMetaWiz(N);   // 2.21.8 (D)
-  showSheet(`${euPie(3, 'Tiempo')}<h2>¿Cuánto y cuándo?</h2>${euMetaTipoHtml('eu', N.metaTipo || 'horas', N.metaEj || 0, 0, N.minEjSesion)}${euTiempoHtml('eu', c, hasta, mt)}
+  showSheet(`${euPie(2, 'Meta')}<h2>¿Cuánto y cuándo?</h2>${euMetaTipoHtml('eu', N.metaTipo || 'horas', N.metaEj || 0, 0, N.minEjSesion)}${euTiempoHtml('eu', c, hasta, mt)}
     <div class="actions"><button class="link" id="eu-back">Atrás</button><button class="primary" id="eu-next">Ver el plan</button></div>`);
   const body = euBody(); euWire(body); activarFranjas(body); euTiempoWire(body, 'eu');
   const cfgF = () => ({ ...N.config, ...euTiempoLeer(body, 'eu', c) });
@@ -22365,39 +22338,39 @@ function euPaso3() {
   mt.sim = o => euMetaSimWiz({ ...mt, on: o }, cfgF()); mt.lejos = () => euMetaLejos(N.fecha, cfgF(), N.inicio);
   euMetaWire(body, 'eu', mt); euMetaTipoWire(body, 'eu', { mt });   // 2.22.6 (E)
   const leer = () => { Object.assign(N.config, euTiempoLeer(body, 'eu', c)); N.meta = mt.on ? { min: mt.min, dias: [...mt.dias].sort((a, b) => a - b) } : null; const q = euMetaTipoLeer(body, 'eu', N.metaTipo || 'horas'); N.metaTipo = q.t; N.metaEj = q.n; N.minEjSesion = q.minSesion; if (q.t === 'ej') { N.meta = null; delete N.fechas; } }; euLeerPaso = leer;
-  body.querySelector('#eu-back').onclick = () => { leer(); euPaso(2); };
-  body.querySelector('#eu-next').onclick = () => { leer(); if (N.metaTipo !== 'horas' && !(N.metaEj > 0)) { toast('Escribe cuántos ejercicios en total.'); body.querySelector('#eu-mej')?.focus(); return; } if (N.metaTipo === 'ambas' && !(N.meta && +N.meta.min > 0)) { toast('Elige cuántas horas en total.'); return; } euPaso(4); };
+  body.querySelector('#eu-back').onclick = () => { leer(); euPaso(1); };
+  body.querySelector('#eu-next').onclick = () => { leer(); if (N.metaTipo === 'ambas' && !(N.metaEj > 0)) { toast('Escribe cuántos ejercicios en total.'); body.querySelector('#eu-mej')?.focus(); return; } if (N.metaTipo === 'ambas' && !(N.meta && +N.meta.min > 0)) { toast('Elige cuántas horas en total.'); return; } euPaso(3); };
 }
 // La ruta de vista previa: una copia que el motor planifica sin guardar nada.
 function euCopia() {
   const N = euN;
-  return { id: 'vista-previa', area: 'estudio', materia: N.materia, nombre: N.nombre || 'Examen', tipo: 'examen', fecha: N.fecha, hora: N.hora, lugar: N.lugar, temas: N.temas.map((t, i) => ({ id: 'vp' + i, t: t.t, peso: t.peso, hecho: false })),
+  return { id: 'vista-previa', metaTipo: N.metaTipo, minEjSesion: N.minEjSesion, metaEj: N.metaEj, area: 'estudio', materia: N.materia, nombre: N.nombre || 'Examen', tipo: 'examen', fecha: N.fecha, hora: N.hora, lugar: N.lugar, temas: N.temas.map((t, i) => ({ id: 'vp' + i, t: t.t, peso: t.peso, hecho: false })),
     config: { ...N.config, porDia: N.meta && +N.meta.min > 0 && EU()?.metaPorDia ? EU().metaPorDia(N.config.porDia, N.meta.dias) : { ...N.config.porDia } }, plan: [], hechos: {}, pendientes: [], iden: '', obj: '', habito: '', notion: null, gcal: {}, aviso: null, resultado: null, creado: 0, cambiado: 0, replan: 0, archivada: false, ...(euF(N.inicio) && N.inicio > today() ? { inicio: { d: N.inicio, mod: 1 } } : {}),   /* 2.22.3 (I) */
     ...(N.meta && +N.meta.min > 0 ? { meta: { min: +N.meta.min, dias: N.meta.dias.slice(), mod: 1, ...(N.meta.base ? { base: { ...N.meta.base } } : {}), ...(N.meta.base && N.meta.red ? { red: N.meta.red } : {}) }, ...(N.fechas ? { fechas: JSON.parse(JSON.stringify(N.fechas)) } : {}) } : {}) };   // 2.21.8 (D) · (K) con la base y los cambios por fecha
 }
-const euPlanDiasHtml = (plan, abiertos, filas) => [...new Set(plan.map(b => b.d))].sort().slice(0, 90).map(d => { const bs = plan.filter(b => b.d === d);
-  return `<details class="eu-dia" ${abiertos.includes(d) ? 'open' : ''}><summary>${esc(euCuando(d))} · ${euBlT(bs.length)} · ${bs.reduce((n, b) => n + b.min, 0)} min</summary><div class="rows">${bs.map(filas).join('')}</div></details>`; }).join('');
-function euPaso4() {
+const euPlanDiasHtml = (plan, abiertos, filas, soloEj = false) => [...new Set(plan.map(b => b.d))].sort().slice(0, 90).map(d => { const bs = plan.filter(b => b.d === d);
+  return `<details class="eu-dia" ${abiertos.includes(d) ? 'open' : ''}><summary>${esc(euCuando(d))} · ${euBlT(bs.length)}${soloEj ? '' : ' · ' + bs.reduce((n,b) => n + b.min, 0) + ' min'}</summary><div class="rows">${bs.map(filas).join('')}</div></details>`; }).join('');
+function euPaso3() {
   if (euN && euN.__p4 !== true) { euN.__p4 = true; euP4Vista = 'lista'; rcLimpiar(); }   // 2.21.8 (K)
   const E = EU(), N = euN, r = euCopia(); E.planificar(r);
   const plan = r.plan, dias = new Set(plan.map(b => b.d)), min = plan.reduce((n, b) => n + b.min, 0), ej = plan.reduce((n, b) => n + b.ej, 0), hoy = today();
   const mi = E.meta(r), d4 = new Set(mi.dias), rs4 = euMetaRes(plan), p4 = rs4.per, falta4 = mi.on ? (euFxAct(r) ? mi.falta : Math.max(0, mi.min - min)) : 0, baja4 = Math.max(30, Math.floor(min / 30) * 30);   // 2.21.8 (D) · el mismo cálculo que el paso 3
   const lejos4 = mi.on && euMetaLejos(N.fecha, N.config, N.inicio), ini4 = euF(N.inicio) > hoy;   // con meta y menos de 15 min por debajo (el redondeo), se ve la meta: igual que el paso 3
-  showSheet(`${euPie(4, 'Plan')}<h2>Tu plan</h2>
+  showSheet(`${euPie(3, 'Plan')}<h2>Tu plan</h2>
     <div class="field" style="margin:0 0 8px"><label>¿Qué días estudias?</label>${euWdChips('eu-p4-wd', d4)}</div>
-    <p class="eu-meta4" id="eu-meta4" aria-live="polite"><b>${esc(fmtMin(mi.on && falta4 < 15 ? mi.min : min))} en ${euPl(rs4.n, 'día', 'días')}</b>${p4 ? ` · unos ${p4} min por día` : ''}${lejos4 ? (ini4 ? '. Reparte desde el día en que empiezas hasta el examen.' : '. Reparte desde hoy hasta el examen.') : ''}${ini4 ? `<br><span class="meta" id="eu-p4-ini">${esc(euEmpiezaT(N.inicio))}</span>` : ''}</p>
+    <p class="eu-meta4" id="eu-meta4" ${N.metaTipo === 'ej' ? 'hidden' : ''} aria-live="polite"><b>${esc(fmtMin(mi.on && falta4 < 15 ? mi.min : min))} en ${euPl(rs4.n, 'día', 'días')}</b>${p4 ? ` · unos ${p4} min por día` : ''}${lejos4 ? (ini4 ? '. Reparte desde el día en que empiezas hasta el examen.' : '. Reparte desde hoy hasta el examen.') : ''}${ini4 ? `<br><span class="meta" id="eu-p4-ini">${esc(euEmpiezaT(N.inicio))}</span>` : ''}</p>
     ${falta4 >= 15 ? `<div id="eu-nocabe"><p class="meta amber" style="margin:0 0 8px">No cabe: quedan ${esc(fmtMin(falta4))} fuera (${esc(euTopeT(mi.tope))}). Suma días o baja las horas.</p>${baja4 < mi.min ? `<div class="chips" style="margin:0 0 12px"><button type="button" class="chip" id="eu-baja">Bajar a ${esc(fmtMin(baja4))}</button></div>` : ''}</div>` : ''}
     ${mi.on && euFxAct(r) && euP4Vista !== 'cal' ? `<p class="eu-bal" id="eu-p4-bal" aria-live="polite">${euBalHtml(mi)}</p>` : ''}
     ${euEjP4(N, r)}<div class="chips eu-p4-v" id="eu-p4-vista" role="group" aria-label="Ver el plan"><button type="button" class="chip${euP4Vista !== 'cal' ? ' on' : ''}" data-v="lista" aria-pressed="${euP4Vista !== 'cal'}">Lista</button><button type="button" class="chip${euP4Vista === 'cal' ? ' on' : ''}" data-v="cal" aria-pressed="${euP4Vista === 'cal'}">Calendario</button></div>
-    <p class="note" id="eu-resumen"><b>${euBlT(plan.length)} · ${euHorasT(min)}${ej && !['ej', 'ambas'].includes(N.metaTipo) ? ` · ${euEjT(ej)}` : ''} en ${euPl(dias.size, 'día', 'días')}</b>${plan.length ? '' : euNocheUltima(N.fecha) ? ' · Ya es de noche y el examen es mañana: no quedan días para repartir. Si quieres, haz un repaso ligero ahora.' : ' · No hay días para repartir: revisa la fecha, los días previos o los días libres.'}</p>
-    ${r.aviso ? `<div id="eu-av"><p class="meta amber" style="margin:0 0 8px">${esc(euAvTexto(r))}</p><div class="chips" style="margin:0 0 16px">${euAvSubirT(r, N.config.minDia) ? `<button type="button" class="chip" id="eu-av-subir">${esc(euAvSubirT(r, N.config.minDia))}</button>` : ''}<button type="button" class="chip" id="eu-av-temas">Quitar temas</button><button type="button" class="chip" id="eu-av-igual">Empezar igual</button></div></div>` : ''}
-    ${euP4Vista === 'cal' ? '<div id="eu-p4-cal"></div>' : ''}${euP4Vista === 'cal' ? '' : euPlanDiasHtml(plan, [hoy, euDia(hoy, 1)], b => `<div class="row eu-b"><span class="t"><div>${b.h ? esc(fmtHora(b.h)) + ' · ' : ''}${esc(b.t)}</div><small>${b.min} min${b.ej ? ` · ${euEjT(b.ej)}` : ''} · ${EU_TIPO[b.tipo] || 'Estudio'}</small></span></div>`)}
+    <p class="note" id="eu-resumen"><b>${euBlT(plan.length)}${N.metaTipo === 'ej' ? '' : ' · ' + euHorasT(min)}${ej && !['ej', 'ambas'].includes(N.metaTipo) ? ` · ${euEjT(ej)}` : ''} en ${euPl(dias.size, 'día', 'días')}</b>${plan.length ? '' : euNocheUltima(N.fecha) ? ' · Ya es de noche y el examen es mañana: no quedan días para repartir. Si quieres, haz un repaso ligero ahora.' : ' · No hay días para repartir: revisa la fecha, los días previos o los días libres.'}</p>
+    ${r.aviso ? `<div id="eu-av"><p class="meta amber" style="margin:0 0 8px">${esc(euAvTexto(r))}</p><div class="chips" style="margin:0 0 16px">${euAvSubirT(r, N.config.minDia) ? `<button type="button" class="chip" id="eu-av-subir">${esc(euAvSubirT(r, N.config.minDia))}</button>` : ''}<button type="button" class="chip" id="eu-av-temas" ${N.temas.length ? '' : 'hidden'}>Quitar temas</button><button type="button" class="chip" id="eu-av-igual">Empezar igual</button></div></div>` : ''}
+    ${euP4Vista === 'cal' ? '<div id="eu-p4-cal"></div>' : ''}${euP4Vista === 'cal' ? '' : euPlanDiasHtml(plan, [hoy, euDia(hoy, 1)], b => `<div class="row eu-b"><span class="t"><div>${b.h ? esc(fmtHora(b.h)) + ' · ' : ''}${esc(EU_TIPO[b.tipo] || 'Estudio')}</div><small>${[N.metaTipo === 'ej' ? '' : b.min + ' min', E.ejSug(r,b) ? euEjT(E.ejSug(r,b)) : ''].filter(Boolean).join(' · ')}</small></span></div>`, N.metaTipo === 'ej')}
     <div class="actions"><button class="link" id="eu-back">Atrás</button><button class="primary" id="eu-save">Guardar la ruta</button></div>`);
   const body = euBody();
-  body.querySelector('#eu-av-subir')?.addEventListener('click', () => { const n = euAvSubirN(r, N.config.minDia); if (n) N.config.minDia = n; euPaso(4); });   // 2.17.1 (E) · nunca baja
-  body.querySelector('#eu-av-temas')?.addEventListener('click', () => euPaso(2));
+  body.querySelector('#eu-av-subir')?.addEventListener('click', () => { const n = euAvSubirN(r, N.config.minDia); if (n) N.config.minDia = n; euPaso(3); });   // 2.17.1 (E) · nunca baja
+  body.querySelector('#eu-av-temas')?.addEventListener('click', () => { euPaso(1); euBody().querySelector('#eu-temas').closest('details').open = true; });
   // 2.21.8 (D) · Cambiar los días aquí mismo: la meta queda con el total que se veía y el plan se reparte al momento.
-  const otra4 = foco => { const sc = euBody()?.scrollTop || 0; euPaso4(); const sb = euBody(); if (sb) { sb.scrollTop = sc; sb.querySelector(foco)?.focus({ preventScroll: true }); } };   // el foco vuelve al mismo botón
+  const otra4 = foco => { const sc = euBody()?.scrollTop || 0; euPaso3(); const sb = euBody(); if (sb) { sb.scrollTop = sc; sb.querySelector(foco)?.focus({ preventScroll: true }); } };   // el foco vuelve al mismo botón
   body.querySelector('#eu-p4-wd')?.addEventListener('click', e => {
     const b = e.target.closest('[data-wd]'); if (!b) return; const wd = +b.dataset.wd;
     if (N.metaTipo === 'ej') { if (d4.has(wd) && d4.size <= 1) { toast('Deja al menos un día.'); return; } N.config.porDia = { ...N.config.porDia, [wd]: d4.has(wd) ? 0 : null }; otra4(`#eu-p4-wd [data-wd="${wd}"]`); return; }   // 2.22.6 (E) · sin meta de horas: solo «Por día de la semana»
@@ -22410,7 +22383,7 @@ function euPaso4() {
   body.querySelector('#eu-p4-vista')?.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; euP4Vista = b.dataset.v === 'cal' ? 'cal' : 'lista'; rcLimpiar(); otra4(`#eu-p4-vista [data-v="${euP4Vista}"]`); });
   if (euP4Vista === 'cal') rcRender(body.querySelector('#eu-p4-cal'), euP4Ctx(N, () => otra4('#rc-sum')));
   body.querySelector('#eu-av-igual')?.addEventListener('click', () => { body.querySelector('#eu-av').hidden = true; });
-  body.querySelector('#eu-back').onclick = () => euPaso(3);
+  body.querySelector('#eu-back').onclick = () => euPaso(2);
   body.querySelector('#eu-save').onclick = () => {
     try {
       const ruta = E.crear({ materia: N.nueva ? '' : N.materia, materiaNombre: N.nueva ? N.materiaNombre : '', materiaColor: N.materiaColor, nombre: N.nombre, fecha: N.fecha, hora: N.hora, lugar: N.lugar, temas: N.temas, config: N.config, minEjSesion: N.minEjSesion, iden: N.iden, habito: N.habito, obj: N.obj, ...(euF(N.inicio) && N.inicio > today() ? { inicio: N.inicio } : {}), ...(N.meta && +N.meta.min > 0 && N.metaTipo !== 'ej' ? { meta: N.meta, ...(N.fechas ? { fechas: N.fechas } : {}) } : {}), ...(['ej', 'ambas'].includes(N.metaTipo) ? { metaTipo: N.metaTipo, metaEj: N.metaEj } : N.metaTipo === 'horas' ? { metaTipo: 'horas' } : {}) });   // 2.22.6 (E)
@@ -22433,7 +22406,7 @@ function euRutaSheet(id, sec = '') {
   const extrasHtml = extras.map(x => { let h = ''; try { h = String(x.html(r) ?? ''); } catch { h = '<p class="meta">Esta conexión no se pudo pintar.</p>'; } return `<div class="eu-card" data-extra="${esc(String(x.id || ''))}">${h}</div>`; }).join('');
   showSheet(`<p class="paso">${esc(m ? m.nombre : 'Estudio')} · ${!euF(r.fecha) ? 'sin fecha' : pasado ? 'examen pasado' : euDiasT(s.diasRestantes)}${r.terminada ? ' · terminada' : r.archivada ? ' · archivada' : ''}</p><h2>${esc(r.nombre)}</h2>
     <p class="meta">Examen ${esc(euFL(r.fecha))}${r.hora ? ` a las ${esc(fmtHora(r.hora))}` : ''}${r.lugar ? ` · ${esc(r.lugar)}` : ''}</p>${euIniFut(r) && !r.archivada ? `<p class="meta eu-ini-t" id="eu-f-ini"><b>${esc(euEmpiezaT(euIniFut(r)))}</b></p>` : ''}
-    ${euSesLinea(r, true)}<p class="meta" id="eu-f-res">Temas vistos ${s.temasHechos} de ${s.temasTotal} · ${s.bloquesTotal ? euProgBl(s) : 'sin bloques'}${r.metaTipo === 'ej' ? '' : ' · ' + s.minHechos + ' de ' + s.minPlan + ' min'}${(s.ejPlan || s.ejHechos) && !euEjOnR(r) ? ` · ${s.ejHechos} de ${s.ejPlan} ejercicios` : ''}</p>${euMetaProgHtml(r, true)}${euRealHtml(r, true, !!euMetaProgHtml(r, true))}${euBalCard(r)}${euEjLinea(r, true)}
+    ${euSesLinea(r, true)}<p class="meta" id="eu-f-res">${s.bloquesTotal ? euProgBl(s) : 'sin bloques'}${r.metaTipo === 'ej' ? '' : ' · ' + s.minHechos + ' de ' + s.minPlan + ' min'}${(s.ejPlan || s.ejHechos) && !euEjOnR(r) ? ` · ${s.ejHechos} de ${s.ejPlan} ejercicios` : ''}</p>${euMetaProgHtml(r, true)}${euRealHtml(r, true, !!euMetaProgHtml(r, true))}${euBalCard(r)}${euEjLinea(r, true)}
     ${s.diasRestantes > 0 && !r.archivada ? `<p class="meta">${euSinFuturo(r) ? `Sin bloques por delante: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>` : s.alDia ? (euBalOn(r) || estSesMalR(r) || euEjOnR(r) ? '' : '<span class="green">Al día</span>') : `${euBlT(s.sinHacer)} sin hacer: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>`}</p>` : ''}
     ${r.terminada ? `<p class="meta" id="eu-ter-info"><b>Terminada el ${esc(euTerFecha(r))}.</b> Lo que hiciste queda como registro.${r.resultado ? ` «${esc(r.resultado.nota)}»` : ''}</p>${euEjTer(r, 'eu-ter-ej')}${(() => { const L = euTerMetas(r); return L.length ? `<p class="meta" id="eu-ter-meta">${euTerMetasTxt(L)} <button class="link" data-ter-meta="${esc(L[0].id)}" style="min-height:44px">Ver la meta</button></p>` : ''; })()}<p style="margin:8px 0 4px"><button class="link" id="eu-react" style="min-height:44px">Reactivar</button></p>`
       : !r.archivada && !pasado ? `<p style="margin:12px 0 6px"><button class="primary" id="eu-term" style="min-height:44px;width:100%">Terminar la ruta</button></p>` : ''}
@@ -22442,9 +22415,9 @@ function euRutaSheet(id, sec = '') {
       <div class="actions" style="margin-top:0"><button class="link" id="eu-res-ok">Guardar</button>${!r.archivada ? '<button class="primary" id="eu-res-arch" style="min-height:44px">Terminar la ruta</button>' : ''}</div>` : ''}
     ${!pasado ? `<h3>Bloques de hoy</h3>${(window.cadena?.pasos?.('est:' + r.id) || []).length ? `<p style="margin:0 0 8px"><button class="primary" data-cad="est:${esc(r.id)}" style="min-height:44px;width:100%">▶ Empezar los bloques de hoy</button></p>` : ''}${s.hoy.length ? `<div class="rows" id="eu-f-hoy">${s.hoy.map(b => euBloqueRow(b)).join('')}</div>` : `<p class="empty">${euIniFut(r) ? `${esc(euEmpiezaT(euIniFut(r)))}: antes no hay bloques.` : 'Hoy no hay bloques de esta ruta.'}</p>`}` : ''}
     ${euSesHtml(r)}
-    <h3>Plan</h3>${r.plan.length ? euPlanDiasHtml(r.plan, [hoy], b => euBloqueRow(enr(b), { botones: false, comp: true })) : '<p class="empty">Sin bloques en el plan.</p>'}
-    <h3 id="eu-temas-h">Temas</h3><div id="eu-f-temas">${r.temas.map((t, i) => `<div class="eu-tema"><input type="checkbox" data-tv="${i}" ${t.hecho ? 'checked' : ''} aria-label="Tema visto" style="width:18px;height:18px;margin:0"><span class="t">${esc(t.t)}${t.hecho ? ' <span class="green">· visto</span>' : ''}${euTemaReal(r, t.id)}</span>${euPickChips('eu-tp-' + i, [[1, 'ligero'], [2, 'normal'], [3, 'pesado']], t.peso)}<button type="button" class="link" data-tx="${i}" aria-label="Quitar tema">×</button></div>`).join('')}</div>
-    <div class="eu-libre" style="margin-top:10px"><input id="eu-tema-n" maxlength="80" placeholder="Tema nuevo"><button class="link" id="eu-tema-add">Añadir tema</button></div>
+    <h3>Plan</h3>${r.plan.length ? euPlanDiasHtml(r.plan, [hoy], b => euBloqueRow(enr(b), { botones: false, comp: true }), r.metaTipo === 'ej') : '<p class="empty">Sin bloques en el plan.</p>'}
+    <details class="eu-sec" ${sec === 'temas' ? 'open' : ''}><summary id="eu-temas-h">Temas (opcional)</summary><div id="eu-f-temas">${r.temas.map((t, i) => `<div class="eu-tema"><input type="checkbox" data-tv="${i}" ${t.hecho ? 'checked' : ''} aria-label="Tema visto" style="width:18px;height:18px;margin:0"><span class="t">${esc(t.t)}${t.hecho ? ' <span class="green">· visto</span>' : ''}${euTemaReal(r, t.id)}</span>${euPickChips('eu-tp-' + i, [[1, 'ligero'], [2, 'normal'], [3, 'pesado']], t.peso)}<button type="button" class="link" data-tx="${i}" aria-label="Quitar tema">×</button></div>`).join('')}</div>
+    <div class="eu-libre" style="margin-top:10px"><input id="eu-tema-n" maxlength="80" placeholder="Tema nuevo"><button class="link" id="eu-tema-add">Añadir tema</button></div></details>
     <h3>Tareas y entregas</h3>${pend.length ? `<div id="eu-f-pend">${pend.map(p => euPendRow(p, false, true)).join('')}</div>` : '<p class="empty">Nada pendiente aparte de los bloques.</p>'}
     <details class="eu-sec" id="eu-p-add" style="border:0"><summary>+ Añadir</summary>
       <div class="field" style="margin-top:8px"><label>Qué</label><input id="eu-p-t" maxlength="100" placeholder="Guía 3 · Ensayo · Lectura"></div>
@@ -22488,7 +22461,7 @@ function euRutaSheet(id, sec = '') {
   const editarTemas = (ts, msg) => { try { E.editar(id, { temas: ts }); if (msg) toast(msg); pintar(); } catch (e) { toast(e?.message || 'No se pudo cambiar.'); } };
   body.querySelectorAll('[data-tv]').forEach(ch => ch.onchange = () => { const ts = temas(); if (!ts[+ch.dataset.tv]) return; ts[+ch.dataset.tv].hecho = ch.checked; editarTemas(ts, ch.checked ? 'Tema visto: sus bloques salen del plan.' : 'El tema vuelve al reparto.'); });
   body.querySelectorAll('#eu-f-temas [data-pick]').forEach((c, i) => c.addEventListener('pick', e => { const ts = temas(); if (!ts[i]) return; ts[i].peso = +e.detail; editarTemas(ts, 'Peso cambiado: el plan se volvió a repartir.'); }));
-  body.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => { const ts = temas(); if (ts.length <= 1) { toast('Una ruta necesita al menos un tema.'); return; }
+  body.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => { const ts = temas();
     if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = '¿Quitar?'; b.setAttribute('aria-label', 'Toca otra vez para quitar el tema'); setTimeout(() => { if (b.isConnected && b.dataset.conf) { delete b.dataset.conf; b.textContent = '×'; b.setAttribute('aria-label', 'Quitar tema'); } }, 3000); return; }   // 2.17.1 (U) · un segundo toque, como las tareas
     ts.splice(+b.dataset.tx, 1); editarTemas(ts, 'Tema quitado: el plan se volvió a repartir.'); });
   body.querySelector('#eu-tema-add').onclick = () => { const t = euS(body.querySelector('#eu-tema-n').value, 80); if (!t) return; const ts = temas(); if (ts.length >= 30) { toast('Una ruta admite 30 temas.'); return; } ts.push({ t, peso: 2, hecho: false }); editarTemas(ts, 'Tema añadido: el plan se volvió a repartir.'); };
@@ -22512,7 +22485,7 @@ function euRutaSheet(id, sec = '') {
     { const was = !!(r.meta && +r.meta.min > 0), dd = [...mtA.dias].sort((a, b) => a - b), od = (r.meta && Array.isArray(r.meta.dias) ? r.meta.dias : []).slice().sort((a, b) => a - b);   // 2.21.8 (D)
       if (mtA.on ? !was || mtA.min !== +r.meta.min || dd.join() !== od.join() : was) cambios.meta = { min: mtA.on ? mtA.min : 0, dias: dd }; }
     if (body.querySelector('[data-pick="eu-a-mt"]')) { const q = euMetaTipoLeer(body, 'eu-a', E.metaTipo(r)), n0 = Math.max(0, Math.round(+r.metaEj || 0));   // 2.22.6 (E)
-      if (q.t !== 'horas' && !(q.n > 0)) { toast('Escribe cuántos ejercicios en total.'); return; }
+      if (q.t === 'ambas' && !(q.n > 0)) { toast('Escribe cuántos ejercicios en total.'); return; }
       if (q.t === 'ambas' && !mtA.on) { toast('Elige cuántas horas en total.'); return; }
       if (q.minSesion !== (r.minEjSesion || 0)) cambios.minEjSesion = q.minSesion;
       if (q.t !== E.metaTipo(r) || (q.t !== 'horas' && q.n !== n0)) { cambios.metaTipo = q.t; if (q.t !== 'horas') cambios.metaEj = q.n; }
@@ -22708,12 +22681,12 @@ function euAnotarSheet(rutaId = '', sesId = '', volver = null, soloEj = false) {
     ${!x0 && rutas.length > 1 ? `<div class="field"><label>Ruta</label>${euPickChips('ea-ruta', rutas.map(r => [r.id, matDe(r) ? `${r.nombre} · ${matDe(r)}` : r.nombre]), rid)}</div>` : `<p class="meta">${esc(r0?.nombre || '')}${r0 && matDe(r0) ? ` · ${esc(matDe(r0))}` : ''}</p>`}
     <div class="exq exq-in exq-hoja" data-exq-ref="" data-sin-hecho>${exqCampos(x0 ? x0.min : 30, x0 ? x0.ej : 0, x0 ? x0.min === 0 : soloEj || r0?.metaTipo === 'ej')}</div>
     <p class="meta" role="status" data-ej-progreso hidden></p>
-    <div class="field"><label for="ea-tema">Tema <span class="meta">(opcional)</span></label><select id="ea-tema">${temasHtml(r0, x0 ? x0.tema : '')}</select></div>
+    <details class="eu-sec" id="ea-tema-op" ${r0?.temas.length ? '' : 'hidden'} ${x0?.tema ? 'open' : ''}><summary>Tema (opcional)</summary><select id="ea-tema" aria-label="Tema">${temasHtml(r0, x0 ? x0.tema : '')}</select></details>
     <div class="field"><label for="ea-d">Día</label><input type="date" id="ea-d" max="${hoy}" value="${esc(x0 ? x0.d : hoy)}"></div>
     <div class="actions">${x0 ? '<button class="link" id="ea-del">Borrar</button>' : ''}<button class="link" id="ea-x">Cancelar</button><button class="primary" id="ea-ok">Guardar</button></div>`);
   const body = euBody(); euWire(body);
   const progreso = euProgresoEjWire(body, () => E.ruta(rid), x0?.ej || 0);
-  body.querySelector('[data-pick="ea-ruta"]')?.addEventListener('pick', e => { const q = body.querySelector('.exq'), v = exqLeer(q); rid = e.detail; q.innerHTML = exqCampos(v.min || 30, v.ej, soloEj || E.ruta(rid)?.metaTipo === 'ej'); progreso(); const s = body.querySelector('#ea-tema'); if (s) s.innerHTML = temasHtml(E.ruta(rid), ''); });
+  body.querySelector('[data-pick="ea-ruta"]')?.addEventListener('pick', e => { const q = body.querySelector('.exq'), v = exqLeer(q); rid = e.detail; q.innerHTML = exqCampos(v.min || 30, v.ej, soloEj || E.ruta(rid)?.metaTipo === 'ej'); progreso(); const s = body.querySelector('#ea-tema'); if (s) { const ruta = E.ruta(rid); s.innerHTML = temasHtml(ruta, ''); s.closest('details').hidden = !ruta?.temas.length; } });
   const fin = () => { if (volver) volver(); else closeSheet(); renderEstudio(); };
   body.querySelector('#ea-x').onclick = () => { if (volver) volver(); else closeSheet(); };
   body.querySelector('#ea-ok').onclick = () => {
@@ -23100,7 +23073,7 @@ function exCompletar(id, o = {}) {
   const E = window.est, b = (typeof euBloqueDe === 'function' ? euBloqueDe(id) : null) || exBloque(id); if (!E || !b) { toast('Ese bloque ya no está en el plan.'); return; }
   const r = (E.rutas(true) || []).find(x => x.id === b.ruta) || null; if (r && r.terminada) { toast('La ruta está terminada: queda como registro.'); return; }
   if (!b.hecho && !E.jornadaPermitida(id)) return;
-  let ejOn = false; try { ejOn = !!(r && (E.ejOn(r) || +r.config.ejDia > 0)) || +b.ej > 0 || !!(b.hechoInfo && +b.hechoInfo.ej > 0); } catch {}
+  let ejOn = false; try { ejOn = !!(r && (r.metaTipo === 'ej' || r.minEjSesion || E.ejOn(r) || +r.config.ejDia > 0)) || +b.ej > 0 || !!(b.hechoInfo && +b.hechoInfo.ej > 0); } catch {}
   const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null, min = Math.max(1, Math.round(+(hi ? hi.min : 0) || +b.min || 25)), ej = Math.max(0, Math.round(+(hi ? hi.ej : r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) || 0)), nota = hi ? String(hi.nota || '') : '';
   let ses = ''; try { ses = E.sesTexto(b) || ''; } catch {}
   const cuando = typeof euCuando === 'function' ? euCuando(b.d) : b.d;
@@ -23962,7 +23935,7 @@ function esToolRuta(a) {
   const fecha = esF(a.fecha); if (!fecha) throw new Error('Hace falta la fecha del examen en formato AAAA-MM-DD.');
   if (fecha < today()) throw new Error('La fecha del examen va de hoy en adelante.');
   const materia = esS(a.materia, 40); if (!materia) throw new Error('Hace falta la materia.');
-  const temas = (Array.isArray(a.temas) ? a.temas : []).map(t => esS(t, 80)).filter(Boolean).slice(0, 30); if (!temas.length) throw new Error('Hace falta al menos un tema.');
+  const temas = (Array.isArray(a.temas) ? a.temas : []).map(t => esS(t, 80)).filter(Boolean).slice(0, 30);
   const config = {};
   if (esNum(a.dias_antes, 1, 60)) config.diasAntes = esNum(a.dias_antes, 1, 60);
   if (esNum(a.minutos_dia, 15, 480)) config.minDia = esNum(a.minutos_dia, 15, 480);
@@ -33630,6 +33603,8 @@ function cdaTipo(primera = false) {
 }
 function cdaTipoResto(b, k, d, primera) {
   const E = cdaEst;
+  b.querySelector('label[for="cda-t"]').textContent = k === 'estudio' ? 'Tema (opcional)' : 'Nombre';
+  b.querySelector('#cda-t').placeholder = k === 'estudio' ? '' : 'Por ejemplo, llamar a Ana';
   b.querySelector('#cda-mf').hidden = k === 'habito' || k === 'ev';
   if (!E.minTocado && !primera) b.querySelector('#cda-m').value = String(CDA_MIN[k]);
   // Evento o plan y Bloque de tiempo van a una hora: sin «Sin hora»; si no había, la siguiente en punto (se quita si cambias de tipo sin tocarla).
@@ -33657,7 +33632,7 @@ function cdaGuardar() {
   const er = m => { const x = b.querySelector('#cda-err'); if (x) x.textContent = m; };
   const t = (b.querySelector('#cda-t').value || '').replace(/\s+/g, ' ').trim().slice(0, 100), k = E.tipo, d = E.d, h = b.querySelector('#cda-h').value || '';
   const min = durMin(b.querySelector('#cda-m')?.value) || CDA_MIN[k];
-  if (!t) { er('Escribe qué es.'); b.querySelector('#cda-t').focus(); return; }
+  if (!t && k !== 'estudio') { er('Escribe qué es.'); b.querySelector('#cda-t').focus(); return; }
   if (d < today()) { er('Ese día ya pasó: solo para ver.'); return; }
   const no = cdaNo(k, d); if (no) { er(no); return; }
   if (k === 'prio' && t.split(' ').filter(Boolean).length < 2) { er('Escribe verbo + qué: «Enviar la propuesta a Luis».'); b.querySelector('#cda-t').focus(); return; }   // como «Prioridades de hoy»
@@ -33676,7 +33651,7 @@ function cdaGuardar() {
     } else if (k === 'prio') { closeSheet(); cdaPrio(d, t, h, min); }
     else if (k === 'ev') { closeSheet(); cdaPlan(d, t, h); }
     else if (k === 'ini') { closeSheet(); cdaIni(d, ini, t, h, min); }
-    else if (k === 'estudio') { const p = window.est.pendienteCrear(ruta || cdaRutas()[0].id, { t, clase: 'tarea', fecha: d, hora: h, min }); closeSheet(); cdaEstudio(d, p); }
+    else if (k === 'estudio') { const p = window.est.pendienteCrear(ruta || cdaRutas()[0].id, { t: t || 'Estudio', clase: 'tarea', fecha: d, hora: h, min }); closeSheet(); cdaEstudio(d, p); }
     else if (k === 'bt') { const x = btCrear({ t, fecha: d, h, min: Math.max(15, min), items: [] }); closeSheet(); cdaBt(d, x); }
   } catch (e) { cdaF0 = null; if (sheet.open && b.querySelector('#cda')) er(e?.message || 'No se pudo agregar.'); else toast(e?.message || 'No se pudo agregar.'); return; }
   cdaFiltroIncluir(k);   // solo si se creó: si el filtro lo escondía, se enciende ese tipo
@@ -39127,8 +39102,7 @@ function eaPoner(id, D = today(), h = '') {
 }
 // Un rato de estudio libre: tema + minutos (+ hora), como cosa suelta de la categoría Estudio.
 function eaLibre(t, min, h, D = today()) {
-  const it = { id: crypto.randomUUID(), tipo: 'libre', ref: '', t: String(t || '').trim().slice(0, 100), h: eaHora(h), min: Math.max(5, Math.min(720, Math.round(+min || 25))), hecho: false, alta: Date.now(), cat: 'estudio', estL: 1 };
-  if (!it.t) return null;
+  const it = { id: crypto.randomUUID(), tipo: 'libre', ref: '', t: String(t || '').trim().slice(0, 100) || 'Estudio libre', h: eaHora(h), min: Math.max(5, Math.min(720, Math.round(+min || 25))), hecho: false, alta: Date.now(), cat: 'estudio', estL: 1 };
   if (D === today()) { const A = agenda(); A.items.push(it); if (agQuitado(A, agQuitClave(it))) agQuitMarcar(A, agQuitClave(it), false); }
   else { const P = agPlanDe(D); it.ord = Math.max(0, ...P.items.map(x => +x.ord || 0)) + 1; P.items.push(it); }
   return it;
@@ -39155,7 +39129,7 @@ function eaSheet() {
     <style>#ae-pie { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 18px; margin-top: 4px; } #ae-pie > details { flex: 1 1 auto; } #ae-pie > details[open] { flex-basis: 100%; }</style>
     <div id="ae-pie">${L.length > vis ? `<button type="button" class="link" id="ae-mas" style="min-height:44px;flex:none">Ver más (${L.length - vis})</button>` : ''}
     <details id="ae-libre" ${L.length ? '' : 'open'}><summary class="link" style="cursor:pointer;min-height:44px;display:flex;align-items:center">+ Estudio libre</summary>
-      <div class="field"><label>Qué vas a estudiar</label><input id="ae-t" maxlength="100" placeholder="Repasar derivadas"></div>
+      <div class="field"><label for="ae-t">Tema (opcional)</label><input id="ae-t" maxlength="100" placeholder="Repasar derivadas"></div>
       <div class="field"><label>Duración</label>${minSelect('ae-m', 30)}</div>
       <p class="meta red" id="ae-err"></p>
       <div class="actions" style="margin-top:0"><button class="primary" id="ae-ok">Añadir</button></div></details></div>
@@ -39171,7 +39145,7 @@ function eaSheet() {
   b.querySelectorAll('[data-ea]').forEach(x => x.onclick = () => { const c = L.find(y => y.id === x.dataset.ea); if (!c || horaMal()) return; const u = eaPoner(c.id, today(), hora()); if (u) eaTras('En la agenda.', u); });
   $('#ae-ok').onclick = () => {
     const t = b.querySelector('#ae-t').value.trim(), err = b.querySelector('#ae-err');
-    if (!t) { err.textContent = 'Escribe qué vas a estudiar.'; b.querySelector('#ae-t').focus(); return; }
+
     err.textContent = ''; if (horaMal(err)) return;
     const it = eaLibre(t, +b.querySelector('#ae-m').value || 30, hora()); if (it) eaTras('En la agenda.', () => { const A = agenda(), y = A.items.find(i => i && i.id === it.id); if (y && !agHecho(y)) { A.items = A.items.filter(i => i !== y); forget(y.id); guardar(); renderE(); renderAg(); } });
   };
@@ -39302,7 +39276,6 @@ cdaGuardar = (f => function () {
       if (d < today()) { er('Ese día ya pasó: solo para ver.'); return; }
       if (d === today() && h && agcPasada(h)) { er(agcPasadaTxt()); return; }
       if (E.eaSes) { const u = eaPoner(E.eaSes, d, h); if (!u) return; cdaUltPoner('estudio'); closeSheet(); guardar(); cdaPintarTodo(); try { renderAg(); } catch {} agAviso(`Estudio para ${agpCuando(d)}${eaHora(h) ? ` a las ${fmtHora(h)}` : ''}.`, u); cdaFiltroIncluir('estudio'); cdRender(true); return; }
-      if (!t) { er('Escribe qué vas a estudiar.'); b.querySelector('#cda-t').focus(); return; }
       const it = eaLibre(t, min, h, d); if (!it) return;
       cdaUltPoner('estudio'); closeSheet(); guardar(); cdaPintarTodo(); try { renderAg(); } catch {}
       agAviso(`Estudio para ${agpCuando(d)}${eaHora(h) ? ` a las ${fmtHora(h)}` : ''}.`, () => { const P = d === today() ? agenda() : planDia(d), y = P && Array.isArray(P.items) ? P.items.find(i => i && i.id === it.id) : null; if (y && !agHecho(y)) { P.items = P.items.filter(i => i !== y); forget(y.id); guardar(); } cdaPintarTodo(); });
