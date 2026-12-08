@@ -16,6 +16,8 @@ def probar(browser, ancho):
     p.get_by_role('button', name='Nueva ruta', exact=True).first.click()
     p.locator('#eu-mat-n').fill('Cálculo II')
     p.locator('#eu-fecha').fill('2026-12-19')
+    p.locator('#eu-hora').fill('16:00')
+    p.locator('#eu-fin').fill('17:35')
     expect(p.locator('#eu-temas')).to_be_hidden()
     p.locator('#eu-next').click()
     expect(p.locator('#eu-min')).to_be_hidden()
@@ -29,6 +31,7 @@ def probar(browser, ancho):
       return [r.temas.length, r.metaTipo, r.minEjSesion, r.metaEj, r.meta?.min || 0,
         !!b, b.tema, est.ejSug(r,b), est.jornadaInfo(b.id).tema]; }""")
     assert datos == [0,'ej',6,0,0,True,'',6,''], datos
+    assert p.evaluate("est.rutas()[0].examenMin===95")
     tarjeta = p.locator('.eu-card[data-id]').first
     expect(tarjeta.locator('.tag strong')).to_have_text('Cálculo II')
     expect(tarjeta.locator('p strong').filter(has_text='6 ejercicios').first).to_have_css('font-weight','700')

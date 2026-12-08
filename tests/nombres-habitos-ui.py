@@ -87,6 +87,23 @@ def probar(browser, ancho):
     expect(vista).to_contain_text("Tomar café máx. 0 tazas")
     guardar.click()
     assert p.evaluate("state.habits.at(-1).tipoMeta.n") == 0
+    p.locator("#add").click()
+    campo.fill("Caminar")
+    p.locator("#hb-edit-horario > summary").click()
+    p.locator("#hb-ops [data-op=hora]").click()
+    p.locator("#h-hour").select_option("9")
+    p.locator("#hb-h-fin").fill("09:35")
+    guardar.click()
+    p.goto(APP)
+    p.get_by_role("button", name="Editar Caminar", exact=True).click()
+    p.locator("#hb-edit-horario > summary").click()
+    p.locator("[data-ed-hora='09:00']").click()
+    p.locator("#h-hour").select_option("10")
+    p.locator("#hb-h-fin").fill("10:45")
+    guardar.click()
+    p.reload()
+    assert p.evaluate("state.habits.at(-1).horas") == ["10:00"]
+    assert p.evaluate("state.habits.at(-1).duracionesHora") == {"10:00": 45}
     assert not errores, errores
     ctx.close()
 

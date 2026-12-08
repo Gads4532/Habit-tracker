@@ -73,9 +73,12 @@ def probar(browser, ancho):
     editar.click()
     futura = panel.get_by_label('Hora de Preparar el informe')
     futura.fill('19:00')
+    panel.get_by_label('Fin de Preparar el informe').fill('19:43')
     panel.get_by_role('button',name='Guardar horas').click()
     expect(p.locator('.agd-rows').get_by_role('region',name='Noche')).to_contain_text('Preparar el informe')
     assert p.evaluate("state.tareas.items.find(x=>x.id==='futura').hora==='19:00'")
+    p.reload()
+    assert p.evaluate("state.tareas.items.find(x=>x.id==='futura').min===43")
     assert not errores, errores
     print(ancho,'límites, texto completo, edición múltiple, filtros y día siguiente',flush=True)
     p.close()
