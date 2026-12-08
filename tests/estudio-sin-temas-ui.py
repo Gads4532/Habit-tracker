@@ -29,10 +29,17 @@ def probar(browser, ancho):
       return [r.temas.length, r.metaTipo, r.minEjSesion, r.metaEj, r.meta?.min || 0,
         !!b, b.tema, est.ejSug(r,b), est.jornadaInfo(b.id).tema]; }""")
     assert datos == [0,'ej',6,0,0,True,'',6,''], datos
+    tarjeta = p.locator('.eu-card[data-id]').first
+    expect(tarjeta.locator('.tag strong')).to_have_text('Cálculo II')
+    expect(tarjeta.locator('p strong').filter(has_text='6 ejercicios').first).to_have_css('font-weight','700')
     p.locator('[data-anotar]').first.click()
     expect(p.locator('#ea-tema')).to_be_hidden()
     expect(p.locator('#sheet-body [data-exq="min"]')).to_have_count(0)
-    p.locator('#sheet-body [data-exq="ej"]').fill('6')
+    ejercicios = p.locator('#sheet-body [data-exq="ej"]')
+    ejercicios.fill('4')
+    cifras = p.locator('#sheet-body [data-ej-progreso] strong')
+    expect(cifras).to_have_text(['4 de 6','2'])
+    ejercicios.fill('6')
     expect(p.locator('#sheet-body [data-ej-progreso]')).to_contain_text('mínimo cumplido')
     p.locator('#ea-ok').click()
     p.reload()

@@ -32,6 +32,8 @@ def probar(browser, ancho):
     guardar.click()
     expect(p.locator("#form-dialog")).to_be_hidden()
     assert p.evaluate("state.habits.at(-1).nombre") == esperado
+    titulo = p.locator("#list .name strong").filter(has_text=esperado)
+    expect(titulo).to_have_css("font-weight", "700")
     p.reload()
     p.get_by_role("button", name="Editar " + esperado, exact=True).click()
     expect(campo).to_have_value("Leer 5 páginas")
