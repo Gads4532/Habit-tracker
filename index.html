@@ -960,7 +960,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.23';
+const APP_VERSION = '2.33.24';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2071,6 +2071,7 @@ function mergeStates(a, b) {
     ...(eN.rachaAv || eO.rachaAv ? { rachaAv: raAvFusion(eN.rachaAv, eO.rachaAv) } : {}),   // 2.26.0 (RA) · avisos de la racha vistos
     ...(eN.rachaCierre || eO.rachaCierre ? { rachaCierre: raCierreFusion(eN.rachaCierre, eO.rachaCierre) } : {}),   // 2.26.0 (RA) · los días cerrados
     ...(eN.ntAuto || eO.ntAuto ? { ntAuto: ntaFusion(eN.ntAuto, eO.ntAuto) } : {}),   // 2.25.1 (A) · lo enviado a Notion solo
+    categoriasAgenda: fusionCategoriasAgenda(eN.categoriasAgenda,eO.categoriasAgenda),
     ordenVista: ordenVistaFusion(eN.ordenVista, eO.ordenVista),
     agendaPlanes: agpFusion(eN.agendaPlanes, eO.agendaPlanes),   // 2.17 (O) · por día, el plan organizado más tarde
     agendaPlan: ((x, y) => !x ? (y || null) : !y ? x : x.fecha !== y.fecha ? (x.fecha > y.fecha ? x : y) : ((+x.organizado || 0) >= (+y.organizado || 0) ? x : y))(eN.agendaPlan, eO.agendaPlan) });
@@ -2396,6 +2397,13 @@ const consHTML = h => `<h3 class="cons">Contras de no hacerlo</h3>${list(h.contr
 // 2.19.9 · «No me deja poner orden de los hábitos: quiero subirlos o bajarlos.» Cada hábito (y rutina) de primer nivel lleva `orden`; con
 // «Ordenar», la lista se vuelve una columna con ↑ ↓ por fila y «Listo». Sin ningún orden puesto, el de siempre (los clave primero).
 // El orden de lectura se guarda aparte de las horas, las cadenas y la prioridad.
+function fusionCategoriasAgenda(a,b) {
+  const r = {};
+  for (const mapa of [a,b]) for (const [k,v] of Object.entries(mapa || {})) {
+    if (v && typeof v.cat === 'string' && Number.isFinite(v.en) && (!r[k] || v.en > r[k].en || (v.en === r[k].en && v.cat > r[k].cat))) r[k]=v;
+  }
+  return r;
+}
 function ordenVistaFusion(a, b) {
   const r = {};
   for (const mapa of [a, b]) for (const [clave, v] of Object.entries(mapa || {})) {
@@ -3867,10 +3875,10 @@ const hbPrevioHoy = (h, P = hbCadenaHoy()) => { const x = P.get(h.id); return x?
 // La hora de hoy de un hábito: la de su ítem en la Agenda (ya con la cadena); sin ítem, la del primero de su cadena más las duraciones.
 function hbHoraHoy(h, P = hbCadenaHoy()) {
   const A = state.enfoque?.agendaHoy, it = A && A.fecha === today() && Array.isArray(A.items) ? A.items.find(x => x && x.tipo === 'habito' && x.ref === h.id && x.h) : null;
-  // 2.21.4 (S) · un ítem de hábito de una agenda vieja no cuenta: la hora del hábito es la suya
+  if (it) return it.h;
   if (!hbPrevioHoy(h, P)) return (h.horas || [])[0] || '';
   const v = new Set([h.id]); let x = h, suma = 0;
-  while ((x = hbPrevioHoy(x, P)) && !v.has(x.id) && v.size < 80) { v.add(x.id); suma += x.modo === 'tiempo' ? Math.max(1, +x.meta || 1) : 15; if (!hbPrevioHoy(x, P)) { const hh = (x.horas || [])[0]; if (!/^\d\d:\d\d$/.test(hh || '')) return ''; const m = Math.min(+hh.slice(0, 2) * 60 + +hh.slice(3, 5) + suma, 23 * 60 + 55); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); } }   // 2.21.4 (S)
+  while ((x = hbPrevioHoy(x, P)) && !v.has(x.id) && v.size < 80) { v.add(x.id); suma += x.duracionesHora?.[x.horas?.[0]] || (x.modo === 'tiempo' ? Math.max(1, +x.meta || 1) : 15); if (!hbPrevioHoy(x, P)) { const hh = (x.horas || [])[0]; if (!/^\d\d:\d\d$/.test(hh || '')) return ''; const m = Math.min(+hh.slice(0, 2) * 60 + +hh.slice(3, 5) + suma, 23 * 60 + 55); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); } }   // 2.21.4 (S)
   return '';
 }
 const hbTrasEncadena = () => { const sel = $('#hb-tras'); if (!sel || formIsRoutine) return false; const v = sel.value || ''; return v ? v !== '0' : !!sel.dataset.ant; };
@@ -7359,7 +7367,8 @@ function pendientes() {
   let cadP = null; try { cadP = hbCadenaHoy(); } catch {}
   const firstHour = h => { try { return hbHoraHoy(h, cadP) || '99'; } catch { return (h.horas || [])[0] || '99'; } };   // 2.20.2 · un encadenado, con su hora de hoy
   let RKp = new Map(); try { RKp = hbRangoMapa(); } catch {}
-  const agH = new Map();   // 2.21.2 (H) · 2.21.4 (S) · la Agenda ya no tiene hábitos: cada uno va a su hora
+  const diaAgenda = state.enfoque?.agendaHoy;
+  const agH = new Map((diaAgenda?.fecha === today() ? diaAgenda.items : []).filter(it=>it.tipo === 'habito').map(it=>[it.ref,it]));
   const horaDe = h => { const it = agH.get(h.id); return it ? (/^\d\d:\d\d$/.test(it.h || '') ? it.h : '99') : firstHour(h); }, rkDe = h => { const it = agH.get(h.id); return it && +it.rango >= 1 ? +it.rango : 1e9; };
   const habits = (s.habits || [])
     .filter(h => !h.rutina && (!h.creado || h.creado <= t) && (h.dias?.length ? h.dias : ALL_DAYS).includes(w) && !s.log?.[h.id]?.[t] && !window.hbProtegido?.(h, t) && !window.hbMtCerrado?.(h, t))   // 2.22.5 (W)
@@ -13280,11 +13289,17 @@ const agFuente = it => {
 // 2.20 · Una tarea que se repite deja una nueva al completarse (origen = la anterior): la viva es la última de la cadena.
 const tareaViva = (id, dia = today()) => { const T = HT().tareas.items; let x = T.find(y => y.id === id); for (let i = 0; x && x.hecha && x.repite && i < 60; i++) { const h = T.find(y => y.origen === x.id); if (!h || (h.fecha && h.fecha > dia)) break; x = h; } return x; };   // sin pasar del día
 // 2.20 · Una tarea movida a otro día ya no sale en la agenda de hoy (vuelve si su fecha regresa a hoy).
-// 2.21.4 (S) · «La agenda tendrá lo que no sea habit tracker.» Un ítem de hábito (de una agenda guardada antes, aquí o en la nube) se queda
-// guardado tal cual, pero la Agenda no lo lee: los hábitos viven en Hábitos. (function: se usa también arriba, antes de esta línea.)
-function agVisible(it) { return !!it && it.tipo !== 'habito'; }
+function agVisible(it) { return !!it; }
+function agHabProgramado(h,d) {
+  return hbAplica(h,d) && (isDone(h,d) || !(isJust(h,d) || hbFuera(h,d) || mark(h,d) === 'skip'));
+}
+function agHabFila(h,d) {
+  const inicio = h.horas?.[0] || '';
+  return { id:'auto:'+d+':habito:'+h.id, tipo:'habito', ref:h.id, t:h.nombre, h:inicio, hf:inicio,
+    min:h.duracionesHora?.[inicio] || (h.modo === 'tiempo' ? h.meta : AG_MIN.habito), hecho:isDone(h,d) };
+}
 function agVisibles(L) { return (Array.isArray(L) ? L : []).filter(agVisible); }
-const agVivo = it => { if (!agVisible(it)) return false; const f = agFuente(it); if (!f) return false; if (it.tipo === 'ini') return !!f.t; if (it.tipo === 'tarea' && !f.hecha && f.fecha && f.fecha > (ES.agendaHoy?.fecha || today())) return false; return true; };
+const agVivo = it => { if (!agVisible(it)) return false; const f = agFuente(it); if (!f) return false; if (it.tipo === 'habito') return agHabProgramado(f,today()) && !agQuitado(ES.agendaHoy,agQuitClave(it)); if (it.tipo === 'ini') return !!f.t; if (it.tipo === 'tarea' && !f.hecha && f.fecha && f.fecha > (ES.agendaHoy?.fecha || today())) return false; return true; };
 function agHecho(it, k = today()) {
   if (it.tipo === 'bt') return btHechoAg(it, k);   // 2.16 (B) · hecho si todo lo de dentro lo está (sin nada dentro, lo marcado a mano)
   if (it.tipo === 'libre' && it.esp) { const v = espHechaEn(it.esp, k); if (v !== null) return v; }   // 2.15 (V) · un ítem de Vida espiritual es lo que diga su norma
@@ -13303,12 +13318,18 @@ function agHecho(it, k = today()) {
 // (hábitos que tocan hoy, tareas con fecha de hoy o vencidas, la nueva de una que se repite, lo que llega de Google Tasks) entra solo, con la
 // hora del hábito o de la tarea. Lo que viste al organizar y dejaste fuera, o quitaste después, no vuelve (A.vistos, unido entre teléfonos).
 function agAutoAlta(A) {
-  if (!(+A.organizado > 0) || A.fecha !== today()) return false;
+  if (A.fecha !== today()) return false;
+  const presentes = new Set(A.items.filter(it => it.tipo === 'habito').map(it => it.ref));
+  let agregado = false;
+  for (const h of HT().habits) {
+    if (!agHabProgramado(h,A.fecha) || presentes.has(h.id) || agQuitado(A,'habito:'+h.id)) continue;
+    A.items.push(agHabFila(h,A.fecha)); presentes.add(h.id); agregado = true;
+  }
+  if (!(+A.organizado > 0)) return agregado;
   const s = HT(), d = A.fecha, cand = [];
-  // 2.21.4 (S) · los hábitos ya no entran solos: viven en Hábitos
   for (const x of s.tareas.items) if (x && !x.hecha && x.hora && x.fecha && x.fecha <= d) cand.push(['tarea', x]);
   const nuevo = !Array.isArray(A.vistos); if (nuevo) A.vistos = [];   // agenda organizada antes de 2.20: lo de ahora cuenta como visto
-  const vis = new Set(A.vistos), en = new Set(A.items.map(it => it.tipo + ':' + it.ref)); let cambio = nuevo;
+  const vis = new Set(A.vistos), en = new Set(A.items.map(it => it.tipo + ':' + it.ref)); let cambio = nuevo || agregado;
   for (const h of s.habits) if (h && !h.rutina && (!h.creado || h.creado <= d) && isSched(h, d) && !vis.has('habito:' + h.id)) { vis.add('habito:' + h.id); A.vistos.push('habito:' + h.id); cambio = true; }   // 2.21.4 (S) · vistos, no en la agenda: un teléfono con 2.21.3 no los mete solos
   for (const [tipo, f] of cand) {
     const k = tipo + ':' + f.id; if (vis.has(k)) continue;
@@ -13348,7 +13369,7 @@ function agCadena(A) {
     if (mk && mk.min !== null) m = m === null ? mk.min : Math.max(m, mk.min);
     const v = m === null ? '' : minToHm(Math.min(m, 23 * 60 + 55)); memo.set(it.id, v); return v; };
   for (const it of A.items) {
-    if (!it || it.tipo !== 'habito' || !agVisible(it)) continue;   // 2.21.4 (S) · ningún hábito es visible: los de antes no se tocan
+    if (!it || it.tipo !== 'habito' || !agVisible(it)) continue;
     const x = M.get(it.id);
     if (x?.prev) { const v = ef(it); if (it.h !== v) { it.h = v; cambio = true; } if (!it.cad) { it.cad = 1; cambio = true; } if ('suelto' in it) { delete it.suelto; cambio = true; } }
     else if (it.cad) {
@@ -13403,7 +13424,7 @@ function agSync(A) {
     if (it.tipo === 'ini') { const x = I.find(y => y.k === it.ref); if (x?.t) { t = x.t; h = x.hora || ''; const m = Math.round(+x.min) || 0;
       if (m > 0 && it.imf !== m) { if (+it.min !== m && (it.imf !== undefined || !(+it.min === 25 && m > 25))) it.min = m; it.imf = m; cambio = true; } } }   // 2.21.4 (I) · sus minutos (imf: los últimos vistos; el tope de un día corto se respeta)
     else if (it.tipo === 'tarea') { const x = s.tareas.items.find(y => y.id === it.ref); if (x) { t = x.titulo; if (x.hora) h = x.hora; } }
-    else if (it.tipo === 'habito') { if (!agVisible(it)) continue; const x = s.habits.find(y => y.id === it.ref); if (x) { t = x.nombre; const fh = (x.horas || [])[0] || ''; if (it.hf === undefined) { it.hf = fh; cambio = true; } else if (it.hf !== fh) { if (it.h === it.hf) h = fh; it.hf = fh; cambio = true; } } }   // 2.20 · la hora del hábito, si nadie la cambió a mano
+    else if (it.tipo === 'habito') { if (!agVisible(it)) continue; const x = s.habits.find(y => y.id === it.ref); if (x) { t = x.nombre; const fh = (x.horas || [])[0] || ''; if (!it.minMan && x.duracionesHora?.[fh] && it.min !== x.duracionesHora[fh]) { it.min=x.duracionesHora[fh]; cambio=true; } if (it.hf === undefined) { it.hf = fh; cambio = true; } else if (it.hf !== fh) { if (it.h === it.hf) h = fh; it.hf = fh; cambio = true; } } }   // 2.20 · la hora del hábito, si nadie la cambió a mano
     else if (it.tipo === 'prio') { const x = ES.prioridades.items.find(y => y.id === it.ref); if (x) { t = x.t; if (!!x.hecho !== !!it.hecho) { it.hecho = !!x.hecho; cambio = true; } } }
     else if (it.tipo === 'estudio') { const x = estudio.get(it.ref); if (x) { t = window.est.textoBloque(x); h = x.h || ''; } }   // 2.14 (X)
     else if (it.tipo === 'plan') { const x = ES.planes.find(y => y.id === it.ref); if (x) { t = `${cap(x.titulo)}${x.con ? ' con ' + x.con : ''}`; h = x.hora || ''; } }
@@ -13832,7 +13853,10 @@ function orgInit(dest = today()) {
   const base = M ? (P?.items || []) : A.items, sel = new Map(base.map(it => [it.tipo + ':' + it.ref, it]));
   const organizado = M ? !!P?.organizado : !!A.organizado;
   org = { dest, manana: M, creado: today(), hab: new Map(), tar: new Map(), ini: {}, prioH: {}, libres: base.filter(it => it.tipo === 'libre').map(it => ({ ...it })), organizado, rana: null, auto: new Set() };
-  // 2.21.4 (S) · los hábitos no entran: org.hab queda vacío (viven en Hábitos)
+  for (const h of s.habits.filter(h => agHabProgramado(h,dest))) {
+    const it = sel.get('habito:'+h.id);
+    org.hab.set(h.id,{ on:!agQuitado(P || A,'habito:'+h.id), h:it?.h ?? h.horas?.[0] ?? '' });
+  }
   const pend = s.tareas.items.filter(x => !x.hecha);
   const due = pend.filter(x => x.fecha && x.fecha <= dest).sort((a, b) => a.fecha < b.fecha ? -1 : 1), sinF = pend.filter(x => !x.fecha).sort((a, b) => (b.creado || 0) - (a.creado || 0)).slice(0, 15);
   for (const x of [...due, ...sinF]) { const it = sel.get('tarea:' + x.id); org.tar.set(x.id, { on: it ? true : (!organizado && !!x.fecha), h: it?.h || (M ? '' : x.hora) || '' }); }
@@ -14121,6 +14145,11 @@ function orgGuardar() {
   } else for (const [k, o] of Object.entries(org.ini)) if (o?.on) { planIni[k] = { t: o.t, exito: o.exito || EXITO_DEF[k], h: o.h || '', min: o.min || AG_MIN.ini, por: o.por || '', paso: o.paso || '', obj: o.obj || '', iden: o.iden || '', est: o.est || '' }; mk('ini', k, o.t, o.h, planIni[k].min, { iden: o.iden || '' }); }
   for (const [id, o] of org.tar) if (o.on) { const x = s.tareas.items.find(y => y.id === id); if (x) { if (!M) x.hora = o.h || x.hora || ''; mk('tarea', id, x.titulo, o.h, agbMin('tar:' + id, 'tarea', x.min || AG_MIN.tarea), { obj: x.obj || prev.get('tarea:' + id)?.obj || '', exito: prev.get('tarea:' + id)?.exito || x.exito || '', iden: x.iden || '' }); } }
   for (const [id, o] of org.hab) if (o.on) { const h = s.habits.find(y => y.id === id); if (h) mk('habito', id, h.nombre, o.h, h.duracionesHora?.[h.horas?.[0]] || (h.modo === 'tiempo' ? h.meta : AG_MIN.habito), { hf: (h.horas || [])[0] || '' }); }
+  const quitHabitos = agQuitNorm((M ? planDia(D) : A)?.quit);
+  for (const [id,o] of org.hab) {
+    const k='habito:'+id;
+    if ((quitHabitos[k] > 0) === o.on) quitHabitos[k] = o.on ? -Date.now() : Date.now();
+  }
   const vistosOrg = [...s.habits.filter(h => h && !h.rutina && (!h.creado || h.creado <= D) && isSched(h, D)).map(h => 'habito:' + h.id), ...[...org.tar.keys()].map(id => 'tarea:' + id)];   // 2.21.4 (S) · los hábitos de ese día cuentan como vistos (un teléfono con 2.21.3 no los mete solos)   // 2.20 · lo visto al organizar no vuelve solo
   exOrgGuardar(mk, items);   // 2.14 (X) · los bloques encendidos, con su hora (que vuelve al bloque)
   consOrgGuardar(mk);   // 2.21.6 (C)
@@ -14138,7 +14167,7 @@ function orgGuardar() {
   if (ES.idenManana?.d === D) ES.idenManana = null;   // 2.13 (J) · ya entró como ítem libre
   if (M) {
     const agpPrev = ES.agendaPlan;   // 2.17 (O)
-    ES.agendaPlan = { fecha: D, items, vistos: vistosOrg, ini: planIni, rana: org.rana?.t ? { id: org.rana.id, t: org.rana.t } : null, prios: prioOrgPlan(), organizado: Date.now() };
+    ES.agendaPlan = { fecha: D, items, quit:quitHabitos, vistos: vistosOrg, ini: planIni, rana: org.rana?.t ? { id: org.rana.id, t: org.rana.t } : null, prios: prioOrgPlan(), organizado: Date.now() };
     if (org.foco?.quitado) ES.agendaPlan.focoNo = true;
     exOrgOcultos(ES.agendaPlan);   // 2.14 (X) · los apagados no entran mañana
     consOrgOcultos(ES.agendaPlan);   // 2.21.6 (C)
@@ -14153,9 +14182,8 @@ function orgGuardar() {
   }
   for (const it of A.items.filter(i => i.tipo === 'evento')) items.push(it);
   for (const it of A.items.filter(i => i.tipo === 'bt')) items.push(it);   // 2.16 (B) · los bloques de tiempo de hoy se quedan
-  for (const it of A.items.filter(i => !agVisible(i))) items.push(it);   // 2.21.4 (S) · lo de antes (hábitos) se queda guardado, oculto: nada se borra
   for (const it of A.items) if (!items.some(x => x.id === it.id)) forget(it.id);
-  A.items = items; A.organizado = Date.now(); A.vistos = [...new Set([...(Array.isArray(A.vistos) ? A.vistos : []), ...vistosOrg])];   // 2.20
+  A.quit=quitHabitos; A.items = items; A.organizado = Date.now(); A.vistos = [...new Set([...(Array.isArray(A.vistos) ? A.vistos : []), ...vistosOrg])];   // 2.20
   exOrgOcultos(A);   // 2.14 (X) · los apagados no vuelven a entrar hoy; los encendidos salen de ocultos
   consOrgOcultos(A);   // 2.21.6 (C)
   if (org.foco?.quitado) A.focoNo = true; else if (F) delete A.focoNo;
@@ -14337,10 +14365,10 @@ function agItemSheet(it0, abrir = false) {
   const src = () => agSmartSrc(agPorId(it.id) || it), s0 = smartDe(src());
   const conObj = ['tarea', 'libre', 'ini', 'prio', 'estudio'].includes(it.tipo), objs = objetivosActivos();
   const cortaMv = abrir === 'hora' && !fijo && !ok && !agHojaSinHora(it);   // 2.21 (A) · lo hecho: la hora está en «Más»
-  showSheet(`<p class="paso">${esc(agEtiqueta(it))}${it.h ? ` · ${fmtHora(it.h)}` : ''}${it.min ? ` · ${fmtMin(it.min)}` : ''}</p><h2>${esc(it.t)}</h2>
+  showSheet(`<p class="paso">${esc(agCategoriaTexto(it))}${it.h ? ` · ${fmtHora(it.h)}` : ''}${it.min ? ` · ${fmtMin(it.min)}` : ''}</p><h2>${esc(it.t)}</h2>
     ${agHojaCortaHtml(it, ok, cortaMv)}
     ${(() => { const k = relKeyIt(it), r = relVal(k); return relChipsHtml('ai-rel', r.set ? r.v : 0, k); })()}
-    <details class="ai-mas" id="ai-mas"${abrir && !cortaMv ? ' open' : ''}><summary>Más</summary>
+    <details class="ai-mas" id="ai-mas"${abrir && !cortaMv ? ' open' : ''}><summary>Más</summary><button type="button" class="link" id="ai-categoria">Cambiar categoría</button>
     ${s0 ? `<p class="meta" id="ai-smart" style="margin:0 0 10px">${smartLinea(s0)}</p>` : ''}
     ${agbFichaFocoHtml(it)}
     ${exFichaHtml(it)}
@@ -14361,6 +14389,7 @@ function agItemSheet(it0, abrir = false) {
     <div class="actions" style="margin-top:6px"><button class="link" id="ai-close">Cerrar</button></div>`);
   const b = $('#sheet-body'); activarFranjas(b);
   const cur = () => agPorId(it.id) || it;
+  $('#ai-categoria').onclick = () => agCategoriaEditar(it);
   const refrescarSmart = () => { const el = $('#ai-smart'); if (el) el.innerHTML = smartLinea(smartDe(src())); };
   const guardarMR = (campo, v) => { const x = cur(), fu = agFuente(x); if ((x.tipo === 'prio' || x.tipo === 'ini') && fu) fu[campo] = v; else x[campo] = v; guardar(); refrescarSmart(); renderAg(); };
   $('#ai-ex')?.addEventListener('input', () => guardarMR('exito', $('#ai-ex').value.trim()));
@@ -14742,6 +14771,15 @@ function agFranjasHtml(items, fila, hora = it => it.h) {
     `<section class="ag-franja" data-icono="${simbolo}" aria-label="${nombre}"><h3><span class="ag-franja-icono" aria-hidden="true">${simbolo === 'amanecer' ? amanecer : icon(simbolo)}</span>${nombre}</h3><div class="rows">${grupos.get(nombre).join('')}</div></section>`
   ).join('');
 }
+function agFranjasRutinas(items,fila) {
+  const grupos=agRutGrupos(items), indices=new Map(items.map((it,i)=>[it,i]));
+  const visibles=items.filter(it=>!grupos.de.has(it.id) || grupos.lead.has(it.id));
+  return agFranjasHtml(visibles,it=>{
+    const g=grupos.lead.get(it.id);
+    if (!g) return fila(it,indices.get(it));
+    return `<details class="ag-rut-dia"><summary><strong>${esc(g.n)}</strong><small>Rutina · ${g.ms.length} pasos</small></summary><ol>${g.ms.map(x=>`<li>${fila(x,indices.get(x))}</li>`).join('')}</ol></details>`;
+  },it=>grupos.lead.get(it.id)?.ms[0]?.h || it.h);
+}
 function agEditarHorasBoton() {
   return `<button type="button" class="link ag-editar-horas"><span aria-hidden="true">${icon('reloj')}</span>Editar horas</button>`;
 }
@@ -14784,7 +14822,14 @@ function agPanelHoras(dia, items) {
       }
       cambios.push([it, input.value, duracionIntervalo(input.value,fin.value)]);
     }
-    for (const [it, hora, min] of cambios) { if (min !== agMinDe(it)) agAsignarDuracion(it,min,dia); if (it.h !== hora) agAsignarHora(it, hora, dia); }
+    for (let [it, hora, min] of cambios) {
+      if (dia !== today() && it.tipo === 'habito') {
+        const plan = agPlanDe(dia);
+        let guardado = plan.items.find(x => x.tipo === 'habito' && x.ref === it.ref);
+        if (!guardado) { guardado = {...it}; delete guardado._v; plan.items.push(guardado); }
+        it = guardado;
+      }
+      if (min !== agMinDe(it)) agAsignarDuracion(it,min,dia); if (it.h !== hora) { if (it.tipo === 'habito') it.horaHoy = 1; agAsignarHora(it,hora,dia); } }
     if (cambios.length) guardar();
     closeSheet(); renderE(); renderAg();
     if (cambios.length) toast('Horas guardadas.');
@@ -14811,8 +14856,8 @@ function renderAg() {
     const edad = Kt.c && Kt.c.dias > 0 ? `<span class="ag-edad">${tareaHace(Kt.c.dias)}</span>` : '';   // (v2) con «calor», el motivo va en la línea pequeña (la fila roja se explica sola)
     const mas = [agMinTxt(it, ok).replace(/^ · /, ''), Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
-      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${esc(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it))}</span>${agJornadaHtml(jornada)}</div><small>${fo ? 'Bloque protegido' : esc(jornada ? [jornada.ruta].filter((v, i, datos) => v && v !== jornada.titulo && datos.indexOf(v) === i).join(' · ') : agEtqRut(it, agEtqCat(it)))}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${!iniV && !agcOn && !jornada ? '<div class="ag-fila-controles">' : ''}${!ab && !jornada && !ok && it.tipo !== 'evento' ? agPildoraHtml(it, false).replace(/^ · /, '') : ''}
-      ${jornada && !ok ? agAccionBtnHtml(it, false) : ''}${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${agTagHtml(it, cadM, tardeIt)}${!iniV && !agcOn && !jornada ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${jornada ? '' : agAccionBtnHtml(it, ok)}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a">${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
+      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${esc(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it))}</span>${agJornadaHtml(jornada)}</div><small>${esc(agCategoriaTexto(it))}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? ' · '+esc(jornada.ruta) : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${!iniV && !agcOn && !jornada ? '<div class="ag-fila-controles">' : ''}${!ab && !jornada && !ok && it.tipo !== 'evento' ? agPildoraHtml(it, false).replace(/^ · /, '') : ''}
+      ${jornada && !ok ? agAccionBtnHtml(it, false) : ''}${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${agTagHtml(it, cadM, tardeIt)}${!iniV && !agcOn && !jornada ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${jornada ? '' : agAccionBtnHtml(it, ok)}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a"><button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
   const pendE = it => esLead(it) ? RG.lead.get(it.id).ms.some(agPendVis) : agPendVis(it);
@@ -14862,6 +14907,7 @@ function renderAg() {
   agW.querySelector('#ag-libre-org')?.addEventListener('click', () => orgPropuestaSheet());   // 2.21.4 (S)   // 2.20.1 · con la Agenda vacía y organizada no hay botón · 2.21 (A) · «Tu día propuesto»
   agW.querySelector('[data-su-acc="horas"]')?.addEventListener('click', suHorasSheet);
   agW.querySelector('.ag-mas')?.addEventListener('toggle', e => agMasPoner(e.target.open));   // 2.19.1 · se recuerda abierto o cerrado
+  agW.querySelectorAll('[data-ag-categoria]').forEach(b=>b.onclick=()=>{ const it=agPorId(b.dataset.agCategoria); if(it) agCategoriaEditar(it); });
   agW.querySelectorAll('[data-ag-pest]').forEach(b => b.onclick = () => { const k = b.dataset.agPest; agPestPoner(k); renderAg();   // 2.19 (P)
     const p = agW.querySelector('.ag-pest'); if (p && p.getBoundingClientRect().top <= 1) p.scrollIntoView({ block: 'start' }); agW.querySelector(`[data-ag-pest="${k}"]`)?.focus({ preventScroll: true }); });
   agW.querySelector('.ag-editar-horas')?.addEventListener('click', () => agPanelHoras(today(), its));
@@ -15023,7 +15069,7 @@ function agdOrden(L) {
   const hm = x => /^\d\d:\d\d$/.test(x.h || '');
   return L.map((it, i) => ({ it, i })).sort((a, b) => (hm(a.it) ? 0 : 1) - (hm(b.it) ? 0 : 1) || (hm(a.it) && hm(b.it) ? toMin(a.it.h) - toMin(b.it.h) : 0) || a.i - b.i).map(x => x.it);
 }
-function agdEtq(it) { try { return it.tipo === 'prio' ? 'Prioridad' : agEtiqueta(it); } catch { try { return agcNombre(agcTipoDe(it)); } catch { return ''; } } }
+function agdEtq(it) { try { return agCategoriaTexto(it); } catch { try { return agcNombre(agcTipoDe(it)); } catch { return ''; } } }
 function agdLbl(d) { const n = agdNomLargo(d); return d === today() ? 'hoy' : n.charAt(0).toLowerCase() + n.slice(1); }
 function agdNavHtml(d) {
   const N = agdNom(d), min = d <= agdMin(), max = d >= agpMax(), ant = dayKey(addDays(new Date(d + 'T12:00'), -1)), sig = dayKey(addDays(new Date(d + 'T12:00'), 1));
@@ -15054,7 +15100,7 @@ function agdPasadoHtml(d) {
     try { const R = cdArmar(d); E = R.E; hijo = R.hijo; } catch (e) { try { E = cdAgOtroE(d); } catch {} }
     E = agmCalE(d, E.map(e => ({ ...e, open: false, chk: false, lock: true, rs: false, pill: '' })));   // 2.24.2 (M) · tocar un bloque movible abre su hoja
     cuerpo = E.length ? agcHtml(E, hijo, { ctx: 'agp', ahora: null, pie: false }) : '<p class="empty agd-vacio">No hay agenda guardada de este día.</p>';
-  } else cuerpo = `<div class="agd-rows">${agFranjasHtml(L, fila)}</div>`;
+  } else cuerpo = `<div class="agd-rows">${agFranjasRutinas(L, fila)}</div>`;
   return `<section class="agd" aria-label="${esc(`Agenda de ${nom}${agmHayMovible(d) ? '' : ', solo para ver'}`)}"><div class="ag-top agd-top">${agdNavHtml(d)}
     <p class="agd-solo" role="status">${agmPasTxt(d)}</p>${L.length ? agmPistaHtml(L, d, cal) : ''}
     ${c.n || xp ? `<div class="agd-res"><div class="meter"><span>Ese día</span><b class="${c.n && c.h === c.n ? 'green' : ''}">${esc(agdResumen(d))}</b></div>${c.n ? `<div class="meter-bar"><i style="width:${c.h / c.n * 100}%"></i></div>` : ''}</div>` : ''}
@@ -15220,9 +15266,25 @@ function agmFutItems(S) {
   for (const it of agVisibles(P && Array.isArray(P.items) ? P.items : [])) {
     if (!it || typeof it !== 'object' || !String(it.t || '').trim()) continue;
     if (agJornada(it) && !visibles.has(it.ref)) continue;
+    if (it.tipo === 'habito' && (!agHabProgramado(agFuente(it),S) || agQuitado(P,agQuitClave(it)))) continue;
     if (it.tipo === 'tarea') { const f = T.find(y => y && y.id === it.ref); if (f && !f.hecha && f.fecha && f.fecha > S) continue; }   // ya se movió a otro día
     out.push(it); ya.add(it.tipo + ':' + it.ref);
   }
+  for (const h of HT().habits) if (agHabProgramado(h,S) && !ya.has('habito:'+h.id) && !agQuitado(P,'habito:'+h.id)) out.push({...agHabFila(h,S),_v:'habito'});
+  const horarios = out.filter(it => it.tipo === 'habito').map(it => ({...it}));
+  // La simulación del día futuro no debe modificar el plan al abrirlo.
+  const cadena = hbCadenaRefs(horarios.map(it => it.ref),agQuitHabDia(S));
+  const porRef = new Map(horarios.map(it => [it.ref,it]));
+  const resueltos = new Set();
+  function situar(it,visitados) {
+    if (!it || resueltos.has(it.ref) || visitados.has(it.ref)) return;
+    visitados.add(it.ref);
+    const previo = porRef.get(cadena.get(it.ref)?.p);
+    if (previo && !it.horaHoy) { situar(previo,visitados); it.h = horaFinBloque(previo.h,agMinDe(previo)); it.cad = 1; }
+    resueltos.add(it.ref);
+  }
+  for (const it of horarios) situar(it,new Set());
+  for (let i=0;i<out.length;i++) if (out[i].tipo === 'habito') out[i]=porRef.get(out[i].ref);
   for (const x of T) if (x && !x.hecha && x.fecha === S && !ya.has('tarea:' + x.id) && !(x.est && typeof x.est === 'object' && x.est.examen)) { out.push({ tipo: 'tarea', ref: x.id, t: x.titulo, h: x.hora || '', min: +x.min || AG_MIN.tarea, hecho: false, _v: 'tarea' }); ya.add('tarea:' + x.id); }
   try { const oc = new Set(Array.isArray(P?.ocultos) ? P.ocultos : []);
     for (const b of bloques) if (b && b.id && !b.hecho && !ya.has('estudio:' + b.id) && !oc.has(b.id)) { let t = ''; try { t = window.est.textoBloque(b) || ''; } catch {} out.push({ tipo: 'estudio', ref: b.id, t: t || b.rutaNombre || 'Estudio', h: b.h || '', min: +b.min || AG_MIN.ini, hecho: false, _v: 'estudio' }); ya.add('estudio:' + b.id); } } catch {}
@@ -15431,7 +15493,7 @@ function agmCalIdx(d, id) {
   try {
     if (!/^cdo:\d+$/.test(id || '')) return -1;
     const raw = d < today() ? ES.agendaHist?.[d] || [] : (planDia(d)?.items || []);
-    const src = agVisibles(Array.isArray(raw) ? raw : []).filter(it => it && it.t)[+id.slice(4)]; if (!src) return -1;
+    const src = agVisibles(Array.isArray(raw) ? raw : []).filter(it => it && it.t && it.tipo !== 'habito')[+id.slice(4)]; if (!src) return -1;
     const L = agmFilas(d), i = L.findIndex(r => r && r.tipo === src.tipo && (r.tipo === 'libre' ? contNorm(r.t) === contNorm(src.t) : String(r.ref) === String(src.ref)));
     return i >= 0 && agmMovible(L[i], d) ? i : -1;
   } catch { return -1; }
@@ -15457,7 +15519,7 @@ function agmFuturoHtml(d) {
   const fila = (it, i) => {
     const ok = agmHechoFut(it), fijo = it.tipo === 'evento' || it.tipo === 'bt', mv = !ok && agmMovible(it, d), jornada = agJornada(it, d), n = jornada?.titulo || agmNomFila(it);
     const hora = /^\d\d:\d\d$/.test(it.h || '') ? textoIntervalo(it.h,agMinDe(it)) : 'Sin hora', etq = agdEtq(it), estado = ok ? 'Hecha' : '';
-    return `<div class="row agd-it agm-it${ok ? ' ok' : ''}" role="listitem" aria-label="${esc(`${n}. ${hora}.${estado ? ` ${estado}` : ''}`)}"><span class="dot" style="--c:${ok ? 'var(--green)' : fijo ? 'var(--muted)' : 'var(--accent)'}" aria-hidden="true"></span>${mv ? `<button type="button" class="t agd-tb" data-agm-it="${i}" aria-haspopup="dialog" aria-label="${esc(`Mover: ${n}. ${hora}.`)}"><span class="agm-tt">` : '<span class="t" aria-hidden="true"><div>'}${jornada ? `<strong>${esc(n)}</strong>` : esc(n)}${mv ? '</span>' : '</div>'}<small><b>${esc(hora)}</b>${etq ? ` · ${esc(etq)}` : ''}${estado ? ` · ${esc(estado)}` : ''}</small>${mv ? '</button>' : '</span>'}${agJornadaHtml(jornada)}${ok ? '<span class="agd-ok" aria-hidden="true">✓</span>' : ''}</div>`;
+    return `<div class="row agd-it agm-it${ok ? ' ok' : ''}" role="listitem" aria-label="${esc(`${n}. ${etq}. ${hora}.${estado ? ` ${estado}` : ''}`)}"><span class="dot" style="--c:${ok ? 'var(--green)' : fijo ? 'var(--muted)' : 'var(--accent)'}" aria-hidden="true"></span>${mv ? `<button type="button" class="t agd-tb" data-agm-it="${i}" aria-haspopup="dialog" aria-label="${esc(`Mover: ${n}. ${hora}.`)}"><span class="agm-tt">` : '<span class="t" aria-hidden="true"><div>'}${jornada ? `<strong>${esc(n)}</strong>` : esc(n)}${mv ? '</span>' : '</div>'}<small><b>${esc(hora)}</b>${etq ? ` · ${esc(etq)}` : ''}${estado ? ` · ${esc(estado)}` : ''}</small>${mv ? '</button>' : '</span>'}${agJornadaHtml(jornada)}${ok ? '<span class="agd-ok" aria-hidden="true">✓</span>' : ''}</div>`;
   };
   let cuerpo;
   if (!L.length) cuerpo = '<p class="empty agd-vacio">Aún no hay nada agendado para ese día.</p>';
@@ -15469,7 +15531,7 @@ function agmFuturoHtml(d) {
     E = E.filter(e => !e.jornada);
     cuerpo = (rutas ? `<div class="rows agd-rows" role="list">${rutas}</div>` : '') +
       (E.length ? agcHtml(E, hijo, { ctx: 'agp', ahora: null, pie: false }) : '');
-  } else cuerpo = `<div class="agd-rows">${agFranjasHtml(L, fila)}</div>`;
+  } else cuerpo = `<div class="agd-rows">${agFranjasRutinas(L, fila)}</div>`;
   return `<section class="agd agd-fut" aria-label="${esc(`Agenda de ${nom}`)}"><div class="ag-top agd-top">${agdNavHtml(d)}
     <p class="agd-solo" role="status">${L.length ? 'Lo agendado para ese día.' : 'Ese día aún está libre.'}</p>
     ${L.length ? agmPistaHtml(L, d, cal) : ''}
@@ -16809,12 +16871,13 @@ function agAbrirFila(k) {
 function agRutGrupos(L) {
   const S = HT(), lead = new Map(), de = new Map(), G = new Map();
   for (const it of L || []) {
-    if (!it || it.tipo !== 'habito' || it.foco) continue;
+    if (!it || it.tipo !== 'habito') continue;
     const r = hbRutDe(S.habits.find(x => x && x.id === it.ref)); if (!r) continue;
     let g = G.get(r);
-    if (!g) { g = { r, n: agRutNombre(it) || 'Rutina', ms: [] }; G.set(r, g); lead.set(it.id, g); }
+    if (!g) { g = { r, n: S.habits.find(h => h.id === r)?.nombre || 'Rutina', ms: [] }; G.set(r, g); lead.set(it.id, g); }
     g.ms.push(it); de.set(it.id, g);
   }
+  for (const g of G.values()) { const orden = new Map(hbVisuales(g.r).map((h,i) => [h.id,i])); g.ms.sort((a,b) => orden.get(a.ref)-orden.get(b.ref)); }
   return { lead, de };
 }
 // (v2) Contar como se ve: los hábitos de una misma rutina, una cosa (hecha si lo están todos). { n, h }.
@@ -16823,7 +16886,7 @@ function agUniCuenta(L, conHechas = true) {
   for (const it of L || []) {
     if (!it) continue;
     let k = 'id:' + it.id;
-    if (it.tipo === 'habito' && !it.foco) { const r = hbRutDe(S.habits.find(x => x && x.id === it.ref)); if (r) k = 'rut:' + r; }
+    if (it.tipo === 'habito') { const r = hbRutDe(S.habits.find(x => x && x.id === it.ref)); if (r) k = 'rut:' + r; }
     const d = conHechas ? agHecho(it) : false;
     m.set(k, m.has(k) ? m.get(k) && d : d);
   }
@@ -16847,15 +16910,14 @@ function agRutFilaHtml(g, cadM, its, now, pTodo) {
   const corre = ms.find(x => !agHecho(x) && tempDe(x.id));
   const visuales = hbVisuales(g.r), indice = new Map(visuales.map((h, i) => [h.id, i]));
   const sub = it => {
-    const o = agHecho(it), hh = !agHorasOcultas() && /^\d\d:\d\d$/.test(it.h || '') ? fmtHora(it.h) : '', mm = fmtMin(agMinDe(it)), td = tardeDe(it);
-    const sm = `${hh ? `<span class="${td ? 'ag-sub-tarde' : ''}">${esc(hh)}${td ? ' · tarde' : ''}</span>` : td ? '<span class="ag-sub-tarde">Tarde</span>' : ''}${(hh || td) && mm ? ' · ' : ''}${esc(mm)}`;
-    let det = ''; try { det = agDetTxt(it, cadM); } catch {}
+    const o = agHecho(it), hh = !agHorasOcultas() && /^\d\d:\d\d$/.test(it.h || '') ? textoIntervalo(it.h,agMinDe(it)) : '';
+    const sm = [agCategoriaTexto(it),hh].filter(Boolean).map(esc).join(' · ');
     const x = cadM.get(it.id), lb = `${it.t}. ${x?.prev ? `Después de ${agTrasTxt(x)}${/^\d\d:\d\d$/.test(it.h || '') ? `, hacia las ${fmtHora(it.h)}` : ''}. ` : ''}Abrir su ficha`;
-    return `<div class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><span class="hb-num-visual" aria-label="Puesto en la rutina">${(indice.get(it.ref) ?? 0) + 1}</span><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(it.t)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div>${esc(it.t)}</div><small>${sm}${det ? ` · ${esc(det)}` : ''}</small></div>${asaVisual(it.t)}${o ? '' : agPildoraHtml(it, o).replace(/^ · /, '').replace(/(<span class="ag-pil-i">)([^<]+)(<\/span>)/, '$1<span class="ag-pil-m">$2</span>$3')}</div>`;
+    return `<div class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(it.t)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(it.t)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div>${esc(it.t)}</div><small>${sm}</small></div><button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(it.t)}">${icon('lapiz')}</button>${o ? '' : agPildoraHtml(it, o).replace(/^ · /, '').replace(/(<span class="ag-pil-i">)([^<]+)(<\/span>)/, '$1<span class="ag-pil-m">$2</span>$3')}</div>`;
   };
-  return `<div class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}"><button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
-      <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${esc(g.n)}</div><small>Rutina · ${hc} de ${n}</small></div>${!ab && !ok && (corre || agRutPrimPend(g)) ? agPildoraHtml(corre || P, false).replace(/^ · /, '') : ''}
-      ${asaVisual(g.n)}${agTagHtml(P, P === L ? cadM : null, tarde)}${ab ? `<div class="ag-ex ag-rut-ex"><div class="ag-subs" role="group" aria-label="Hábitos de ${esc(g.n)}">${ms.slice().sort((a,b) => indice.get(a.ref) - indice.get(b.ref)).map(sub).join('')}</div>${ok ? '' : agRutGoHtml(g.r)}</div>` : ''}</div>`;
+  return `<div class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}">${agRkHtml(L,its)}<button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
+      <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${esc(g.n)}</div><small>Rutina · ${hc} de ${n}</small></div><div class="ag-fila-controles">${!ab && !ok && (corre || agRutPrimPend(g)) ? agPildoraHtml(corre || P, false).replace(/^ · /, '') : ''}
+      ${asaVisual(g.n)}${agTagHtml(P, P === L ? cadM : null, tarde)}</div>${ab ? `<div class="ag-ex ag-rut-ex"><div class="ag-subs" role="group" aria-label="Hábitos de ${esc(g.n)}">${ms.slice().sort((a,b) => indice.get(a.ref) - indice.get(b.ref)).map(sub).join('')}</div>${ok ? '' : agRutGoHtml(g.r)}</div>` : ''}</div>`;
 }
 // (v2) El primero de la rutina que falta (ni hecho ni «hoy no»); null si no falta ninguno. Su hora es la de la fila.
 // La fila de una rutina cuyo primero ya está hecho se coloca a la hora del siguiente que falta (lo demás no se mueve).
@@ -29245,6 +29307,32 @@ function catMezcla(c, base) {
 function catNumPrio(c, n) { return c; }   // 2.21.7 (R) · sin número: el de la izquierda es el puesto
 // Agenda: el ítem con lo que sabe su fuente (la tarea, el hábito, el bloque…).
 function agCatObj(it) { let f = null; try { f = agFuente(it); } catch {} return f && f !== it && typeof f === 'object' ? { ...it, ...f, tipo: it.tipo, ref: it.ref } : it; }
+function agCategoriaClave(it) {
+  let ref=it.ref || it.id;
+  if (it.tipo === 'tarea') {
+    const tareas = HT().tareas.items, vistos = new Set();
+    let x = tareas.find(t => t.id === ref);
+    while (x?.origen && !vistos.has(ref)) { vistos.add(ref); ref=x.origen; x=tareas.find(t => t.id === ref); }
+  }
+  return it.tipo+':'+ref;
+}
+function agCategoriaTexto(it) {
+  const obj=agCatObj(it);
+  const tipo=it.tipo === 'tarea' && (obj?.repite || obj?.origen) ? 'Tarea recurrente' : it.tipo === 'libre' ? 'Actividad' : AG_TIPO[it.tipo] || agcNombre(agcTipoDe(it));
+  const id=ES.categoriasAgenda?.[agCategoriaClave(it)]?.cat || window.cat?.de?.(it.tipo,obj);
+  const nombre = id && csCatalogo().find(c => c.id === id)?.nombre;
+  return nombre && nombre !== tipo ? tipo+' · '+nombre : tipo;
+}
+function agCategoriaEditar(it) {
+  const clave=agCategoriaClave(it);
+  showSheet('<h2>Categoría</h2><p>'+esc(it.t)+'</p><label for="ag-cat-sel">Categoría de la actividad</label><select id="ag-cat-sel">'+csOpcionesCategoria(ES.categoriasAgenda?.[clave]?.cat || '')+'</select><button type="button" class="link" id="ag-cat-nueva">+ Crear categoría</button><div id="ag-cat-editor"></div><div class="actions"><button type="button" class="link" data-close>Cancelar</button><button type="button" class="primary" id="ag-cat-ok">Guardar categoría</button></div>');
+  const sel=$('#ag-cat-sel'), editor=$('#ag-cat-editor');
+  sel.options[0].textContent='Automática';
+  const guardarCat = id => { (ES.categoriasAgenda ||= {})[clave]={cat:id,en:Date.now()}; guardar(); closeSheet(); renderAg(); };
+  sel.closest('#sheet-body').querySelector('[data-close]').onclick=closeSheet;
+  $('#ag-cat-ok').onclick=() => guardarCat(sel.value);
+  $('#ag-cat-nueva').onclick=() => csEditorCategoria(editor,{alGuardar:c=>guardarCat(c.id),alCancelar:()=>editor.replaceChildren()});
+}
 function agEtqCat(it) { return exCuentaEtq(it, agEtqCat0(it)); }   // 2.21.6 (C) · «examen en N días»
 function agEtqCat0(it) {
   const base = agEtiqueta(it);
@@ -29652,7 +29740,7 @@ function agRkMapa(its) {
   agRkC = { its, m: new Map(L.map((it, i) => [it.id, i + 1])) };
   return agRkC.m;
 }
-function agRkHtml(it, its) { if (it.tipo === 'habito') return hbNumeroVisual(HT().habits.find(h => h.id === it.ref)); return '<span class="og-rk ag-rk" aria-hidden="true"></span>'; }   // 2.21.7 (R) · el puesto lo pone agNumerar
+function agRkHtml(it, its) { return '<span class="og-rk ag-rk" aria-hidden="true"></span>'; }   // 2.21.7 (R) · el puesto lo pone agNumerar
 // 2.21.7 (R) · «El número a la izquierda no indicaría la prioridad, sino solo el orden»: 1, 2, 3… de arriba abajo, como se ve.
 function agNumerar() {
   if (!agW) return;
@@ -32637,6 +32725,17 @@ agStyle.textContent += `
   .asa-visual { touch-action: none; user-select: none; cursor: grab; color: var(--muted); background: transparent; border: 0; font: inherit; font-size: 1.15rem; min-height: 44px; min-width: 32px; padding: 0 4px; }
   .asa-visual:active { cursor: grabbing; }
   .ag-sub { display: flex; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); }
+  .ag-rut-dia summary {cursor:pointer;padding:12px 0;} .ag-rut-dia summary small {margin-inline-start:8px;color:var(--muted);} .ag-rut-dia ol {padding-inline-start:26px;}
+  @media(max-width:600px) {
+    .ag-lista .ag-rut-ex .ag-sub {display:grid;grid-template-columns:28px 28px minmax(0,1fr) 36px;column-gap:5px;padding-block:6px;}
+    .ag-sub > .hb-paso-num {grid-area:1/1;align-self:start;}
+    .ag-sub > .ag-box {grid-area:1/2;}
+    .ag-sub > .t {grid-area:1/3;}
+    .ag-sub > .ag-sub-cat {grid-area:1/4;}
+    .ag-sub > .ag-pil {grid-column:3/-1;justify-self:start;}
+    .ag-lista .ag-rut-ex .ag-sub > .t > :is(div,small) {display:block;overflow:visible;white-space:normal;}
+  }
+  .ag-sub-cat {min-width:32px;min-height:44px;} .ag-sub-cat svg {width:15px;height:15px;}
   .ag-sub:first-child { border-top: 0; }
   .ag-sub > .t { flex: 1; min-width: 0; cursor: pointer; }
   .ag-it .ag-sub > .t > div { font-size: .95rem; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.3; }
@@ -32772,7 +32871,7 @@ function agUnaHoy(its) {
   const dia = agdHoyNavHtml(`<p class="paso">${esc(cap(fechaLarga(today())))}</p>`);
   agW.innerHTML = `${dia}${agcSegHtml(true)}<section class="ag-una" aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
     ${it ? `<div class="ag-una-cab"><span>Paso ${its.length - pendientes.length + 1} de ${its.length}</span>${editable ? `<button type="button" class="link" id="ag-una-h" aria-label="Cambiar hora · ${esc(hora)}">${esc(hora)}</button>` : `<span>${esc(hora)}</span>`}</div>
-    <h2 id="ag-una-t" tabindex="-1">${esc(nombre)}</h2>${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
+    <h2 id="ag-una-t" tabindex="-1">${esc(nombre)}</h2><small>${esc(agCategoriaTexto(it))}</small>${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
     <div class="ag-una-acciones"><button type="button" class="primary" data-foco="hecho">${ejercicios ? (ejercicios.ej ? 'Anotar · ' + exEj(ejercicios.ej) : 'Anotar ejercicios') : 'Hecho'}</button>${conExamen ? '<button type="button" class="outline" id="ag-una-examen">Modo examen</button>' : it.tipo === 'evento' ? '' : agEmpBtn(it)}
     <button type="button" class="link" id="ag-una-ficha">Ver detalles</button></div>`
     : `<h2 id="ag-una-t" tabindex="-1">${its.length ? 'Completaste las actividades de hoy' : 'Tu agenda de hoy está vacía'}</h2>`}
@@ -32863,7 +32962,7 @@ function agcHtml(E, hijo, o = {}) {
     const lbl = `${e.etq || agcNombre(e.tk)}: ${e.t}. ${cuando}${e.cad ? `, después de ${e.cad}` : ''}${e.ok ? '. Hecha' : ''}${e.lock ? '. Fijo' : ''}${e.meta ? '. Con meta' : ''}`;
     return `<div class="agc-s agc-t-${e.tk}${e.ok ? ' ok' : ''}${e.lock ? ' lock' : ''}${e.meta ? ' meta' : ''}${hpx < 34 ? ' xs' : ''}${ancho ? ' w' : ''}${l2 ? ' l2' : ''}${estrecho ? ' n' : ''}" data-agc-it="${esc(e.id)}" data-agc-min="${e.min}" style="height:${hpx}px">
       ${chk ? `<button type="button" class="agc-chk${e.ok ? ' on' : ''}" data-chk="${esc(e.id)}" aria-label="Hecha: ${esc(e.t)}" aria-pressed="${!!e.ok}"></button>` : ''}
-      <div class="agc-x"${e.open ? ` role="button" tabindex="0" data-open="${esc(e.id)}"` : ''} aria-label="${esc(lbl)}" title="${esc(lbl)}"><div class="agc-n"><span class="agc-l" aria-hidden="true">${agcLetra(e.tk)}</span>${e.meta && !estrecho ? '<span class="agc-m" aria-hidden="true">◎</span>' : ''}<span class="agc-tt">${esc(e.t)}</span>${agJornadaHtml(e.jornada)}</div><small aria-hidden="true">${e.meta && estrecho ? '◎ ' : ''}${esc(cuando)}${e.cad ? ` · después de ${esc(e.cad)}` : e.rut ? ` · ${esc(e.rut)}` : ''}</small></div>
+      <div class="agc-x"${e.open ? ` role="button" tabindex="0" data-open="${esc(e.id)}"` : ''} aria-label="${esc(lbl)}" title="${esc(lbl)}"><div class="agc-n"><span class="agc-l" aria-hidden="true">${agcLetra(e.tk)}</span>${e.meta && !estrecho ? '<span class="agc-m" aria-hidden="true">◎</span>' : ''}<span class="agc-tt">${esc(e.t)}</span>${agJornadaHtml(e.jornada)}</div><small aria-hidden="true">${e.meta && estrecho ? '◎ ' : ''}${esc([e.etq,cuando].filter(Boolean).join(' · '))}${e.cad ? ` · después de ${esc(e.cad)}` : e.rut ? ` · ${esc(e.rut)}` : ''}</small></div>
       ${pil ? `<span class="agc-pil">${e.pill}</span>` : ''}${rs ? `<span class="agc-rs" data-agc-rs="${esc(e.id)}" aria-hidden="true"></span>` : ''}</div>`;
   };
   const bloques = conH.map(u => {
@@ -32893,7 +32992,7 @@ function agcAgendaE(its, cadM) {
     // Un hábito de rutina cuyo anterior no está hoy en la agenda: su hora es la del primero (2.20.2), así que no se arrastra (como en la lista).
     let prevR = null; try { prevR = hijo.has(it.id) ? null : agHojaSinHora(it); } catch {}
     const ok = agHecho(it), lock = it.tipo === 'evento' || it.tipo === 'plan' || it.tipo === 'examen' || (it.tipo === 'bt' && !agcBtEditable(it)) || !!prevR, pil = agPildoraHtml(it, ok);
-    let etq = ''; try { etq = it.foco ? 'Bloque protegido' : agEtqRut(it, agEtqCat(it)); } catch {}
+    const etq = agCategoriaTexto(it);
     return { id: it.id, jornada: agJornada(it), t: it.foco ? agbFocoTitulo(it) : agTituloEst(it), h: it.h || '', min: agMinDe(it), tk: agcTipoDe(it), ok, lock, rs: true, meta: agcMeta(it),
       open: true, chk: it.tipo !== 'evento', pill: /data-tm-go/.test(pil) ? pil.replace(/^ · /, '') : '', cad: hijo.has(it.id) ? agTrasTxt(cadM.get(it.id)) : prevR ? `«${prevR.nombre}», que hoy no está` : '', etq, rut: agRutNombre(it) };
   });
@@ -33258,7 +33357,7 @@ const cdHab = id => (state.habits || []).find(x => x && x.id === id) || null;
 function cdAgOtroE(d) {
   const t = today(); let L = [];
   try { if (d < t) L = ES.agendaHist?.[d] || []; else { const P = planDia(d); L = P && Array.isArray(P.items) ? P.items : []; } } catch {}
-  return agVisibles(L).filter(it => it && it.t).map((it, i) => ({ id: 'cdo:' + i, jornada: agJornada(it), t: String(it.t), h: /^\d\d:\d\d$/.test(it.h || '') ? it.h : '', min: agMinDe(it), tk: agcTipoDe(it), ok: !!it.hecho, lock: true, rs: false, meta: false, open: false, chk: false, pill: '', cad: '', etq: '', rut: '' }));
+  return agVisibles(L).filter(it => it && it.t && it.tipo !== 'habito').map((it, i) => ({ id: 'cdo:' + i, jornada: agJornada(it), t: String(it.t), h: /^\d\d:\d\d$/.test(it.h || '') ? it.h : '', min: agMinDe(it), tk: agcTipoDe(it), ok: !!it.hecho, lock: true, rs: false, meta: false, open: false, chk: false, pill: '', cad: '', etq: agCategoriaTexto(it), rut: '' }));
 }
 // El día entero: E y hijo para agcHtml. Los hábitos llevan id 'cdh:ID'; el primero de una cadena lleva la hora (la de ese día o la suya).
 function cdArmar(d) {
@@ -33272,11 +33371,12 @@ function cdArmar(d) {
   let RK = new Map(); try { RK = hbRangoMapa(); } catch {}
   // La cadena se arma con todos los que tocan ese día, también los protegidos (como hbCadenaHoy en Hábitos); después se esconden los
   // protegidos sin hacer. Si el primero de una cadena queda escondido, el siguiente que se ve toma su hora (más lo que dura el escondido).
-  const T = (state.habits || []).filter(h => h && !h.rutina && !ya.has(h.id) && (!h.creado || h.creado <= d) && isSched(h, d))
+  const T = (state.habits || []).filter(h => h && !h.rutina && !ya.has(h.id) && !agQuitHabDia(d).has(h.id) && (!h.creado || h.creado <= d) && isSched(h, d))
     .sort((a, b) => (RK.get(a.id) ?? 1e7) - (RK.get(b.id) ?? 1e7));
   const H = T.filter(h => isDone(h, d) || !cdProt(h, d)), vis = new Set(H.map(h => h.id));
   let P = new Map(); try { P = hbCadenaRefs(T.map(h => h.id), hoy ? agQuitHab() : agQuitHabDia(d)); } catch {}
-  const durDe = h => { const pos = cdPos(d, h.id); return pos?.min || h.duracionesHora?.[h.horas?.[0]] || (h.modo === 'tiempo' ? Math.max(5, Math.round(+h.meta) || 15) : 15); };
+  const planHab = new Map((d > t ? agmFutItems(d) : []).filter(it => it.tipo === 'habito').map(it => [it.ref,it]));
+  const durDe = h => { const pos = cdPos(d, h.id); return planHab.get(h.id)?.min || pos?.min || h.duracionesHora?.[h.horas?.[0]] || (h.modo === 'tiempo' ? Math.max(5, Math.round(+h.meta) || 15) : 15); };
   const hmOk = x => /^\d\d:\d\d$/.test(x || ''), mas = (hm, m) => minToHm(Math.min(toMin(hm) + m, 23 * 60 + 55));
   for (const h of H) {
     let prev = '', p = P.get(h.id)?.p, suma = 0, oc = null, n = 0; const vistos = new Set([h.id]);
@@ -33284,7 +33384,7 @@ function cdArmar(d) {
     const hereda = !prev && oc ? oc : null, pos = cdPos(d, h.id), base = (h.horas || [])[0] || '';
     let deRaiz = '', siempreH = hmOk(base) ? base : '';
     if (hereda) { const rp = cdPos(d, hereda.id), rb = rp && rp.h ? rp.h : (hereda.horas || [])[0]; deRaiz = hmOk(rb) ? mas(rb, suma) : ''; const sb = (hereda.horas || [])[0]; siempreH = hmOk(sb) ? mas(sb, suma) : ''; }
-    const hh = prev ? '' : pos && pos.h ? pos.h : hereda ? deRaiz : hmOk(base) ? base : '';
+    const hh = planHab.get(h.id)?.h || (prev ? '' : pos && pos.h ? pos.h : hereda ? deRaiz : hmOk(base) ? base : '');
     const min = durDe(h);
     const mk = mark(h, d), salt = mk === 'skip' ? 'Hoy no' : mk === 'just' ? 'Justificado' : '';
     let rut = '', etq = 'Hábito', rel = 0;
@@ -33292,6 +33392,7 @@ function cdArmar(d) {
     try { rel = hbRelDia(h, d); } catch {}
     if (prev) hijo.set('cdh:' + h.id, 'cdh:' + prev);
     hab.set(h.id, { prev, base, min, rut, rel, hora: hh, hereda: !!hereda, siempreH, salt });
+    etq = agCategoriaTexto({tipo:'habito',ref:h.id});
     const etq2 = (rel ? `${etq} · relevancia ${rel}/5` : etq) + (salt ? ` · ${salt}` : '');   // «Hoy no» o justificado: cuenta como marcado, sin casilla
     E.push({ id: 'cdh:' + h.id, t: String(h.nombre || ''), h: hh, min, tk: 'habito', ok: isDone(h, d), lock: pasado, rs: true, meta: false, open: true, chk: hoy && !salt, pill: '', cad: prev ? String(cdHab(prev)?.nombre || '') : '', etq: etq2, rut });
   }
@@ -39662,7 +39763,6 @@ window.csdpOpc = { tocar: (id, d) => { const c = csGet(id); if (c) csdpTocar(c, 
 // - En la Agenda (vista de lista, hoy), al final de la fila de pestañas: «Hábitos 3/5 ›», un botón (no una pestaña) que lleva a Hábitos.
 //   Si en esa fila no cabe en la misma línea (o no hay pestañas), va justo encima de ella, a la derecha, en una línea que no se queda
 //   fija: la fila de pestañas queda como estaba (una línea, fija arriba al desplazar) y sus pestañas no cambian de alto.
-//   Los hábitos no vuelven a la lista ni a «Todo»: desde 2.21.4 (S) agVisible deja fuera los ítems de hábito y así sigue.
 // - En Hábitos, en la línea de «Mes de hábitos · Análisis»: «Agenda 1/2 ›», que lleva a la Agenda.
 // - El Atrás (el de la app, el del navegador o el del teléfono) después de uno de estos saltos vuelve a donde estabas, no a Inicio.
 // La cuenta de hábitos es la de la pestaña Hábitos hoy: cada hábito que toca hoy (también los de una rutina y los consolidados), sin
@@ -39797,8 +39897,7 @@ function nocheHorario(ahora, despertar) {
   const dia = new Date(ahora);
   if (madrugada) dia.setDate(dia.getDate() - 1);
   const laborable = dia.getDay() > 0 && dia.getDay() < 6;
-  if (!laborable && madrugada) return null;
-  return { dia: dayKey(dia), laborable, cerrado: laborable && (madrugada || minutos >= 1320) };
+  return { dia: dayKey(dia), laborable, cerrado: madrugada || minutos >= 1320 };
 }
 function nocheActual() { return vacActiva() ? null : nocheHorario(new Date(), state.enfoque?.sueno?.despertar); }
 function nocheGuardarLocal(exigirLocal) {
@@ -39899,7 +39998,7 @@ function nocheRevisarAlta() {
   if (!altas.length && !ejecuciones.length) return;
   // Los formularios abiertos antes de las 22:00 y las altas indirectas pasan aquí
   // antes de persistir o enviar. Cancelar revierte la operación sin anotarla.
-  if (altas.length && !nochePermitir(n)) {
+  if ((altas.length || (nocheGesto && ejecuciones.length)) && !nochePermitir(n)) {
     state = normalize(previo);
     setTimeout(() => { renderAll(); nochePintar(); }, 0);
     throw new DOMException('Registro nocturno cancelado.', 'AbortError');
@@ -39937,7 +40036,7 @@ function nochePintar() {
   if (!n) { nochePermiso = null; nocheRotulos(''); return; }
   if (nochePermiso && n.dia !== nochePermiso.dia) nochePermiso = null;
   franja.dataset.fase = !n.cerrado ? 'aviso' : nochePermiso ? 'permiso' : 'cierre';
-  const texto = n.cerrado ? (nochePermiso ? 'Jornada cerrada · puedes agregar con tu justificación.' : 'Jornada cerrada · puedes continuar y marcar lo que ya planeaste.') :
+  const texto = n.cerrado ? (nochePermiso ? 'Jornada cerrada · puedes agregar con tu justificación.' : 'Jornada cerrada · justifica para continuar.') :
     n.laborable ? 'Se acerca la hora de dormir · deja todo listo a las 10:00 p. m.' : 'Se acerca la hora de dormir.';
   const t = document.getElementById('noche-texto');
   if (t.textContent !== texto) t.textContent = texto;
@@ -39947,7 +40046,7 @@ function nochePintar() {
 function nocheAbrirPermiso(continuar) {
   const d = document.getElementById('noche-dialog');
   if (d.open) return;
-  d.innerHTML = '<form><h2 id="noche-titulo">Jornada cerrada</h2><p>Desde las 10:00 p. m., cada alta de esta noche queda registrada con tu justificación.</p><label for="noche-motivo">Justificación</label><textarea id="noche-motivo" required maxlength="500"></textarea><label for="noche-frase">Escribe «Soy responsable con mi tiempo»</label><input id="noche-frase" required autocomplete="off" spellcheck="false"><div class="dialog-actions"><button type="button" class="link">Cancelar</button><button class="primary">Continuar</button></div></form>';
+  d.innerHTML = '<form><h2 id="noche-titulo">Jornada cerrada</h2><p>Son las 10:00 p. m. o más tarde. Para seguir estudiando o registrar actividades esta noche, escribe tu motivo.</p><label for="noche-motivo">Justificación</label><textarea id="noche-motivo" required maxlength="500"></textarea><label for="noche-frase">Escribe «Soy responsable con mi tiempo»</label><input id="noche-frase" required autocomplete="off" spellcheck="false"><div class="dialog-actions"><button type="button" class="link">Cancelar</button><button class="primary">Continuar</button></div></form>';
   const form = d.firstElementChild, razon = form.querySelector('textarea'), frase = form.querySelector('input');
   form.oninput = () => { razon.setCustomValidity(''); frase.setCustomValidity(''); };
   form.querySelector('button[type=button]').onclick = () => d.close();
@@ -39984,13 +40083,24 @@ function nocheArrancar() {
     const n = nocheActual();
     if (!n?.cerrado || nochePermiso?.dia === n.dia) return;
     const etiq = (b.getAttribute('aria-label') || b.textContent || '').trim();
-    if (b.id !== 'noche-accion' && !/^(?:\+\s*|(?:crear|añadir|agregar|nuev[oa])\s+(?:(?:una?|otra?)\s+)?)(?:tarea|hábito|rutina|prioridad|meta|bloque|evento|iniciativa|categoría)(?:$|\s)/i.test(etiq)) return;
+    const actividad = b.matches('[data-chk],[data-ag-hecho-directo],[data-cad],[data-foco="empezar"],[data-foco="hecho"],[data-ex-comp],[data-anotar],[data-act="empezar"],#ag-una-examen,#ea-ok,#ai-q-go') ||
+      /^(?:▶|⏱|empezar|iniciar|reanudar|modo examen|marcar como hech|completar sesión|anotar ejercicios)/i.test(etiq);
+    if (!actividad && b.id !== 'noche-accion' && !/^(?:\+\s*|(?:crear|añadir|agregar|nuev[oa])\s+(?:(?:una?|otra?)\s+)?)(?:tarea|hábito|rutina|prioridad|meta|bloque|evento|iniciativa|categoría)(?:$|\s)/i.test(etiq)) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
     nocheAbrirPermiso(() => { if (b.isConnected && b.id !== 'noche-accion') b.click(); });
   }, true);
   // setTimeout al minuto exacto, más revalidación al volver del segundo plano.
-  let reloj;
-  const actualizar = () => { clearTimeout(reloj); nochePintar(); if (!document.hidden) reloj = setTimeout(actualizar, 60000 - Date.now() % 60000); };
+  let reloj, nocheAvisada = '';
+  const actualizar = () => {
+    clearTimeout(reloj); nochePintar();
+    if (document.hidden) return;
+    const n = nocheActual();
+    if (n?.cerrado && n.dia !== nocheAvisada && nochePermiso?.dia !== n.dia) {
+      nocheAvisada = n.dia;
+      nocheAbrirPermiso();
+    }
+    reloj = setTimeout(actualizar, 60000 - Date.now() % 60000);
+  };
   document.addEventListener('visibilitychange', actualizar);
   const observador = new MutationObserver(nochePintar);
   for (const p of nochePaneles()) observador.observe(p, { attributes: true, attributeFilter: ['open', 'hidden'] });
