@@ -16,6 +16,14 @@ def probar(browser, ancho):
             if r.request.url == APP else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-07T13:00:00Z')
     p.goto(APP)
+    # Un plan solo para mañana y el aviso automático de sueño dejan hoy sin agendar.
+    p.evaluate("""() => {
+      state.tareas.items.push({id:'solo-manana',titulo:'Salir mañana',fecha:'2026-12-08',
+        hora:'10:00',hecha:false,lista:'inbox'});
+      save();
+    }""")
+    p.reload()
+    assert 'Tu día no está agendado' in p.evaluate("window.agAlertaHtml('ini-agendar')")
     p.evaluate("""() => {
       const a = state.enfoque.agendaHoy;
       a.ocultos = ['sueno:bajar'];
@@ -30,6 +38,9 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    assert not p.evaluate('state.enfoque.agendaHoy.organizado')
+    assert p.evaluate("window.agAlertaHtml('ini-agendar') === ''")
+    expect(p.locator('#ag-usar-plan')).to_have_count(0)
     lista = p.locator('.ag-lista')
     fila = lista.locator('[data-id=turno1]')
     for nombre, ids in [('Mañana',[0,1]),('Tarde',[2,3]),('Noche',[4,5]),('Sin hora',[6])]:
