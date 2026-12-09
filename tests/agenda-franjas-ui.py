@@ -69,6 +69,39 @@ def probar(browser, ancho):
     editar.click()
     expect(nombre).to_have_value('19:00')
     panel.get_by_role('button',name='Cancelar').click()
+    # Dos categorías pueden seguir activas al recargar.
+    lista.locator('[data-ag-pest=otro]').click()
+    p.reload()
+    for categoria in ['otro', 'tarea']:
+        expect(lista.locator(f'[data-ag-pest={categoria}]')).to_have_attribute('aria-pressed','true')
+    lista.locator('[data-ag-pest=tarea]').click()
+    lista.locator('[data-ag-pest=otro]').click()
+    expect(lista.locator('.ag-it')).to_have_count(0)
+    for nombre in ['Mañana','Tarde','Noche']:
+        expect(lista.get_by_role('region',name=nombre)).to_be_visible()
+    lista.locator('[data-ag-pest=tarea]').click()
+    tarea = lista.locator('[data-id=ag-uni]')
+    tarde = lista.get_by_role('region',name='Tarde')
+    tarea.locator('[data-asa-visual]').drag_to(tarde.locator('.ag-destino'))
+    expect(tarde.locator('[data-id=ag-uni]')).to_be_visible()
+    p.reload()
+    expect(tarde.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('15:00')
+    p.locator('#ag-cs-add').click()
+    expect(p.get_by_role('heading',name='Nueva meta de consistencia')).to_be_visible()
+    p.keyboard.press('Escape')
+    p.get_by_role('button',name='Notificaciones',exact=True).click()
+    expect(p.locator('#av-on')).to_be_visible()
+    p.locator('#av-ok').click()
+    expect(p.locator('#ag-dias [data-agp]')).to_have_count(7)
+    p.evaluate("""() => {
+      const t = state.enfoque.agendaHoy.fecha, ayer = Date.now() - 86400000;
+      state.enfoque.agendaHoy.organizado = 0;
+      state.enfoque.agendaDia = {[t]:{on:1,a:ayer,u:ayer}};
+      save();
+    }""")
+    p.reload()
+    expect(p.locator('#ag-usar-plan')).to_have_count(0)
+    assert p.evaluate("window.agAlertaHtml('ini-agendar') === ''")
     p.locator('[data-agd="1"]').first.click()
     editar.click()
     futura = panel.get_by_label('Hora de Preparar el informe')

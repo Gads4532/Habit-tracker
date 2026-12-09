@@ -176,22 +176,23 @@ public class AvisoReceptor extends BroadcastReceiver {
         if (id == null) id = "";
         long cuando = in.getLongExtra(EXTRA_CUANDO, 0);
         boolean dormir = "su|bajar".equals(id);
-        if ((!dormir && appVisible) || !permitidos(c) || enSilencio(c, cuando) || enSilencio(c, System.currentTimeMillis())) { quitarActiva(c, id); return; }
+        boolean agenda = id.startsWith("agenda|");
+        if ((!dormir && !agenda && appVisible) || !permitidos(c) || enSilencio(c, cuando) || enSilencio(c, System.currentTimeMillis())) { quitarActiva(c, id); return; }
         String titulo = in.getStringExtra(EXTRA_TITULO);
         String texto = in.getStringExtra(EXTRA_TEXTO);
         boolean sonido = in.getBooleanExtra(EXTRA_SONIDO, true);
         canales(c);
-        NotificationCompat.Builder b = new NotificationCompat.Builder(c, sonido ? CANAL : CANAL_SILENCIO)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(c, agenda ? "agenda" : sonido ? CANAL : CANAL_SILENCIO)
                 .setSmallIcon(R.drawable.ic_aviso)
                 .setContentTitle(titulo == null || titulo.isEmpty() ? c.getString(R.string.aviso_titulo) : titulo)
                 .setContentText(texto == null ? "" : texto)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(texto == null ? "" : texto))
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setCategory(agenda ? NotificationCompat.CATEGORY_REMINDER : NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(agenda ? NotificationCompat.VISIBILITY_PRIVATE : NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(abrirIntent(c, "ver", id, 1));
-        if (!id.startsWith("su|")) {
+        if (!agenda && !id.startsWith("su|")) {
             b.addAction(0, c.getString(R.string.aviso_hecho), abrirIntent(c, "hecho", id, 2))
                     .addAction(0, c.getString(R.string.aviso_mas5), abrirIntent(c, "mas5", id, 3));
         }
@@ -238,6 +239,7 @@ public class AvisoReceptor extends BroadcastReceiver {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
+        nm.createNotificationChannel(new NotificationChannel("agenda", "Agenda", NotificationManager.IMPORTANCE_DEFAULT));
         NotificationChannel a = new NotificationChannel(CANAL, c.getString(R.string.canal_temporizador), NotificationManager.IMPORTANCE_HIGH);
         a.setDescription(c.getString(R.string.canal_temporizador_desc));
         a.enableVibration(true);
