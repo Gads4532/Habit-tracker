@@ -82,7 +82,22 @@ def probar(browser, ancho):
     lista.locator('[data-ag-pest=tarea]').click()
     tarea = lista.locator('[data-id=ag-uni]')
     tarde = lista.get_by_role('region',name='Tarde')
-    tarea.locator('[data-asa-visual]').drag_to(tarde.locator('.ag-destino'))
+    asa = tarea.locator('[data-asa-visual]')
+    if ancho >= 1200:
+        asa.scroll_into_view_if_needed()
+        origen, hueco = asa.bounding_box(), tarde.locator('.ag-destino').bounding_box()
+        p.mouse.move(origen['x'] + origen['width']/2, origen['y'] + origen['height']/2)
+        p.mouse.down()
+        tarjeta = p.locator('.ag-tarjeta-arrastre')
+        expect(tarjeta).to_contain_text('Estudio universitario del día')
+        antes = tarjeta.bounding_box()
+        p.mouse.move(hueco['x'] + hueco['width']/2, hueco['y'] + hueco['height']/2, steps=8)
+        expect(tarjeta).to_contain_text('Tarde · 3:00 PM')
+        assert tarjeta.bounding_box()['x'] > antes['x']
+        p.mouse.up()
+        expect(tarjeta).to_have_count(0)
+    else:
+        asa.drag_to(tarde.locator('.ag-destino'))
     expect(tarde.locator('[data-id=ag-uni]')).to_be_visible()
     p.reload()
     expect(tarde.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('15:00')

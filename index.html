@@ -14678,6 +14678,10 @@ agStyle.textContent += `
   .ag-tablero > .ag-franja {min-width:0;margin:0;padding:10px;border:1px solid var(--line);border-radius:12px;}
   .ag-tablero .ag-fila-controles > [data-asa-visual] {min-width:44px;}
   .ag-tablero .ag-franja.ag-soltar {outline-offset:-2px;}
+  .ag-tarjeta-arrastre {position:fixed;inset:0 auto auto 0;z-index:9999;pointer-events:none;max-width:min(240px,80vw);padding:9px 14px;border:2px solid var(--accent);border-radius:12px;background:var(--bg);color:var(--text);box-shadow:0 6px 20px #0004;will-change:transform;}
+  .ag-tarjeta-arrastre strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ag-tarjeta-arrastre small {display:block;font-variant-numeric:tabular-nums;}
+  .ag-tablero .arr {opacity:.45;}
   .ag-destino {min-height:44px;padding:12px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;}
   .ag-franja.ag-soltar {outline:2px solid var(--accent);outline-offset:3px;}
   .ag-hora-fila {display:flex;flex-wrap:wrap;gap:6px;align-items:end;grid-column:3/-1;min-width:0;}
@@ -16747,22 +16751,22 @@ function agMoverPorFranja(form) {
     agW.querySelector(`.ag-tablero [aria-label="${franja}"]`)?.scrollIntoView({block:'nearest',inline:'center'});
   };
 }
+function agHoraDelHueco(seccion, vecinos, destino, total) {
+  const limites = AG_HORAS_FRANJA[seccion.getAttribute('aria-label')];
+  if (!limites) return '';
+  const prev = vecinos[destino-1], sig = vecinos[destino];
+  const anterior = prev && agArrPrevDe(prev), siguiente = sig && agArrNextDe(sig);
+  let inicio = toMin(limites[2]);
+  if (anterior?.h) inicio = toMin(anterior.h) + agMinDe(anterior);
+  else if (siguiente?.h) inicio = toMin(siguiente.h) - total;
+  if (siguiente?.h) inicio = Math.min(inicio,toMin(siguiente.h));
+  return minToHm(Math.max(toMin(limites[0]), Math.min(toMin(limites[1]), inicio)));
+}
 function agSoltarFranja(row, seccion, destino) {
   const pendientes = agPendientesFila(row);
   if (!pendientes.length) { toast('La hora de esta actividad es fija.'); return; }
-  const limites = AG_HORAS_FRANJA[seccion.getAttribute('aria-label')];
-  let hora = '';
-  if (limites) {
-    const vecinos = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row);
-    const prev = vecinos[destino-1], sig = vecinos[destino];
-    const anterior = prev && agArrPrevDe(prev), siguiente = sig && agArrNextDe(sig);
-    const total = pendientes.reduce((n,it) => n + agMinDe(it),0);
-    let inicio = toMin(limites[2]);
-    if (anterior?.h) inicio = toMin(anterior.h) + agMinDe(anterior);
-    else if (siguiente?.h) inicio = toMin(siguiente.h) - total;
-    if (siguiente?.h) inicio = Math.min(inicio,toMin(siguiente.h));
-    hora = minToHm(Math.max(toMin(limites[0]), Math.min(toMin(limites[1]), inicio)));
-  }
+  const vecinos = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row);
+  const hora = agHoraDelHueco(seccion,vecinos,destino,pendientes.reduce((n,it) => n + agMinDe(it),0));
   agHorarioGrupo(pendientes,hora);
   const filaId = r => r.dataset.rut ? 'rut:' + r.dataset.rut : r.dataset.id;
   const ids = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row).map(filaId);
@@ -16807,18 +16811,47 @@ function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranj
     let destino = inicio, y = y0, marca = null, raf = 0;
     const limpiar = () => { if (marca) { marca.style.removeProperty('box-shadow'); marca = null; } };
     const tablero = cont.closest('.ag-tablero');
+    const pendientes = cruza ? agPendientesFila(r) : [];
+    if (cruza && !pendientes.length) { toast('La hora de esta actividad es fija.'); return false; }
+    const duracion = pendientes.reduce((n,it) => n + agMinDe(it),0);
+    const flotante = document.createElement('div'), etiqueta = document.createElement('small');
+    if (tablero) {
+      flotante.className = 'ag-tarjeta-arrastre';
+      flotante.setAttribute('aria-hidden','true');
+      const titulo = document.createElement('strong');
+      titulo.textContent = r.querySelector('.ag-tema, :scope > .t > div')?.textContent || r.querySelector('[data-asa-visual]').ariaLabel;
+      flotante.append(titulo,etiqueta);
+      agW.append(flotante);
+    }
+    const moverVista = () => {
+      if (!tablero) return;
+      const izquierda = Math.max(4,Math.min(punteroX - 22,innerWidth - flotante.offsetWidth - 4));
+      const arriba = y > flotante.offsetHeight + 20 ? y - flotante.offsetHeight - 14 : y + 16;
+      flotante.style.transform = `translate3d(${izquierda}px,${arriba}px,0)`;
+    };
     const colocar = () => {
       if (cruza) {
         zona?.classList.remove('ag-soltar');
         zona = cont.getRootNode().elementFromPoint(punteroX,y)?.closest('.ag-franja');
         if (zona?.parentNode !== cont.parentNode) zona = null;
-        if (!zona) { limpiar(); return; }
+        if (!zona) { limpiar(); etiqueta.textContent = 'Fuera del tablero'; moverVista(); return; }
         if (zona !== cont) zona.classList.add('ag-soltar');
       }
       const candidatas = zona === cont ? otras : [...zona.querySelectorAll('.ag-it')];
       const i = candidatas.findIndex(row => { const b = row.getBoundingClientRect(); return y < b.top + b.height / 2; });
       destino = i < 0 ? candidatas.length : i; limpiar();
-      if (!candidatas.length || (zona === cont && destino === inicio)) return;
+      if (tablero) {
+        const misma = zona === cont && destino === inicio;
+        const hora = cruza && (misma ? pendientes[0].h : agHoraDelHueco(zona,candidatas,destino,duracion));
+        etiqueta.textContent = cruza ? [zona.getAttribute('aria-label'),hora && fmtHora(hora)].filter(Boolean).join(' · ') : `Paso ${destino+1}`;
+        moverVista();
+      }
+      if (!candidatas.length) {
+        marca = zona.querySelector('.ag-destino');
+        if (marca) marca.style.boxShadow = 'inset 0 3px var(--accent)';
+        return;
+      }
+      if (zona === cont && destino === inicio) return;
       marca = candidatas[Math.min(destino, candidatas.length - 1)];
       marca.style.boxShadow = destino === candidatas.length ? 'inset 0 -3px var(--text)' : 'inset 0 3px var(--text)';
     };
@@ -16835,8 +16868,8 @@ function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranj
       if (dy && r.isConnected) { const pre = sc.scrollTop; sc.scrollTop += dy; if (pre !== sc.scrollTop) colocar(); }
       raf = requestAnimationFrame(borde);
     };
-    cont.dataset.arrVisual = '1'; r.classList.add('arr'); raf = requestAnimationFrame(borde);
-    return {mv(x2,y2) { punteroX = x2; y = y2; colocar(); }, fin(ok) { cancelAnimationFrame(raf); limpiar(); delete cont.dataset.arrVisual; r.classList.remove('arr'); zona?.classList.remove('ag-soltar');
+    cont.dataset.arrVisual = '1'; r.classList.add('arr'); colocar(); raf = requestAnimationFrame(borde);
+    return {mv(x2,y2) { punteroX = x2; y = y2; colocar(); }, fin(ok) { cancelAnimationFrame(raf); flotante.remove(); limpiar(); delete cont.dataset.arrVisual; r.classList.remove('arr'); zona?.classList.remove('ag-soltar');
       if (!ok || !r.isConnected || !zona) return;
       if (zona === cont) aceptar(r, filas, destino);
       else soltarFranja(r, zona, destino); }};
