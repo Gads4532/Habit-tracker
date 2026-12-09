@@ -80,6 +80,7 @@ def probar(browser, ancho):
     expect(grafico).to_contain_text("11:50 PM–12:15 AM (+1 día)")
     p.locator('[data-agc-vista="lista"]').first.click()
     for item in [fila, estudio]:
+        item.scroll_into_view_if_needed()
         caja = item.bounding_box()
         assert caja["x"] >= 0 and caja["x"] + caja["width"] <= ancho + 1
     # Un paso guardado por versiones anteriores sigue disponible para asignarle hora.

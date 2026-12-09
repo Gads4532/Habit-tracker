@@ -40,6 +40,7 @@
     -webkit-font-smoothing: antialiased; }
   main { max-width: 520px; margin: 0 auto; padding-block: 48px calc(24px + env(safe-area-inset-bottom, 0px));
     padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  main:has(> #view-agenda:not([hidden])) {max-width:1440px;}
   html, body { height:100%; min-height:0; overflow:hidden; }
   #marco-app { height:100%; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
   #noche-aviso { flex:none; }
@@ -14673,6 +14674,10 @@ agStyle.textContent += `
   .ag-est:has(.ag-jornada) > .ag-ex {grid-column:1/-1}
 `;
 agStyle.textContent += `
+  .ag-tablero {display:grid;grid-template-columns:repeat(4,minmax(min(255px,88%),1fr));gap:10px;overflow-x:auto;padding:4px 3px 12px;overscroll-behavior-x:contain;}
+  .ag-tablero > .ag-franja {min-width:0;margin:0;padding:10px;border:1px solid var(--line);border-radius:12px;}
+  .ag-tablero .ag-fila-controles > [data-asa-visual] {min-width:44px;}
+  .ag-tablero .ag-franja.ag-soltar {outline-offset:-2px;}
   .ag-destino {min-height:44px;padding:12px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;}
   .ag-franja.ag-soltar {outline:2px solid var(--accent);outline-offset:3px;}
   .ag-hora-fila {display:flex;flex-wrap:wrap;gap:6px;align-items:end;grid-column:3/-1;min-width:0;}
@@ -14813,7 +14818,7 @@ function agHorarioFila(it, nombre = agTituloEst(it)) {
   return `<form class="ag-hora-fila" data-horario="${esc(it.id)}">
     <label>Inicio<input name="inicio" type="time" required value="${esc(h)}" aria-label="Inicio de ${esc(nombre)}"></label>
     <label>Fin<input name="fin" type="time" required value="${fin}" aria-label="Fin de ${esc(nombre)}"></label>
-    <button class="link" hidden>Guardar</button></form>`;
+    <button class="link" type="button" data-mover-franja>Mover</button><button class="link" type="submit" hidden>Guardar</button></form>`;
 }
 function agCambiarHorario(it, hora, min) {
   if (min !== agMinDe(it)) agAsignarDuracion(it, min, today());
@@ -14828,7 +14833,8 @@ function agHorarioWire() {
     if (!it) continue;
     const {inicio, fin} = form.elements, dia = today(), horaOriginal = it.h || '', minOriginal = agMinDe(it);
     enlazarFin(inicio, fin, minOriginal);
-    form.oninput = () => { form.querySelector('button').hidden = false; };
+    form.querySelector('[data-mover-franja]').onclick = () => agMoverPorFranja(form);
+    form.oninput = () => { form.querySelector('[type=submit]').hidden = false; };
     form.onsubmit = ev => {
       ev.preventDefault();
       const actual = agPorId(form.dataset.horario);
@@ -14932,6 +14938,8 @@ function renderAg() {
   if (iniV && !conH.length && org0 && its.length) filas.push(nowL());   // 2.21.4 (S) · con la agenda vacía, la frase de arriba basta   // nada con hora: la línea, arriba de la lista
   const filasDia = ordenManual ? vistaOrdenada(claveVisual, ordV.filter(visE), claveFila) : agRutPorHora(ordV.filter(visE), RG);
   const horaFila = it => esLead(it) ? agRutHoraEf(RG.lead.get(it.id)) : it.h;
+  if (!iniV && !agcOn) filasDia.sort((a,b) => (horaFila(a) || '24:00').localeCompare(horaFila(b) || '24:00'));
+  const desplazamiento = agW.querySelector('.ag-tablero')?.scrollLeft || 0;
   const objs = objetivosActivos();
   const mananaCard = P ? `<button class="row" id="ag-man" style="border-top:1px solid var(--line)"><span class="dot" style="--c:var(--green)"></span><span class="t"><div>Mañana ya está organizado</div><small>${agVisibles(P.items).length} ${agVisibles(P.items).length === 1 ? 'cosa' : 'cosas'}${P.rana?.t ? ` · tu prioridad 1: ${esc(P.rana.t)}` : ''}${(P.items || []).some(i => i.foco) ? ' · con bloque protegido' : ''} · toca para verlo o cambiarlo</small></span><span class="tag">›</span></button>`
     : tarde ? `<button class="row" id="ag-man" style="border-top:1px solid var(--line)"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>Deja mañana organizado · 2 min</div><small>Al despertar ya sabrás qué hacer y a qué hora: decidirlo la víspera, en frío, ayuda a cumplirlo.</small></span><span class="tag">›</span></button>` : '';
@@ -14954,7 +14962,7 @@ function renderAg() {
       <p class="more"><button class="link" id="ag-obj-add">+ Objetivo</button>${ES.objetivos.some(o => o.hecho) ? ` · ${ES.objetivos.filter(o => o.hecho).length} cumplidos` : ''}</p>${window.mtAgendaHtml?.() || ''}</section>
     ${agbMananasHtml()}</details>
     ${agcOn ? (filasRuta.length ? `<div class="ag-lista">${filasRuta.map(fila).join('')}</div>` : '') + (bloquesCalendario.length || !filasRuta.length ? agcAgendaHtml(bloquesCalendario, A, cadM, org0) : '') : `<div class="ag-lista">${!iniV && its.length ? agEditarHorasBoton() : ''}${pestHtml}
-    ${!iniV ? (org0 && its.length ? nowL() : '') + agFranjasHtml(filasDia, filaE, horaFila, true) : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
+    ${!iniV ? (org0 && its.length ? nowL() : '') + `<div class="ag-tablero">${agFranjasHtml(filasDia, filaE, horaFila, true)}</div>` : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
     ${sinH.filter(visE).some(pendE) ? `<h3 style="margin-top:${filas.length ? 20 : 0}px">Sin hora</h3><div class="rows ag-rows-s">${sinH.filter(visE).filter(pendE).map(filaE).join('')}</div>${!agHorasOcultas() && agNotaHora() ? '<p class="meta">Toca «Poner hora»: con hora se cumple más.</p>' : ''}` : ''}
     ${agHechasHtml(ordV.filter(visE).filter(it => !pendE(it)), filaE, true)}`}
     ${ordV.length > 0 && !agLs('ag-desliza') ? '<p class="meta ag-desliza" id="ag-desliza">Desliza a la derecha para completar o a la izquierda para mover. <button class="link" id="ag-desliza-ok">Entendido</button></p>' : ''}
@@ -14971,6 +14979,8 @@ function renderAg() {
   agW.querySelector('[data-su-acc="horas"]')?.addEventListener('click', suHorasSheet);
   agW.querySelector('.ag-mas')?.addEventListener('toggle', e => agMasPoner(e.target.open));   // 2.19.1 · se recuerda abierto o cerrado
   agW.querySelectorAll('[data-ag-categoria]').forEach(b=>b.onclick=()=>{ const it=agPorId(b.dataset.agCategoria); if(it) agCategoriaEditar(it); });
+  const tablero = agW.querySelector('.ag-tablero');
+  if (tablero) tablero.scrollLeft = desplazamiento;
   agHorarioWire();
   for (const b of agW.querySelectorAll('[data-editar-paso]')) b.onclick = () => { const h = HT().habits.find(x => x.id === b.dataset.editarPaso); if (h) openForm(h); };
   agW.querySelectorAll('[data-ag-pest]').forEach(b => b.onclick = () => { const k = b.dataset.agPest; agPestPoner(k === 'todo' ? k : pest === 'todo' ? [k] : pest.includes(k) ? pest.filter(x => x !== k) : [...pest, k]); renderAg();   // 2.19 (P)
@@ -16651,12 +16661,7 @@ function agAWire(pTodo) {
     else if (L) for (const seccion of L.querySelectorAll('.ag-franja')) enlazarOrdenVisual(seccion, '.ag-it,.ag-sub', row => row.dataset.sub ? row.dataset.ref : row.dataset.rut ? 'rut:' + row.dataset.rut : row.dataset.id,
       row => row.dataset.sub ? hbClaveVisual(row.closest('.ag-rut').dataset.rut) : 'agenda:' + today(),
       (clave, ids) => {
-        if (clave.startsWith('rutina:')) ponerOrdenVista(clave, ids, hbVisuales(clave.slice(7)).map(h => h.id));
-        else {
-          const todos = agOrdenDia(agItems(), agCadenaMapa(agenda())), grupos = agRutGrupos(todos);
-          const base = [...new Set(todos.map(it => grupos.de.has(it.id) ? 'rut:' + grupos.de.get(it.id).r : it.id))];
-          ponerOrdenVista(clave, ids, vistaOrdenada(clave, base, x => x));
-        }
+        ponerOrdenVista(clave,ids,hbVisuales(clave.slice(7)).map(h => h.id));
         guardar(); renderAg();
       }, agSoltarFranja);
   } catch (e) { console.warn('Arrastre', e); }   // 2.21.3 (A) · mantener pulsada y arrastrar: cambia la hora (o la quita en «Sin hora»)
@@ -16699,27 +16704,73 @@ function agLpWire(cont) {
 // ====================================================================
 window.arrEspera = null;   // (window: también la usa el calendario, en otro ámbito)
 addEventListener('scroll', () => { const f = window.arrEspera; if (f) { window.arrEspera = null; try { f(); } catch {} } }, { capture: true, passive: true });
-function agSoltarFranja(row, seccion, y) {
-  const grupo = row.dataset.rut ? agRutGrupos(agRutItems(row.dataset.rut)).de.get(row.dataset.id)?.ms || [] : [agPorId(row.dataset.id)];
-  const pendientes = grupo.filter(it => it && !agHecho(it) && !agSaltado(it));
-  if (!pendientes.length || pendientes.some(it => ['bt','evento','plan','examen'].includes(it.tipo))) {
-    toast('La hora de esta actividad es fija.'); return;
-  }
-  const nombre = seccion.getAttribute('aria-label');
-  const limites = {'Mañana':[0,719,540], 'Tarde':[720,1139,900], 'Noche':[1140,1439,1200]}[nombre];
-  let minuto = 0;
-  if (limites) {
-    const vecinos = [...seccion.querySelectorAll('.ag-it')];
-    const siguiente = vecinos.find(r => y < r.getBoundingClientRect().top + r.offsetHeight / 2);
-    const vecino = siguiente || vecinos.at(-1);
-    const it = vecino && agPorId(vecino.querySelector('[data-horario]')?.dataset.horario || vecino.dataset.id);
-    minuto = it?.h ? toMin(it.h) + (siguiente ? -agMinDe(pendientes[0]) : agMinDe(it)) : limites[2];
-    minuto = Math.max(limites[0], Math.min(limites[1], minuto));
-  }
+const AG_HORAS_FRANJA = {
+  'Mañana':['00:00','11:59','09:00'],
+  'Tarde':['12:00','18:59','15:00'],
+  'Noche':['19:00','23:59','20:00']
+};
+function agPendientesFila(row) {
+  const grupo = row.dataset.rut ? agRutGrupos(agRutItems(row.dataset.rut)).de.get(row.dataset.id)?.ms || [] : [agPorId(row.dataset.sub || row.dataset.id)];
+  return grupo.filter(it => it && !agHecho(it) && !agSaltado(it) && !['bt','evento','plan','examen'].includes(it.tipo));
+}
+function agHorarioGrupo(pendientes, hora) {
+  let minuto = hora ? toMin(hora) : 0;
   for (const it of pendientes) {
-    agCambiarHorario(it, limites ? minToHm(minuto % 1440) : '', agMinDe(it));
+    agCambiarHorario(it, hora ? minToHm(minuto % 1440) : '', agMinDe(it));
     minuto += agMinDe(it);
   }
+}
+function agMoverPorFranja(form) {
+  const row = form.closest('.ag-sub,.ag-it'), dia = today(), actual = agFranja(form.elements.inicio.defaultValue);
+  showSheet(`<form id="ag-mover-franja" data-sin-hecho><h2>Mover a otra franja</h2>
+    <div class="chips" role="group" aria-label="Franja">${Object.keys(AG_HORAS_FRANJA).filter(n => n !== actual).map(n => `<button type="button" class="chip" data-franja="${n}" aria-pressed="false">${n}</button>`).join('')}</div>
+    <div class="field" hidden><label>Hora de inicio<input type="time" name="hora" required disabled></label></div>
+    <div class="actions"><button type="button" class="link">Cancelar</button><button type="submit" class="primary" disabled>Mover</button></div></form>`);
+  const editor = $('#ag-mover-franja'), hora = editor.elements.hora;
+  let franja = '';
+  editor.querySelector('.actions [type=button]').onclick = closeSheet;
+  for (const boton of editor.querySelectorAll('[data-franja]')) boton.onclick = () => {
+    franja = boton.dataset.franja;
+    for (const opcion of editor.querySelectorAll('[data-franja]')) {
+      opcion.classList.toggle('on',opcion === boton);
+      opcion.setAttribute('aria-pressed',String(opcion === boton));
+    }
+    hora.disabled = hora.closest('.field').hidden = editor.querySelector('[type=submit]').disabled = false;
+    [hora.min,hora.max,hora.value] = AG_HORAS_FRANJA[franja]; hora.focus();
+  };
+  editor.onsubmit = e => {
+    e.preventDefault();
+    if (dia === today() && agFranja(hora.value) === franja) {
+      agHorarioGrupo(agPendientesFila(row),hora.value); guardar();
+    }
+    closeSheet(); renderE(); renderAg();
+    agW.querySelector(`.ag-tablero [aria-label="${franja}"]`)?.scrollIntoView({block:'nearest',inline:'center'});
+  };
+}
+function agSoltarFranja(row, seccion, destino) {
+  const pendientes = agPendientesFila(row);
+  if (!pendientes.length) { toast('La hora de esta actividad es fija.'); return; }
+  const limites = AG_HORAS_FRANJA[seccion.getAttribute('aria-label')];
+  let hora = '';
+  if (limites) {
+    const vecinos = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row);
+    const prev = vecinos[destino-1], sig = vecinos[destino];
+    const anterior = prev && agArrPrevDe(prev), siguiente = sig && agArrNextDe(sig);
+    const total = pendientes.reduce((n,it) => n + agMinDe(it),0);
+    let inicio = toMin(limites[2]);
+    if (anterior?.h) inicio = toMin(anterior.h) + agMinDe(anterior);
+    else if (siguiente?.h) inicio = toMin(siguiente.h) - total;
+    if (siguiente?.h) inicio = Math.min(inicio,toMin(siguiente.h));
+    hora = minToHm(Math.max(toMin(limites[0]), Math.min(toMin(limites[1]), inicio)));
+  }
+  agHorarioGrupo(pendientes,hora);
+  const filaId = r => r.dataset.rut ? 'rut:' + r.dataset.rut : r.dataset.id;
+  const ids = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row).map(filaId);
+  ids.splice(destino,0,filaId(row));
+  const todos = agOrdenDia(agItems(),agCadenaMapa(agenda())), grupos = agRutGrupos(todos);
+  const base = [...new Set(todos.map(it => grupos.de.has(it.id) ? 'rut:' + grupos.de.get(it.id).r : it.id))];
+  const clave = 'agenda:' + today();
+  ponerOrdenVista(clave,ids,vistaOrdenada(clave,base,x=>x));
   guardar(); renderE(); renderAg();
 }
 function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranja) {
@@ -16727,11 +16778,23 @@ function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranj
   const aceptar = (r, filas, destino) => {
     const ids = filas.map(id), antes = ids.indexOf(id(r));
     if (destino === antes || destino < 0 || destino >= ids.length) return;
+    if (soltarFranja && !r.dataset.sub) { soltarFranja(r,cont,destino); return; }
     ids.splice(antes, 1); ids.splice(destino, 0, id(r)); guardarOrden(grupo(r), ids);
   };
   cont.addEventListener('keydown', ev => {
     const asa = ev.target.closest('[data-asa-visual]'), dir = { ArrowUp: -1, ArrowDown: 1 }[ev.key];
-    if (!asa || !dir) return;
+    if (!asa) return;
+    const lateral = {ArrowLeft:-1, ArrowRight:1}[ev.key];
+    if (soltarFranja && lateral && !asa.closest('.ag-sub')) {
+      const zona = lateral < 0 ? cont.previousElementSibling : cont.nextElementSibling;
+      if (!zona) return;
+      ev.preventDefault();
+      const r = asa.closest(selector), key = id(r), raiz = cont.getRootNode();
+      soltarFranja(r,zona,zona.querySelectorAll('.ag-it').length);
+      for (const row of raiz.querySelectorAll(selector)) if (id(row) === key) { row.querySelector('[data-asa-visual]')?.focus(); break; }
+      return;
+    }
+    if (!dir) return;
     const r = asa.closest(selector), filas = filasDe(r), key = id(r), raiz = cont.getRootNode();
     ev.preventDefault(); aceptar(r, filas, filas.indexOf(r) + dir);
     for (const row of raiz.querySelectorAll(selector)) if (id(row) === key) { row.querySelector('[data-asa-visual]')?.focus({preventScroll:true}); break; }
@@ -16743,22 +16806,31 @@ function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranj
     let zona = cont, punteroX = x;
     let destino = inicio, y = y0, marca = null, raf = 0;
     const limpiar = () => { if (marca) { marca.style.removeProperty('box-shadow'); marca = null; } };
+    const tablero = cont.closest('.ag-tablero');
     const colocar = () => {
       if (cruza) {
         zona?.classList.remove('ag-soltar');
         zona = cont.getRootNode().elementFromPoint(punteroX,y)?.closest('.ag-franja');
         if (zona?.parentNode !== cont.parentNode) zona = null;
-        if (zona !== cont) { limpiar(); zona?.classList.add('ag-soltar'); return; }
+        if (!zona) { limpiar(); return; }
+        if (zona !== cont) zona.classList.add('ag-soltar');
       }
-      const i = otras.findIndex(row => { const b = row.getBoundingClientRect(); return y < b.top + b.height / 2; });
-      destino = i < 0 ? otras.length : i; limpiar();
-      if (destino === inicio) return;
-      marca = otras[Math.min(destino, otras.length - 1)];
-      marca.style.boxShadow = destino === otras.length ? 'inset 0 -3px var(--text)' : 'inset 0 3px var(--text)';
+      const candidatas = zona === cont ? otras : [...zona.querySelectorAll('.ag-it')];
+      const i = candidatas.findIndex(row => { const b = row.getBoundingClientRect(); return y < b.top + b.height / 2; });
+      destino = i < 0 ? candidatas.length : i; limpiar();
+      if (!candidatas.length || (zona === cont && destino === inicio)) return;
+      marca = candidatas[Math.min(destino, candidatas.length - 1)];
+      marca.style.boxShadow = destino === candidatas.length ? 'inset 0 -3px var(--text)' : 'inset 0 3px var(--text)';
     };
     const sc = ordScroller(cont);
     const borde = () => {
       const b = sc === document.scrollingElement || sc === document.documentElement ? {top:0,bottom:innerHeight} : sc.getBoundingClientRect();
+      if (cruza && tablero) {
+        const rect = tablero.getBoundingClientRect(), antes = tablero.scrollLeft;
+        if (punteroX < rect.left + 32) tablero.scrollLeft -= 9;
+        else if (punteroX > rect.right - 32) tablero.scrollLeft += 9;
+        if (antes !== tablero.scrollLeft) colocar();
+      }
       const dy = y < b.top + 40 ? -8 : y > b.bottom - 40 ? 8 : 0;
       if (dy && r.isConnected) { const pre = sc.scrollTop; sc.scrollTop += dy; if (pre !== sc.scrollTop) colocar(); }
       raf = requestAnimationFrame(borde);
@@ -16767,7 +16839,7 @@ function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranj
     return {mv(x2,y2) { punteroX = x2; y = y2; colocar(); }, fin(ok) { cancelAnimationFrame(raf); limpiar(); delete cont.dataset.arrVisual; r.classList.remove('arr'); zona?.classList.remove('ag-soltar');
       if (!ok || !r.isConnected || !zona) return;
       if (zona === cont) aceptar(r, filas, destino);
-      else soltarFranja(r, zona, y); }};
+      else soltarFranja(r, zona, destino); }};
   }});
 }
 window.enlazarOrdenVisual = enlazarOrdenVisual;
