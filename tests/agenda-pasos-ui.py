@@ -118,6 +118,7 @@ def probar(browser, ancho):
     p.locator("#cda-ok").click()
     assert p.evaluate("state.enfoque.agendaHoy.items.some(x=>x.h==='16:30' && x.t==='Ordenar mis apuntes')")
     p.reload()
+    p.locator(".ag-menu summary").click()
     p.locator("#ag-org").click()
     plan_hora = p.locator('[data-tl]').filter(visible=True).first
     plan_hora.fill("")
