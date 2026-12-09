@@ -13,12 +13,15 @@ def probar(browser, ancho):
     p.route('**/*', lambda r: r.fulfill(body=HTML, content_type='text/html') if r.request.url == APP else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-03T14:00:00Z')
     p.goto(APP)
-    ruta = p.evaluate("""() => {
-      const r=est.crear({nombre:'Parcial',materiaNombre:'Cálculo II',temas:['Integrales'],fecha:dayKey(addDays(new Date(),12)),metaTipo:'ej',metaEj:40,config:{diasAntes:14,ejDia:4}});
+    ruta = p.evaluate("""unidad => {
+      const r=est.crear({nombre:'Parcial',materiaNombre:'Cálculo II',temas:['Integrales'],fecha:dayKey(addDays(new Date(),12)),metaTipo:'ej',metaEj:40,config:{diasAntes:14,ejDia:4,unidadEj:unidad}});
       const b=r.plan.find(x=>x.tipo==='estudio') || r.plan[0];
       r.plan=[-1,1,2].map((v,i)=>({...b,id:r.id+':s'+i,d:dayKey(addDays(new Date(),v)),sn:i+1,tipo:'estudio'}));
       save(); return r.id;
-    }""")
+    }""", "documentos de ejercicios" if ancho == 390 else "")
+    p.reload()
+    if not p.locator('#ag-org').is_visible():
+        p.locator('.ag-menu summary').click()
     p.locator('#ag-org').click()
     p.locator('[data-turno]').first.fill('2')
     p.locator('[data-turno]').first.press('Tab')
@@ -31,6 +34,9 @@ def probar(browser, ancho):
     abrir = p.get_by_role('button',name='Modo examen',exact=True)
     abrir.click()
     empezar = p.get_by_role('button',name='Empezar examen',exact=True)
+    if ancho == 390:
+        expect(p.locator('#ex-total')).to_have_accessible_name('Cantidad de documentos de ejercicios')
+        expect(p.locator('#ex-limite')).to_have_accessible_name('Minutos máximos por documento de ejercicios')
     limite = p.locator('#ex-limite')
     expect(limite).to_have_value('')
     empezar.click()
