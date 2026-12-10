@@ -18,6 +18,9 @@ def probar(browser, sabado):
           const r=est.crear({materiaNombre:'Cálculo II',fecha:dayKey(addDays(new Date(),10)),metaTipo:'ej',minEjSesion:4});
           const b=r.plan.find(x=>x.tipo==='estudio'); b.d=today(); b.h='21:45'; save();
         }""")
+        p.reload()
+        if not p.locator('#ag-org').is_visible():
+            p.locator('.ag-menu summary').click()
         p.locator('#ag-org').click()
         p.locator('#op-ok').click()
         ruta=p.locator('.ag-it.ag-est').filter(has_text='Estudio para Cálculo II').first
@@ -38,6 +41,15 @@ def probar(browser, sabado):
     expect(p.locator('#noche-aviso')).to_have_attribute('data-fase','permiso')
     p.clock.fast_forward(61000)
     expect(modal).to_be_hidden()
+    expect(p.locator('#noche-aviso')).to_be_hidden()
+    p.reload()
+    expect(modal).to_be_hidden()
+    p.clock.fast_forward(3 * 3600000)
+    p.reload()
+    expect(modal).to_be_hidden()
+    expect(p.locator('#noche-aviso')).to_be_hidden()
+    p.clock.fast_forward(21 * 3600000)
+    expect(modal).to_be_visible()
     print('Fin de semana' if sabado else 'Cruce de las 22:00','justificación y continuación',flush=True)
     p.close()
 

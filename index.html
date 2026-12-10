@@ -962,7 +962,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.27';
+const APP_VERSION = '2.33.28';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1038,7 +1038,7 @@ function globalStats() {
 }
 let justDone = null;
 
-let nocheCopia = '', nochePermiso = null, nocheGesto = false;
+let nocheCopia = '', nocheGesto = false;
 let state = load();
 const open = new Set();
 // Ventana de silencio del dispositivo. Una vuelta efectiva descarta los recordatorios que ya pasaron.
@@ -1067,6 +1067,13 @@ function load() {
 }
 function normalize(s) {
   s ||= {};
+  // Las versiones anteriores solo conservaban el motivo junto a las altas tardías.
+  if (!s.permisoNocturno && s.altasNocturnas) {
+    for (const r of Object.values(s.altasNocturnas)) {
+      if (r?.motivo && typeof r.motivo === 'string' && r.dia > (s.permisoNocturno?.dia || ''))
+        s.permisoNocturno = { dia: r.dia, motivo: r.motivo };
+    }
+  }
   s.habits ||= []; s.log ||= {}; s.razones ||= {}; s.motivos ||= {}; delete s.notion;
   s.progreso ||= {}; s.timers ||= {};
   if ('logTarde' in s && (!s.logTarde || typeof s.logTarde !== 'object' || Array.isArray(s.logTarde))) delete s.logTarde;   // 2.22.5 (H)
@@ -2008,6 +2015,7 @@ function mergeStates(a, b) {
   const perId = (x, y) => { const o = {}; for (const k of new Set([...Object.keys(y), ...Object.keys(x)])) if (!dead.has(k)) o[k] = { ...y[k], ...x[k] }; return o; };
   const out = normalize({ ...older, ...newer });
   if (older.altasNocturnas || newer.altasNocturnas) out.altasNocturnas = { ...older.altasNocturnas, ...newer.altasNocturnas };
+  if ((older.permisoNocturno?.dia || '') > (out.permisoNocturno?.dia || '')) out.permisoNocturno = older.permisoNocturno;
   out.habits = byId(newer.habits, older.habits);
   { const A = new Map(older.habits.map(h => [h.id, h])), B = new Map(newer.habits.map(h => [h.id, h]));   // 2.22.8 (H) · la relevancia: la elegida (o quitada) más tarde, venga de la copia que venga
     out.habits = out.habits.map(h => { const x = A.get(h.id), y = B.get(h.id); if (!x || !y) return h; const w = (+x.relMod || 0) > (+y.relMod || 0) ? x : y; if ((+w.relMod || 0) <= (+h.relMod || 0)) return h; const o = { ...h, relMod: w.relMod }; if (w.rel) o.rel = w.rel; else delete o.rel; return o; }); }
@@ -6038,7 +6046,7 @@ async function gCalEventos(desde, hasta) {
 async function gCalCrear(a) {
   const n = nocheActual();
   if (n?.cerrado && !nochePermitir(n)) throw new DOMException('Registro nocturno cancelado.', 'AbortError');
-  const permiso = n?.cerrado ? { ...nochePermiso, en: Date.now() } : null;
+  const permiso = n?.cerrado ? { ...state.permisoNocturno, en: Date.now() } : null;
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const evento = await gCalFetch(CAL_API, { method: 'POST', body: JSON.stringify({ summary: a.titulo, location: a.lugar || undefined, description: a.descripcion || undefined,
     start: { dateTime: `${a.fecha}T${a.hora_inicio}:00`, timeZone }, end: { dateTime: `${a.hora_fin < a.hora_inicio ? dayKey(addDays(new Date(a.fecha + 'T12:00'),1)) : a.fecha}T${a.hora_fin}:00`, timeZone } }) });
@@ -40279,11 +40287,13 @@ function nocheInventario(s, gesto) {
   }
   return salida;
 }
-function nochePermitir(n) {
-  if (nochePermiso?.dia === n.dia) return true;
+function nochePermitir(n, guardando = false) {
+  if (state.permisoNocturno?.dia === n.dia) return true;
   const motivo = (window.prompt('Jornada cerrada. Justifica este registro tardío:') || '').trim();
   if (!motivo || !nocheFrase(window.prompt('Para continuar, escribe «Soy responsable con mi tiempo».'))) return false;
-  nochePermiso = { dia: n.dia, motivo: motivo.slice(0, 500) };
+  state.permisoNocturno = { dia: n.dia, motivo: motivo.slice(0, 500) };
+  // Durante save() la escritura ya está en curso. El calendario también llama desde fuera.
+  if (!guardando) save();
   return true;
 }
 function nocheRevisarAlta() {
@@ -40299,7 +40309,7 @@ function nocheRevisarAlta() {
   if (!altas.length && !ejecuciones.length) return;
   // Los formularios abiertos antes de las 22:00 y las altas indirectas pasan aquí
   // antes de persistir o enviar. Cancelar revierte la operación sin anotarla.
-  if ((altas.length || (nocheGesto && ejecuciones.length)) && !nochePermitir(n)) {
+  if ((altas.length || (nocheGesto && ejecuciones.length)) && !nochePermitir(n, true)) {
     state = normalize(previo);
     setTimeout(() => { renderAll(); nochePintar(); }, 0);
     throw new DOMException('Registro nocturno cancelado.', 'AbortError');
@@ -40307,7 +40317,7 @@ function nocheRevisarAlta() {
   const en = Date.now(), libro = state.altasNocturnas ||= {};
   // Un guardado puede crear varios registros. Cada uno queda identificado aunque
   // luego se edite, se borre o se combine el estado de dos dispositivos.
-  for (const titulo of altas) libro[crypto.randomUUID()] = { en, dia: n.dia, titulo, motivo: nochePermiso.motivo };
+  for (const titulo of altas) libro[crypto.randomUUID()] = { en, dia: n.dia, titulo, motivo: state.permisoNocturno.motivo };
   for (const titulo of ejecuciones) libro[crypto.randomUUID()] = { en, dia: n.dia, titulo, tipo: 'ejecucion' };
   nochePintar();
 }
@@ -40333,16 +40343,24 @@ function nochePaneles() {
 }
 function nochePintar() {
   const n = nocheActual(), franja = document.getElementById('noche-aviso');
-  franja.hidden = !n;
-  if (!n) { nochePermiso = null; nocheRotulos(''); return; }
-  if (nochePermiso && n.dia !== nochePermiso.dia) nochePermiso = null;
-  franja.dataset.fase = !n.cerrado ? 'aviso' : nochePermiso ? 'permiso' : 'cierre';
-  const texto = n.cerrado ? (nochePermiso ? 'Jornada cerrada · puedes agregar con tu justificación.' : 'Jornada cerrada · justifica para continuar.') :
+  const justificada = n?.cerrado && state.permisoNocturno?.dia === n.dia;
+  franja.hidden = !n || justificada;
+  if (!n || justificada) {
+    nocheRotulos('');
+    if (justificada) {
+      franja.dataset.fase = 'permiso';
+      const dialogo = document.getElementById('noche-dialog');
+      if (dialogo.open && dialogo.querySelector('#noche-motivo')) dialogo.close();
+    }
+    return;
+  }
+  franja.dataset.fase = n.cerrado ? 'cierre' : 'aviso';
+  const texto = n.cerrado ? 'Jornada cerrada · justifica para continuar.' :
     n.laborable ? 'Se acerca la hora de dormir · deja todo listo a las 10:00 p. m.' : 'Se acerca la hora de dormir.';
   const t = document.getElementById('noche-texto');
   if (t.textContent !== texto) t.textContent = texto;
   nocheRotulos(texto);
-  document.getElementById('noche-accion').hidden = !n.cerrado || !!nochePermiso;
+  document.getElementById('noche-accion').hidden = !n.cerrado;
 }
 function nocheAbrirPermiso(continuar) {
   const d = document.getElementById('noche-dialog');
@@ -40357,7 +40375,7 @@ function nocheAbrirPermiso(continuar) {
     if (!motivo) razon.setCustomValidity('Escribe tu justificación.');
     if (!nocheFrase(frase.value)) frase.setCustomValidity('Escribe la frase indicada.');
     if (!form.reportValidity()) return;
-    if (n?.cerrado) nochePermiso = { dia: n.dia, motivo };
+    if (n?.cerrado) { state.permisoNocturno = { dia: n.dia, motivo }; save(); }
     d.close(); nochePintar(); continuar?.();
   };
   d.showModal(); razon.focus();
@@ -40382,7 +40400,7 @@ function nocheArrancar() {
     if (!b || b.closest('#noche-dialog')) return;
     if (b.hasAttribute('data-historial-nocturno')) { ev.preventDefault(); ev.stopImmediatePropagation(); nocheHistorial(); return; }
     const n = nocheActual();
-    if (!n?.cerrado || nochePermiso?.dia === n.dia) return;
+    if (!n?.cerrado || state.permisoNocturno?.dia === n.dia) return;
     const etiq = (b.getAttribute('aria-label') || b.textContent || '').trim();
     const actividad = b.matches('[data-chk],[data-ag-hecho-directo],[data-cad],[data-foco="empezar"],[data-foco="hecho"],[data-ex-comp],[data-anotar],[data-act="empezar"],#ag-una-examen,#ea-ok,#ai-q-go') ||
       /^(?:▶|⏱|empezar|iniciar|reanudar|modo examen|marcar como hech|completar sesión|anotar ejercicios)/i.test(etiq);
@@ -40396,7 +40414,7 @@ function nocheArrancar() {
     clearTimeout(reloj); nochePintar();
     if (document.hidden) return;
     const n = nocheActual();
-    if (n?.cerrado && n.dia !== nocheAvisada && nochePermiso?.dia !== n.dia) {
+    if (n?.cerrado && n.dia !== nocheAvisada && state.permisoNocturno?.dia !== n.dia) {
       nocheAvisada = n.dia;
       nocheAbrirPermiso();
     }
