@@ -61,6 +61,9 @@ def probar(browser, ancho):
     expect(p.locator('.su-noche').first).to_be_visible()
     sueno.click()
     inicio = fila.locator('[name=inicio]')
+    for hora in [inicio, fila.locator('[name=fin]'), lista.locator('[data-id=turno3] time').first]:
+        assert hora.evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 20')
+        assert hora.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     inicio.fill('10:20')
     expect(fila.locator('[data-mover-franja]')).to_be_hidden()
     fila.get_by_role('button',name='Cancelar').click()
