@@ -436,6 +436,28 @@ public class MainActivity extends Activity {
     // que la página principal sea la app (enLaApp); lo de fuera se abre en otra app o en Chrome y no llega aquí.
     private class Puente {
         @JavascriptInterface
+        public void abrirConcentracion() {
+            if (!enLaApp) return;
+            runOnUiThread(() -> {
+                if (!enLaApp) return;
+                Intent bienestar = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.wellbeing");
+                if (bienestar != null) {
+                    try {
+                        startActivity(bienestar);
+                        return;
+                    } catch (ActivityNotFoundException | SecurityException ignored) {
+                        // Algunos fabricantes solo exponen Bienestar digital dentro de Ajustes.
+                    }
+                }
+                try {
+                    startActivity(new Intent(Settings.ACTION_SETTINGS));
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    aviso(getString(R.string.abrir_bienestar_manual));
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void guardar(String base64, String mime, String nombre) {
             if (!enLaApp) return;
             try { guardarBytes(Base64.decode(base64, Base64.DEFAULT), mime == null ? "application/octet-stream" : mime, nombre == null ? "archivo" : nombre); }
