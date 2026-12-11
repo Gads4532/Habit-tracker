@@ -16,6 +16,14 @@ def probar(browser, ancho):
             if r.request.url == APP else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-07T13:00:00Z')
     p.goto(APP)
+    # Un plan solo para mañana y el aviso automático de sueño dejan hoy sin agendar.
+    p.evaluate("""() => {
+      state.tareas.items.push({id:'solo-manana',titulo:'Salir mañana',fecha:'2026-12-08',
+        hora:'10:00',hecha:false,lista:'inbox'});
+      save();
+    }""")
+    p.reload()
+    assert 'Tu día no está agendado' in p.evaluate("window.agAlertaHtml('ini-agendar')")
     p.evaluate("""() => {
       const a = state.enfoque.agendaHoy;
       a.ocultos = ['sueno:bajar'];
@@ -30,12 +38,36 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    assert not p.evaluate('state.enfoque.agendaHoy.organizado')
+    assert p.evaluate("window.agAlertaHtml('ini-agendar') === ''")
+    expect(p.locator('#ag-usar-plan')).to_have_count(0)
     lista = p.locator('.ag-lista')
     fila = lista.locator('[data-id=turno1]')
     for nombre, ids in [('Mañana',[0,1]),('Tarde',[2,3]),('Noche',[4,5]),('Sin hora',[6])]:
         grupo = lista.get_by_role('region',name=nombre,exact=True)
         for i in ids:
             expect(grupo.locator(f'[data-id=turno{i}]')).to_be_visible()
+    p.get_by_role('button',name='Ver actividades ↓',exact=True).click()
+    expect(lista.locator('.ag-tablero')).to_be_focused()
+    herramientas = p.get_by_role('group',name='Herramientas de la agenda')
+    expect(herramientas).to_be_visible()
+    dias = herramientas.get_by_role('button',name='Agendar otros días')
+    expect(p.locator('#ag-util-dias')).to_be_hidden()
+    dias.click()
+    expect(p.locator('#ag-dias [data-agp]').first).to_be_visible()
+    dias.click()
+    expect(p.locator('#ag-util-dias')).to_be_hidden()
+    expect(p.locator('.su-noche').first).to_be_visible()
+    inicio = fila.locator('[name=inicio]')
+    for hora in [inicio, fila.locator('[name=fin]'), lista.locator('[data-id=turno3] time').first]:
+        assert hora.evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 20')
+        assert hora.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    inicio.fill('10:20')
+    expect(fila.locator('[data-mover-franja]')).to_be_hidden()
+    fila.get_by_role('button',name='Cancelar').click()
+    expect(inicio).to_have_value('11:59')
+    expect(fila.locator('[name=fin]')).to_have_value('12:24')
+    expect(fila.locator('[data-mover-franja]')).to_be_visible()
     titulo = fila.locator('.ag-tema')
     medidas = titulo.evaluate("""el => {
       const caja = el.getBoundingClientRect(), fila = el.closest('.ag-it').getBoundingClientRect();
@@ -56,7 +88,7 @@ def probar(browser, ancho):
     nombre.fill('19:00')
     panel.get_by_role('button',name='Cancelar').click()
     editar.click()
-    expect(nombre).to_have_value('11:59')
+    expect(nombre).to_have_value('00:00')
     nombre.fill('19:00')
     panel.get_by_label('Hora de Estudio universitario del día').fill('09:05')
     panel.get_by_role('button',name='Guardar horas').click()
@@ -69,6 +101,76 @@ def probar(browser, ancho):
     editar.click()
     expect(nombre).to_have_value('19:00')
     panel.get_by_role('button',name='Cancelar').click()
+    # Dos categorías pueden seguir activas al recargar.
+    lista.locator('[data-ag-pest=otro]').click()
+    p.reload()
+    for categoria in ['otro', 'tarea']:
+        expect(lista.locator(f'[data-ag-pest={categoria}]')).to_have_attribute('aria-pressed','true')
+    lista.locator('[data-ag-pest=tarea]').click()
+    lista.locator('[data-ag-pest=otro]').click()
+    expect(lista.locator('.ag-it')).to_have_count(0)
+    lista.get_by_role('button',name='Mostrar todo').click()
+    expect(lista.locator('[data-id=turno1]')).to_be_visible()
+    for nombre in ['Mañana','Tarde','Noche']:
+        expect(lista.get_by_role('region',name=nombre)).to_be_visible()
+    lista.locator('[data-ag-pest=tarea]').click()
+    tarea = lista.locator('[data-id=ag-uni]')
+    tarde = lista.get_by_role('region',name='Tarde')
+    asa = tarea.locator('[data-asa-visual]')
+    if ancho >= 1200:
+        asa.scroll_into_view_if_needed()
+        origen, hueco = asa.bounding_box(), tarde.locator('.ag-destino').bounding_box()
+        p.mouse.move(origen['x'] + origen['width']/2, origen['y'] + origen['height']/2)
+        p.mouse.down()
+        tarjeta = p.locator('.ag-tarjeta-arrastre')
+        expect(tarjeta).to_contain_text('Estudio universitario del día')
+        antes = tarjeta.bounding_box()
+        p.mouse.move(hueco['x'] + hueco['width']/2, hueco['y'] + hueco['height']/2, steps=8)
+        expect(tarjeta).to_contain_text('Tarde · 3:00 PM')
+        assert tarjeta.bounding_box()['x'] > antes['x']
+        p.mouse.up()
+        expect(tarjeta).to_have_count(0)
+    else:
+        asa.drag_to(tarde.locator('.ag-destino'))
+    expect(tarde.locator('[data-id=ag-uni]')).to_be_visible()
+    p.reload()
+    expect(tarde.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('15:00')
+    tablero = lista.locator('.ag-tablero')
+    columnas = tablero.locator('.ag-franja')
+    cajas = columnas.evaluate_all('xs => xs.map(x => x.getBoundingClientRect().toJSON())')
+    assert all(c['top'] == cajas[0]['top'] for c in cajas)
+    assert all(a['right'] <= b['left'] for a,b in zip(cajas,cajas[1:]))
+    if ancho >= 1200:
+        assert cajas[-1]['right'] <= ancho
+    tarea.get_by_role('button',name='Mover',exact=True).click()
+    mover = p.locator('#ag-mover-franja')
+    mover.get_by_role('button',name='Noche',exact=True).click()
+    hora = mover.get_by_label('Hora de inicio')
+    hora.fill('10:15')
+    mover.get_by_role('button',name='Mover',exact=True).click()
+    expect(mover).to_be_visible()
+    hora.fill('21:10')
+    mover.get_by_role('button',name='Mover',exact=True).click()
+    p.reload()
+    noche = lista.get_by_role('region',name='Noche')
+    expect(noche.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('21:10')
+    expect(noche.locator('[data-id=ag-uni] [name=fin]')).to_have_value('21:35')
+    p.locator('#ag-cs-add').click()
+    expect(p.get_by_role('heading',name='Nueva meta de consistencia')).to_be_visible()
+    p.keyboard.press('Escape')
+    p.get_by_role('button',name='Notificaciones',exact=True).click()
+    expect(p.locator('#av-on')).to_be_visible()
+    p.locator('#av-ok').click()
+    expect(p.locator('#ag-dias [data-agp]')).to_have_count(7)
+    p.evaluate("""() => {
+      const t = state.enfoque.agendaHoy.fecha, ayer = Date.now() - 86400000;
+      state.enfoque.agendaHoy.organizado = 0;
+      state.enfoque.agendaDia = {[t]:{on:1,a:ayer,u:ayer}};
+      save();
+    }""")
+    p.reload()
+    expect(p.locator('#ag-usar-plan')).to_have_count(0)
+    assert p.evaluate("window.agAlertaHtml('ini-agendar') === ''")
     p.locator('[data-agd="1"]').first.click()
     editar.click()
     futura = panel.get_by_label('Hora de Preparar el informe')
