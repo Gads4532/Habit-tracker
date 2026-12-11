@@ -962,7 +962,7 @@
 <script>
 const contenidoApp = document.getElementById('contenido-app');
 const KEY = 'habit-tracker-v1';
-const APP_VERSION = '2.33.30';
+const APP_VERSION = '2.33.31';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1628,7 +1628,7 @@ function nameForm() {
 const firstName = v => String(v || '').trim().split(/\s+/)[0] || '';
 // Días de la semana: 0 = lunes … 6 = domingo. Un hábito solo cuenta los días que elegiste.
 const wd = day => (new Date(day + 'T12:00').getDay() + 6) % 7;
-const isSched = (h, day) => (h.dias || ALL_DAYS).includes(wd(day));
+const isSched = (h, day) => (h.dias || ALL_DAYS).includes(wd(day)) || h.diasPuntuales?.[day] === true;
 const progressOf = (h, day) => state.progreso[h.id]?.[day] || 0;
 // Cronómetro: segundos acumulados más lo que corre desde `start`.
 const elapsedOf = h => { const t = state.timers[h.id]; return t ? t.acum + (t.start ? (Date.now() - t.start) / 1000 : 0) : 0; };
@@ -2017,6 +2017,11 @@ function mergeStates(a, b) {
   if (older.altasNocturnas || newer.altasNocturnas) out.altasNocturnas = { ...older.altasNocturnas, ...newer.altasNocturnas };
   if ((older.permisoNocturno?.dia || '') > (out.permisoNocturno?.dia || '')) out.permisoNocturno = older.permisoNocturno;
   out.habits = byId(newer.habits, older.habits);
+  const habitosAnteriores = new Map(older.habits.map(h => [h.id, h]));
+  for (const h of out.habits) {
+    const dias = habitosAnteriores.get(h.id)?.diasPuntuales;
+    if (dias) h.diasPuntuales = { ...dias, ...h.diasPuntuales };
+  }
   { const A = new Map(older.habits.map(h => [h.id, h])), B = new Map(newer.habits.map(h => [h.id, h]));   // 2.22.8 (H) · la relevancia: la elegida (o quitada) más tarde, venga de la copia que venga
     out.habits = out.habits.map(h => { const x = A.get(h.id), y = B.get(h.id); if (!x || !y) return h; const w = (+x.relMod || 0) > (+y.relMod || 0) ? x : y; if ((+w.relMod || 0) <= (+h.relMod || 0)) return h; const o = { ...h, relMod: w.relMod }; if (w.rel) o.rel = w.rel; else delete o.rel; return o; }); }
   out.log = perId(newer.log, older.log); out.razones = perId(newer.razones, older.razones);
@@ -14893,6 +14898,45 @@ function agHorarioWire() {
     };
   }
 }
+function agBotonHoraHabito() {
+  return '<button type="button" class="outline" data-hora-habito>Editar hora de hábitos</button>';
+}
+function agHoraHabito(dia, ref = '') {
+  const habitos = HT().habits.filter(h => !h.rutina && !h.archivado);
+  const filas = dia === today() ? agItems() : agmFilas(dia);
+  const h = habitos.find(x => x.id === ref) || habitos.find(x => filas.some(it => it.tipo === 'habito' && it.ref === x.id)) || habitos[0];
+  const fila = h && filas.find(it => it.tipo === 'habito' && it.ref === h.id);
+  const base = h && (fila || agHabFila(h, dia));
+  const activo = h && (!h.creado || h.creado <= dia) && !mark(h,dia) && !hbFuera(h,dia) && !isJust(h,dia);
+  showSheet(`<form id="ag-hab-hora" data-sin-hecho><h2>Editar hora de hábitos</h2>
+    <div class="field"><label for="ag-hab-dia">Día de la agenda</label><input id="ag-hab-dia" type="date" min="${today()}" max="${agpMax()}" value="${dia}" required></div>
+    ${h ? `<div class="field"><label for="ag-hab-elegir">Hábito</label><select id="ag-hab-elegir">${habitos.map(x => `<option value="${esc(x.id)}"${x.id === h.id ? ' selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></div>
+    ${activo ? `<div class="ag-intervalo"><label>Inicio<input name="inicio" type="time" required value="${esc(base.h || '')}"></label><label>Fin<input name="fin" type="time" required></label></div>
+    <p class="meta">${fila ? 'El cambio se aplica solo al día elegido.' : 'Se añadirá este hábito solo al día elegido.'}</p>` : '<p class="meta">Este hábito ya está registrado o no está disponible ese día.</p>'}` : '<p>Aún no tienes hábitos.</p>'}
+    <div class="actions"><button type="button" class="link" data-cerrar>Cerrar</button>${activo ? '<button type="submit" class="primary">Guardar para este día</button>' : ''}</div></form>`);
+  const form = $('#ag-hab-hora'), fecha = form.querySelector('#ag-hab-dia'), selector = form.querySelector('select');
+  fecha.onchange = () => { if (fecha.reportValidity()) agHoraHabito(fecha.value, h?.id); };
+  if (selector) selector.onchange = () => agHoraHabito(dia, selector.value);
+  form.querySelector('[data-cerrar]').onclick = closeSheet;
+  if (!activo) return;
+  const {inicio, fin} = form.elements;
+  enlazarFin(inicio, fin, agMinDe(base));
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (fecha.value !== dia || dia < today() || !validarFin(inicio.value, fin)) return;
+    const actual = HT().habits.find(x => x.id === h.id);
+    if (!actual || actual.archivado || mark(actual,dia) || hbFuera(actual,dia) || isJust(actual,dia)) { agHoraHabito(dia,h.id); return; }
+    const plan = dia === today() ? agenda() : agPlanDe(dia);
+    let it = plan.items.find(x => x.tipo === 'habito' && x.ref === h.id);
+    if (!isSched(actual,dia)) (actual.diasPuntuales ||= {})[dia] = true;
+    if (!it) { it = agHabFila(actual,dia); plan.items.push(it); }
+    if (agQuitado(plan,agQuitClave(it))) agQuitMarcar(plan,agQuitClave(it),false);
+    it.horaHoy = 1;
+    agAsignarHora(it,inicio.value,dia);
+    agAsignarDuracion(it,duracionIntervalo(inicio.value,fin.value),dia);
+    guardar(); closeSheet(); renderAg(); toast('Horario guardado para ' + fmtFecha(dia) + '.');
+  };
+}
 function agEditarHorasBoton() {
   return `<button type="button" class="link ag-editar-horas"><span aria-hidden="true">${icon('reloj')}</span>Editar horas</button>`;
 }
@@ -14994,6 +15038,7 @@ function renderAg() {
   const filasRuta = agcOn ? its.filter(it => agJornada(it)) : [];
   const bloquesCalendario = agcOn ? its.filter(it => !agJornada(it)) : [];   // 2.21 (K) · 2.22.0 (N) · Iniciativas, siempre en lista
   agW.innerHTML = `${iniV ? '' : `<div class="ag-utiles" role="group" aria-label="Herramientas de la agenda">
+      ${agBotonHoraHabito()}
       ${[['ag-util-smart','Objetivos SMART'],['ag-util-mananas','Mañanas protegidas'],['ag-util-dias','Agendar otros días']].map(([id,n]) =>
         `<button type="button" class="link" aria-controls="${id}" aria-expanded="${panelAbierto === id}">${n}</button>`).join('')}
       <button type="button" class="link" data-avisos-telefono>Notificaciones</button></div>
@@ -15046,6 +15091,7 @@ function renderAg() {
   for (const b of agW.querySelectorAll('[data-editar-paso]')) b.onclick = () => { const h = HT().habits.find(x => x.id === b.dataset.editarPaso); if (h) openForm(h); };
   agW.querySelectorAll('[data-ag-pest]').forEach(b => b.onclick = () => { const k = b.dataset.agPest; agPestPoner(k === 'todo' ? k : pest === 'todo' ? [k] : pest.includes(k) ? pest.filter(x => x !== k) : [...pest, k]); renderAg();   // 2.19 (P)
     const p = agW.querySelector('.ag-pest'); if (p && p.getBoundingClientRect().top <= 1) p.scrollIntoView({ block: 'start' }); agW.querySelector(`[data-ag-pest="${k}"]`)?.focus({ preventScroll: true }); });
+  agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(today()));
   agW.querySelector('.ag-editar-horas')?.addEventListener('click', () => agPanelHoras(today(), its));
   agW.querySelector('#ag-mover-lista')?.addEventListener('click', agMoverLista);
   agW.querySelector('#ag-add').onclick = () => agAddSheet('tarea');
@@ -15262,6 +15308,7 @@ function agdRender(d) {
   if (agdDicho !== d) { agdDicho = d; const r = agdResumen(d); agdDecir(d > today() ? agmDecir(d) : `${cap(agdLbl(d))}. ${agmPasDecir(d)}${r ? ` ${r}.` : ''}`); }
   agW.innerHTML = d > today() ? agmFuturoHtml(d) : agdPasadoHtml(d);   // 2.24.2 (M)
   agdWire(agW);
+  agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(d));
   agW.querySelector('.ag-editar-horas')?.addEventListener('click', () => agPanelHoras(d, agmFilas(d)));
   agW.querySelectorAll('[data-agc-vista]').forEach(b => b.onclick = () => { const v = b.dataset.agcVista; if (v === agcVista()) return; agcVistaPoner(v); agcScroll.agp = null; renderAg(); });   // «Lista | Calendario», el mismo de hoy
   const S = agW.querySelector('.agc'); if (S) { agcWire(S, agdCfg); agmCalWire(S, d); }   // el calendario, sin nada que mover
@@ -15672,6 +15719,7 @@ function agmFuturoHtml(d) {
     <p class="agd-solo" role="status">${L.length ? 'Lo agendado para ese día.' : 'Ese día aún está libre.'}</p>
     ${L.length ? agmPistaHtml(L, d, cal) : ''}
     ${L.length ? agcSegHtml() : ''}</div>
+    ${agBotonHoraHabito()}
     ${L.length && !cal ? agEditarHorasBoton() : ''}${cuerpo}
     <div class="actions agd-acc">${(() => { const n = L.filter(it => agmMovible(it, d)).length; return n > 1 ? `<button type="button" class="link agd-todo" data-agm-todo>Mover lo pendiente a… (${n})</button>` : ''; })()}<button type="button" class="link agm-org" data-agm-org="${esc(d)}">Organizar ese día</button></div></section>`;
 }
