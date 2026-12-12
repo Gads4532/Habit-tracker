@@ -3,20 +3,7 @@
 // calcula qué avisos tocan entre la última pasada y ahora, en la zona horaria de cada teléfono, y los envía con Web Push.
 // 2.12: como mucho 4 al día (2 a 8 en Ajustes), lo que no tiene hora va junto al empezar tus ventanas, nada durante el enfoque,
 // los eventos ni los bloques protegidos, y cada aviso da tu razón y una elección, sin XP ni imperativos (F8, F16, F21, F24).
-import webpush from 'web-push';
-
-const SUPA = 'https://vqxtxzmtrgsitgsxtvif.supabase.co';
-const VAPID_PUBLIC = 'BCkSUFWA-q7GyyocviKZMTzTPNMvWGUNO-G_js0Y9zvBo5DtHoALCHHQIu5SoWc9ML1xaIO9JdPiP_DNG_FMito';
-const KEY = process.env.SUPABASE_SERVICE_KEY, VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY;
-if (!KEY || !VAPID_PRIVATE) { console.log('Faltan los secretos SUPABASE_SERVICE_KEY o VAPID_PRIVATE_KEY: no se envía nada.'); process.exit(0); }
-webpush.setVapidDetails('https://gads4532.github.io/Habit-tracker/', VAPID_PUBLIC, VAPID_PRIVATE);
-
-const H = { apikey: KEY, 'Content-Type': 'application/json', ...(KEY.startsWith('eyJ') ? { Authorization: 'Bearer ' + KEY } : {}) };
-async function rest(path, opt = {}) {
-  const r = await fetch(`${SUPA}/rest/v1/${path}`, { ...opt, headers: { ...H, ...(opt.headers || {}) }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status} ${await r.text()}`);
-  return r.status === 204 || r.headers.get('content-length') === '0' ? null : r.json().catch(() => null);
-}
+import { pathToFileURL } from 'node:url';
 
 // ---------- Fechas en la zona horaria de cada teléfono
 // Un formateador por zona (crear uno por llamada costaba ~70 µs y se hacían miles por cuenta).
@@ -85,7 +72,7 @@ const masDias = (fecha, n) => new Date(Date.parse(fecha + 'T12:00Z') + n * 864e5
 const aMin = hm => +hm.slice(0, 2) * 60 + +hm.slice(3);
 const deMin = m => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const ts = x => typeof x === 'number' ? (x < 1e11 ? x * 1000 : x) : (Date.parse(x || '') || 0);
-const programado = (h, fecha) => (h.dias?.length ? h.dias : [0, 1, 2, 3, 4, 5, 6]).includes(wd(fecha));
+const programado = (h, fecha) => h.diasPuntuales?.[fecha] === true || !Array.isArray(h.dias) || h.dias.includes(wd(fecha));
 // 2.22.5 (W) · «N días por semana» (h.semana): con la semana (lunes a domingo) cumplida, el resto de la semana cuenta como protegido.
 const HST = new WeakMap();
 const semCumplida = (st, h, fecha) => {
@@ -129,11 +116,8 @@ function faseAviso(st, h, fecha) {
 }
 const FASE = new WeakMap();
 const faseDe = (st, h, fecha) => { let m = FASE.get(h); if (!m) FASE.set(h, m = new Map()); if (!m.has(fecha)) m.set(fecha, faseAviso(st, h, fecha)); return m.get(fecha); };
-// ¿Tocaba el aviso de esa hora ese día? (sin contar el tope ni el silencio)
-const tocaAviso = (st, h, hm, fecha) => !h.rutina && (!h.creado || h.creado <= fecha) && programado(h, fecha) && horasDe(h).includes(hm) && !protegido(h, fecha)
-  && !(h.retomar?.d === fecha && h.retomar.hora === hm) && faseDe(st, h, fecha);
 // La franja de un aviso abierto: la última hora del hábito que ya había pasado al abrirlo.
-const franjaDe = (h, fecha, t, tz) => { const hs = horasDe(h); let f = hs[0]; for (const hm of hs) if (aMs(fecha, hm, tz) <= t + 5 * 60000) f = hm; return f; };
+const franjaDe = (hs, fecha, t, tz) => { let f = hs[0]; for (const hm of hs) if (aMs(fecha, hm, tz) <= t + 5 * 60000) f = hm; return f; };
 // Un aviso ignorado 3 días seguidos en la misma franja se pausa (F16): salió de verdad ese día (dentro del tope, fuera de
 // los silencios y con su tipo encendido), no lo abriste y no marcaste el hábito en 30 min. Un día hecho a una hora que no
 // consta cuenta como útil; tras «Mover», «Dejarlo» o volver a encenderlo (h.avisoReinicio) se cuenta de nuevo.
@@ -145,7 +129,9 @@ function pausado(C, h, hm, fecha) {
   let n = 0;
   for (let i = 1, e = masDias(fecha, -1); i <= 21; i++, e = masDias(e, -1)) {
     if (e < desdeAv || (h.avisoReinicio && e < h.avisoReinicio) || (h.creado && e < h.creado)) break;
-    if (vacDiaSrv(st, e) || !tocaAviso(st, h, hm, e)) continue;   // 2.25.3 (VAC)
+    if (vacDiaSrv(st, e) || !programado(h, e) || (h.retomar?.d === e && h.retomar.hora === hm) || !faseDe(st, h, e)) continue;
+    const hs = horariosPasados(C, e).get(h.id)?.horas;
+    if (!hs?.includes(hm)) continue;
     const m = st.log?.[h.id]?.[e];
     if (m === 'skip' || m === 'just') continue;
     const slot = aMs(e, hm, tz);
@@ -155,7 +141,7 @@ function pausado(C, h, hm, fecha) {
       if (he < slot) continue;
       if (he - slot <= 30 * 60000) return false;
     }
-    if (abiertosDe(C, tag, e).some(t => franjaDe(h, e, t, tz) === hm)) return false;
+    if (abiertosDe(C, tag, e).some(t => franjaDe(hs, e, t, tz) === hm)) return false;
     if (!salio(C, e, tag + '@' + hm)) continue;
     if (++n >= 3) return true;
   }
@@ -274,7 +260,7 @@ function marcaMin(C, fecha, h) {
 function cadenaAg(C, fecha, items) {
   const H = habitosDe(C.st), hab = items.filter(it => it && it.tipo === 'habito' && !it.hist && !it.fantasma && typeof it.ref === 'string'), por = new Map(), prev = new Map();
   for (const it of hab) if (!por.has(it.ref)) por.set(it.ref, it);
-  for (const [r, x] of cadenaPrev(H, [...por.keys()])) { const it = por.get(r), p = por.get(x.p); if (it && p && p !== it) prev.set(it, p); }
+  for (const [r, x] of cadenaPrev(H, [...por.keys()])) { const it = por.get(r), p = por.get(x.p); if (it && !it.horaHoy && p && p !== it) prev.set(it, p); }
   const memo = new Map();
   const ef = (it, n) => { if (memo.has(it)) return memo.get(it); const p = prev.get(it); if (!p || n > 80) return hmOk(it.h) ? it.h : ''; memo.set(it, hmOk(it.h) ? it.h : '');
     const ph = ef(p, n + 1), mk = marcaMin(C, fecha, H.find(x => x.id === p.ref));
@@ -283,14 +269,43 @@ function cadenaAg(C, fecha, items) {
     const v = m === null ? '' : deMin(Math.min(m, 23 * 60 + 55)); memo.set(it, v); return v; };
   return items.map(it => prev.has(it) ? { ...it, h: ef(it, 0), cad: 1, prevRef: prev.get(it).ref } : it);
 }
-// Sin agenda: la misma cadena con los hábitos que tocan hoy (cada uno a su primera hora y con su duración). ref → { hm, previo }.
-function cadenaHoy(C, fecha, H, toca) {
-  const items = H.filter(x => !x.rutina && toca(x)).map(x => ({ tipo: 'habito', ref: x.id, h: horasDe(x)[0] || '', min: HAB_MIN(x) })), R = new Map();
-  for (const it of cadenaAg(C, fecha, items)) if (it.cad) R.set(it.ref, { hm: it.h, previo: H.find(x => x.id === it.prevRef) });
-  return R;
+// La agenda representa la primera hora del hábito. Moverla solo cambia esa cita de ese día.
+// Los pasos siguientes se recalculan a partir del inicio y la duración de cada fila.
+function horariosHabitos(C, fecha, H) {
+  const E = C.st.enfoque || {}, A = E.agendaHoy?.fecha === fecha ? E.agendaHoy : null;
+  const P = A?.organizado ? null : planDe(E, fecha);
+  const filas = new Map(), items = [], horarios = new Map();
+  for (const it of agendaDe0(C, fecha).items) {
+    if (it.tipo === 'habito' && !it.fantasma && !filas.has(it.ref)) filas.set(it.ref, it);
+  }
+  for (const h of H) {
+    if (h.rutina || h.archivado || (h.creado && h.creado > fecha) || !programado(h, fecha) || protegido(h, fecha)) continue;
+    const clave = 'habito:' + h.id;
+    // Quitar se guarda con fecha positiva y deshacer con fecha negativa. Gana la más reciente.
+    const marcas = [A?.quit?.[clave], P?.quit?.[clave], E.agQuitHist?.[fecha]?.[clave]];
+    const quit = marcas.reduce((a, b) => Math.abs(+b) > Math.abs(a) ? +b : a, 0);
+    if (quit > 0 || ['just', 'skip'].includes(C.st.log?.[h.id]?.[fecha])) continue;
+    const it = filas.get(h.id), horas = horasDe(h), base = horas[0] || '';
+    // hf es la hora original que vio la agenda. Una fila automática sigue la plantilla si esta cambió.
+    const fija = it?.horaHoy || it?.hist;
+    const movida = it && (fija || (!it.cad && it.h !== (it.hf ?? base))) && (it.h === '' || hmOk(it.h));
+    const inicio = movida ? it.h : base;
+    const min = +it?.min || +h.duracionesHora?.[base] || HAB_MIN(h);
+    items.push({ tipo: 'habito', ref: h.id, h: inicio, min, horaHoy: fija });
+    horarios.set(h.id, { horas: movida ? [...new Set([inicio, ...horas.slice(1)].filter(Boolean))].sort() : horas });
+  }
+  for (const it of cadenaAg(C, fecha, items)) {
+    if (it.cad) horarios.set(it.ref, { horas: it.h ? [it.h] : [], previo: H.find(x => x.id === it.prevRef) });
+  }
+  return horarios;
 }
-// 2.21.4 (S) · «La agenda tendrá lo que no sea habit tracker»: los ítems de hábito (de agendas guardadas antes) no cuentan; cada hábito
-// avisa por su propio horario (a su hora o, encadenado, a la hora efectiva de su cadena), una vez.
+// La pausa y la simulación deben consultar las mismas horas de ese día, incluso si se movió una cita.
+function horariosPasados(C, fecha) {
+  const M = C.horariosPasados;
+  if (!M.has(fecha)) M.set(fecha, horariosHabitos({ ...C, sim: true }, fecha, habitosDe(C.st)));
+  return M.get(fecha);
+}
+// Cada hábito lo avisa «Hora de cada hábito», nunca además «Agenda del día» diez minutos antes.
 const agendaDe = (C, fecha) => { const A = agendaDe0(C, fecha); A.items = (A.items || []).filter(it => it && it.tipo !== 'habito'); return A; };
 const agendaDe0 = (C, fecha) => {
   const E = C.st.enfoque || {}, A = E.agendaHoy?.fecha === fecha ? E.agendaHoy : null, P = planDe(E, fecha);
@@ -388,7 +403,7 @@ function jdLinea(C, fecha) {
   return `Sin votos desde ${dia}: una persona que ${cand.i.t.trim()}. ¿Dos minutos hoy?`;
 }
 // Resumen de la mañana: informa, sin XP ni imperativos. Lo borrado no sale y lo editado sale con su texto y su hora actuales.
-function resumen(C, fecha) {
+function resumen(C, fecha, horarios) {
   const st = C.st, E = st.enfoque || {}, L = [];
   const P = prioDe(E, fecha) || [];
   L.push(P.length ? `Prioridades: ${P.slice(0, 4).map((x, i) => `${i + 1}. ${x.t}`).join(' · ')}${P.length > 4 ? '…' : ''}` : 'Aún sin prioridades: van en el orden en que las harás.');
@@ -400,7 +415,7 @@ function resumen(C, fecha) {
   for (const x of ES.examenes.filter(x => x.dias <= 7).slice(0, 2)) L.push(`Examen de ${x.materia || x.nombre || 'estudio'}: ${x.dias === 0 ? 'hoy' : x.dias === 1 ? 'mañana' : `en ${x.dias} días`}${x.hora ? ' ' + alas(x.hora) : ''}`);
   const pl = acota(E.planes, 60).filter(p => !p.hecho && p.fecha === fecha);
   if (pl.length) L.push(`Planes: ${pl.map(p => `${p.titulo}${p.con ? ' con ' + p.con : ''} ${hora12(p.hora)}`).join(' · ')}`);
-  const hab = habitosDe(st).filter(h => !h.rutina && !h.graduado && (!h.creado || h.creado <= fecha) && programado(h, fecha) && !protegido(h, fecha));
+  const hab = habitosDe(st).filter(h => !h.graduado && horarios.has(h.id));
   if (hab.length) L.push(`Hábitos: ${hab.slice(0, 4).map(h => h.nombre).join(', ')}${hab.length > 4 ? '…' : ''}`);
   const tareas = acota(st.tareas?.items, 2000).filter(x => !x.hecha && x.fecha && x.fecha <= fecha);
   if (tareas.length) L.push(`Tareas para hoy: ${tareas.length}${tareas.some(x => x.fecha < fecha) ? ' (hay vencidas)' : ''}`);
@@ -446,10 +461,11 @@ function candidatos(C, fecha) {
   // Un hábito creado hoy: lo de antes de crearlo no salió (h.altaEn).
   const existia = (h, at) => !(delDia(ts(h.altaEn)) && ts(h.altaEn) > at);
   const en = hm => aMs(fecha, hm, tz);
+  const horarios = sim ? horariosPasados(C, fecha) : horariosHabitos(C, fecha, H);
   if (hayTipo('manana')) {
     const hm = hmOk(prefs.hora) ? prefs.hora : '07:30';
     if (!pausaFija(C, fecha, 'resumen@' + hm, ['resumen'], ['manana']))
-      out.push({ ...resumen(C, fecha), t: en(hm), clase: 2, franja: 'resumen@' + hm, apagar: APAGAR, vivo: at => tipoOn('manana', at) });
+      out.push({ ...resumen(C, fecha, horarios), t: en(hm), clase: 2, franja: 'resumen@' + hm, apagar: APAGAR, vivo: at => tipoOn('manana', at) });
   }
   if (hayTipo('habitos')) {
     // Plan para volver (F1): lo pediste tú, así que llega aunque el aviso normal esté quitado; se apaga con «Hora de cada hábito».
@@ -461,26 +477,17 @@ function candidatos(C, fecha) {
     }
     // Hábito a su hora, con sus fases (F21) y su pausa si no sirvió (F16). Nunca si confías en la señal o ya se graduó.
     // Una hora que se cambió hoy después de su aviso (h.horasAntes) sigue contando hasta el cambio.
-    const tocaHoy = x => !x.rutina && (!x.creado || x.creado <= fecha) && programado(x, fecha) && !protegido(x, fecha);
-    const enAgenda = new Set(prefs.agenda === false ? [] : agendaDe(C, fecha).items.filter(it => it.tipo === 'habito' && !it.hist && hmOk(it.h)).map(it => it.ref));
-    const CAD = cadenaHoy(C, fecha, H, tocaHoy);
     for (const h of H) {
-      if (h.rutina || (h.creado && h.creado > fecha) || !programado(h, fecha) || protegido(h, fecha) || !faseDe(st, h, fecha)) continue;
+      const horario = horarios.get(h.id);
+      if (!horario || !faseDe(st, h, fecha)) continue;
       if ((h.sinAviso || h.graduado) && !(ts(h.sinAvisoEn) > inicio)) continue;
       presupuesto(C);
-      // 2.20.2 · Encadenado: nunca a su hora propia. En la agenda avisa su ítem (a su hora efectiva); si no, un aviso a la hora efectiva.
-      const cad = CAD.get(h.id);
-      if (cad) {
-        const hm = cad.hm;
-        if (!hm || enAgenda.has(h.id) || (h.retomar?.d === fecha && h.retomar.hora === hm) || pausado(C, h, hm, fecha)) continue;
-        out.push({ t: en(hm), clase: 1, tag: 'h-' + h.id, franja: 'h-' + h.id + '@' + hm, title: `${h.nombre} · después de ${sinPunto(cad.previo?.nombre) || 'tu hábito anterior'}`, body: cuerpoHabito(h), url: './?v=hoy', apagar: 'No avisar este hábito', limite: 60,
-          vivo: at => tipoOn('habitos', at) && avisoOn(h, at) && existia(h, at) && pendienteHabito(h, at), duda: () => dudaHabito(h) });
-        continue;
-      }
-      const antes = acota(h.horasAntes, 12).filter(x => x.d === fecha && hmOk(x.hm) && +x.hasta > 0 && !horasDe(h).includes(x.hm)).slice(0, 6);
-      for (const [hm, hasta] of [...horasDe(h).map(x => [x, 0]), ...antes.map(x => [x.hm, +x.hasta])]) {
+      const { horas, previo } = horario;
+      const antes = previo ? [] : acota(h.horasAntes, 12).filter(x => x.d === fecha && hmOk(x.hm) && +x.hasta > 0 && !horas.includes(x.hm)).slice(0, 6);
+      for (const [hm, hasta] of [...horas.map(x => [x, 0]), ...antes.map(x => [x.hm, +x.hasta])]) {
         if ((h.retomar?.d === fecha && h.retomar.hora === hm) || pausado(C, h, hm, fecha)) continue;
-        out.push({ t: en(hm), clase: 1, tag: 'h-' + h.id, franja: 'h-' + h.id + '@' + hm, title: `${h.nombre} · tu espacio ${delas(hm)}`, body: cuerpoHabito(h), url: './?v=hoy', apagar: 'No avisar este hábito', limite: 60,
+        const detalle = previo ? `después de ${sinPunto(previo.nombre) || 'tu hábito anterior'}` : `tu espacio ${delas(hm)}`;
+        out.push({ t: en(hm), clase: 1, tag: 'h-' + h.id, franja: 'h-' + h.id + '@' + hm, title: `${h.nombre} · ${detalle}`, body: cuerpoHabito(h), url: './?v=hoy', apagar: 'No avisar este hábito', limite: 60,
           vivo: at => (!hasta || (pasado(at) && at < hasta)) && tipoOn('habitos', at) && avisoOn(h, at) && existia(h, at) && pendienteHabito(h, at), duda: () => dudaHabito(h) });
       }
     }
@@ -490,26 +497,21 @@ function candidatos(C, fecha) {
       out.push({ t: en(x.hm), clase: 1, tag: 'h-' + x.id, franja: 'h-' + x.id + '@' + x.hm, title: '', body: '', url: './?v=hoy', limite: 60, vivo: at => pasado(at) && at < +x.hasta && tipoOn('habitos', at), duda: () => true });
   }
   if (hayTipo('agenda')) {
-    // Agenda del día: 10 minutos antes de cada cosa con hora que siga pendiente. Planes y eventos tienen su propio aviso,
-    // y un hábito agendado a su hora de siempre lo gobierna su propio aviso (sus fases y su pausa): no se duplica.
+    // Agenda del día: 10 minutos antes de cada cosa con hora que siga pendiente. Hábitos y planes avisan por separado.
     const A = agendaDe(C, fecha), { fuente, vivoF, texto, horaDe, borradoEn } = fuentesAg(C, fecha);
     const pendienteAg = (it, at) => { const f = fuente(it);
       if (it.hist) return true;
-      if (it.tipo === 'habito') { const h = habito(it.ref); return h ? pendienteHabito(h, at) : sinMarca(['full', 'min'].includes(st.log?.[it.ref]?.[fecha]), at); }
       if (it.tipo === 'tarea') return !f?.hecha || (pasado(at) && !(+f.hechaEn > 0 && +f.hechaEn <= at));
       if (['ini', 'prio'].includes(it.tipo)) return !f?.hecho || (pasado(at) && !hechoAntes(f, at));
       return sinMarca(!!it.hecho, at); };
-    const dudaAg = it => it.hist ? !!it.hecho : it.tipo === 'habito' ? !!habito(it.ref) && dudaHabito(habito(it.ref)) : false;
-    const gobiernaHabito = (it, h) => { if (it.tipo !== 'habito' || prefs.habitos === false || it.cad) return false; const x = habito(it.ref);   // 2.20.2 · el encadenado lo avisa la agenda
-      return !!x && !x.rutina && !(x.creado && x.creado > fecha) && programado(x, fecha) && horasDe(x).includes(h); };
     for (const it of A.items) {
-      const h = horaDe(it), hb = it.tipo === 'habito' && !it.hist ? fuente(it) : null, borrada = it.enFuente && !fuente(it);
-      if (!hmOk(h) || ['evento', 'plan', 'cons', 'examen', 'sueno'].includes(it.tipo) || (borrada && !(borradoEn(it) > inicio)) || (hb && (hb.sinAviso || hb.graduado || protegido(hb, fecha))) || gobiernaHabito(it, h) || !menos(h, 10)) continue;
+      const h = horaDe(it), borrada = it.enFuente && !fuente(it);
+      if (!hmOk(h) || ['evento', 'plan', 'cons', 'examen', 'sueno'].includes(it.tipo) || (borrada && !(borradoEn(it) > inicio)) || !menos(h, 10)) continue;
       const org = +it.org || 0, min = +it.min || 0, fant = +it.fantasma || 0;
       // Un bloque protegido (F25) recuerda, además, que la app calla mientras dura.
       out.push({ t: en(menos(h, 10)), clase: 1, tag: 'ag-' + it.id, franja: 'ag-' + it.id, title: `${texto(it)}${min ? ` · ${min} min` : ''}`, body: `Si ${sonlas(h)}, entonces empiezo: No molestar y el teléfono lejos.${it.foco ? ' Los avisos de la app callan en este bloque.' : ''}`,
         url: './?v=agenda', apagar: APAGAR, hasta: en(h), vivo: at => (!fant || (pasado(at) && at < fant)) && tipoOn('agenda', at) && (actual(at) || !org || org < 1e11 || org <= at) && vivoF(it, at) && pendienteAg(it, at),
-        duda: () => dudaAg(it) });
+        duda: () => !!it.hist && !!it.hecho });
       if (it.tipo === 'bt') Object.assign(out[out.length - 1], { title: `${hora12(h)} · Bloque de tiempo · ${texto(it)}`, body: btCuerpoAviso(C, fuente(it) || it), url: './?v=bloques' });   // 2.16 (B)
     }
     // 2.14 · Estudio: un aviso de clase 1 por bloque de hoy con hora; la fuente es la ruta (su ítem de la agenda no avisa aparte). Tu razón y
@@ -531,8 +533,11 @@ function candidatos(C, fecha) {
     // cambio, como la hora borrada de un hábito, y nunca vuelve a salir (si volvió a esa hora antes de su aviso, cuenta el suyo).
     for (const x of EA) if (+x.hasta > 0 && !bloquesHoy.some(b => b.id === x.id && b.h === x.h && !(altaEst(b.id, b.h) > en(x.h))) && !pausaFija(C, fecha, 'est@' + x.h, ['est-' + x.id], ['agenda'], utilEst))
       out.push({ t: en(x.h), clase: 1, tag: 'est-' + x.id, franja: 'est@' + x.h, title: '', body: '', url: './?v=estudio', limite: 60, vivo: at => pasado(at) && at < +x.hasta && tipoOn('agenda', at), duda: () => true });
-    // A las 9:30, si el día no tiene hora (solo trae de vuelta a la app: cuenta como el único del día de ese tipo).
-    if (!pausaFija(C, fecha, 'agenda@09:30', ['agenda'], ['agenda'], e => (E.dias?.[e]?.agenda || 0) > 0))
+    // Igual que agDiaAgendado en la app: basta con una actividad con hora, aunque no se haya usado «Organizar mi día».
+    const confirmado = E.agendaRegla?.ev?.[fecha]?.r === 'ok' || E.agendaDia?.[fecha]?.on;
+    const conHora = [...horarios.values()].some(x => x.horas.length) || bloquesHoy.some(b => hmOk(b.h)) ||
+      A.items.some(it => !it.fantasma && vivoF(it) && hmOk(horaDe(it)) && (it.tipo !== 'sueno' || it.h !== it.hf));
+    if (!confirmado && !conHora && !pausaFija(C, fecha, 'agenda@09:30', ['agenda'], ['agenda'], e => (E.dias?.[e]?.agenda || 0) > 0))
       out.push({ t: en('09:30'), clase: 3, soloVolver: true, tag: 'agenda', franja: 'agenda@09:30', title: 'Tu día aún no tiene hora', body: 'Dos minutos y lo importante queda con hora.', url: './?v=agenda', apagar: APAGAR,
         vivo: at => tipoOn('agenda', at) && (!A.organizado || (pasado(at) && !A.hist && A.organizadoEn > at)) });
   }
@@ -634,10 +639,10 @@ function candidatos(C, fecha) {
   } });
   // 2.25.2 (D) · Agendar desde la víspera: a las 8:00 PM (con tu ventana siguiente), si mañana aún no tiene nada en su agenda. Solo con la
   // regla en marcha (enfoque.agendaRegla.desde, lo pone 2.25.2); va con el tipo «Agenda». En la simulación de un día pasado, enfoque.agendaDia
-  // dice desde cuándo mañana tenía algo. «Tener algo» es lo mismo que en la app: lo del plan que no es un hábito, sus prioridades, una tarea sin
+  // dice desde cuándo mañana tenía algo. «Tener algo» es lo mismo que en la app: lo del plan, sus prioridades, una tarea sin
   // hacer con esa fecha o un bloque de Estudio sin hacer de ese día.
   const hayEn = m => { const P = planDe(E, m);
-    if (acota(P?.items, 200).some(it => it.tipo !== 'habito') || acota(P?.prios, 20).length) return true;
+    if (acota(P?.items, 200).length || acota(P?.prios, 20).length) return true;
     if (acota(st.tareas?.items, 2000).some(x => !x.hecha && x.fecha === m && !(x.est && typeof x.est === 'object' && x.est.examen))) return true;
     try { return estudioDe(st, m).bloques.some(b => !b.hecho); } catch { return false; } };
   if (hayTipo('agenda') && E.agendaRegla && typeof E.agendaRegla === 'object' && fechaOk(E.agendaRegla.desde)) sueltos.push({ nominal: '20:00', tags: ['agmanana'], tipo: 'agenda', parte: at => {
@@ -668,7 +673,7 @@ function candidatos(C, fecha) {
       // Sin revisar aún (la app no se abrió hoy): el mismo criterio que la app (adAgendado): lo anotado, el plan organizado la víspera,
       // la agenda de hoy armada la noche antes o algo movido a hoy antes de que empezara. Si no se puede saber, no sale.
       if (!ev && !agR) {
-        const despues = x => +x > 0 && +x < inicio && !(r && !r.on && +r.u >= +x), vis = L => Array.isArray(L) && L.some(it => it && typeof it === 'object' && it.tipo !== 'habito');
+        const despues = x => +x > 0 && +x < inicio && !(r && !r.on && +r.u >= +x), vis = L => Array.isArray(L) && L.some(it => it && typeof it === 'object');
         const P = E.agendaPlanes && typeof E.agendaPlanes === 'object' && E.agendaPlanes[fecha] ? E.agendaPlanes[fecha] : E.agendaPlan && E.agendaPlan.fecha === fecha ? E.agendaPlan : null;
         const A = E.agendaHoy && E.agendaHoy.fecha === fecha ? E.agendaHoy : null;
         let ag = !!(P && vis(P.items) && despues(P.organizado)) || !!(A && A.anoche && vis(A.items) && despues(A.organizado));
@@ -861,7 +866,7 @@ function vacDiaSrv(st, d) {
   } catch {}
   return false;
 }
-function avisos(st, tz, prefs, desde, hasta) {
+export function avisos(st, tz, prefs, desde, hasta) {
   // Una pasada atrasada nunca entrega recordatorios anteriores a una pausa o a la vuelta.
   if (enVacaciones(st, hasta, tz)) return [];
   const V = st?.enfoque?.vacaciones;
@@ -873,40 +878,57 @@ function avisos(st, tz, prefs, desde, hasta) {
   }
   desde = Math.max(desde, reanudar - 1);
   st = iniUnir(st);
-  const C = { st: st && typeof st === 'object' ? st : {}, tz, prefs: prefs && typeof prefs === 'object' ? prefs : {}, desde, reanudar, ahora: hasta, t0: performance.now() }, out = [];
+  const C = { st: st && typeof st === 'object' ? st : {}, tz, prefs: prefs && typeof prefs === 'object' ? prefs : {}, desde, reanudar, ahora: hasta, t0: performance.now(), horariosPasados: new Map() }, out = [];
   for (const fecha of [...new Set([fechaEn(desde, tz), fechaEn(hasta, tz)])])
     for (const a of planDia(C, fecha)) if (a.t > desde && a.t <= hasta && !enVacaciones(C.st, a.t, tz)) { const { t, franja, seguro, ...x } = a; out.push({ ...x, previsto: t }); }
   return out;
 }
 
-// ---------- Pasada
-const ahora = Date.now();
-const subs = await rest('push_subs?select=*');
-const uids = [...new Set(subs.map(s => s.user_id))];
-const estados = uids.length ? await rest(`estados?select=user_id,data&user_id=in.(${uids.join(',')})`) : [];
-const datos = Object.fromEntries(estados.map(e => [e.user_id, e.data]));
-let enviados = 0, esperan = 0;
-// Cada cuenta va aparte: un estado raro, una cuenta que pide demasiado trabajo (tope de tiempo en avisos) o un envío que no
-// responde (10 s cada uno, 30 s por cuenta) no frenan ni dejan sin avisos a las demás. Si aun así la pasada se alarga, las
-// cuentas que no alcanzan esperan a la siguiente sin perder nada (su `ultimo` no cambia y la ventana llega hasta 2 h) y,
-// como van primero las que llevan más tiempo sin pasada, nunca se quedan siempre las mismas al final.
-const LIMITE = 180000, t0 = performance.now();
-subs.sort((a, b) => (Date.parse(a.ultimo || '') || 0) - (Date.parse(b.ultimo || '') || 0));
-for (const s of subs) {
-  if (performance.now() - t0 > LIMITE) { esperan++; continue; }
-  try {
-    const desde = Math.max(s.ultimo ? Date.parse(s.ultimo) : ahora - 20 * 60000, ahora - 2 * 3600e3);
-    let lista = [];
-    try { lista = datos[s.user_id] ? avisos(datos[s.user_id], s.tz || 'UTC', s.prefs || {}, desde, ahora) : []; } catch (e) { console.error('Error al calcular los avisos:', e.message); }
-    const filtro = `push_subs?endpoint=eq.${encodeURIComponent(s.endpoint)}`, envio0 = performance.now();
-    let viva = true;
-    for (const a of lista) {
-      if (performance.now() - envio0 > 30000) { console.error('Error al enviar: el servicio de avisos de esta suscripción no responde; lo demás queda sin enviar.'); break; }
-      try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(a), { TTL: 3600, timeout: 10000 }); enviados++; }
-      catch (e) { if (e.statusCode === 404 || e.statusCode === 410) { await rest(filtro, { method: 'DELETE' }); viva = false; break; } console.error('Error al enviar:', e.statusCode || e.message); }
-    }
-    if (viva) await rest(filtro, { method: 'PATCH', body: JSON.stringify({ ultimo: new Date(ahora).toISOString() }) });
-  } catch (e) { console.error('Error con una suscripción:', e.message); }
+// Importar el cálculo de avisos no debe leer credenciales ni contactar con servicios externos.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const SUPA = 'https://vqxtxzmtrgsitgsxtvif.supabase.co';
+  const VAPID_PUBLIC = 'BCkSUFWA-q7GyyocviKZMTzTPNMvWGUNO-G_js0Y9zvBo5DtHoALCHHQIu5SoWc9ML1xaIO9JdPiP_DNG_FMito';
+  const KEY = process.env.SUPABASE_SERVICE_KEY, VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY;
+  if (!KEY || !VAPID_PRIVATE) { console.log('Faltan los secretos SUPABASE_SERVICE_KEY o VAPID_PRIVATE_KEY: no se envía nada.'); process.exit(0); }
+  const { default: webpush } = await import('web-push');
+  webpush.setVapidDetails('https://gads4532.github.io/Habit-tracker/', VAPID_PUBLIC, VAPID_PRIVATE);
+
+  const H = { apikey: KEY, 'Content-Type': 'application/json', ...(KEY.startsWith('eyJ') ? { Authorization: 'Bearer ' + KEY } : {}) };
+  async function rest(path, opt = {}) {
+    const r = await fetch(`${SUPA}/rest/v1/${path}`, { ...opt, headers: { ...H, ...(opt.headers || {}) }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status} ${await r.text()}`);
+    return r.status === 204 || r.headers.get('content-length') === '0' ? null : r.json().catch(() => null);
+  }
+
+  // ---------- Pasada
+  const ahora = Date.now();
+  const subs = await rest('push_subs?select=*');
+  const uids = [...new Set(subs.map(s => s.user_id))];
+  const estados = uids.length ? await rest(`estados?select=user_id,data&user_id=in.(${uids.join(',')})`) : [];
+  const datos = Object.fromEntries(estados.map(e => [e.user_id, e.data]));
+  let enviados = 0, esperan = 0;
+  // Cada cuenta va aparte: un estado raro, una cuenta que pide demasiado trabajo (tope de tiempo en avisos) o un envío que no
+  // responde (10 s cada uno, 30 s por cuenta) no frenan ni dejan sin avisos a las demás. Si aun así la pasada se alarga, las
+  // cuentas que no alcanzan esperan a la siguiente sin perder nada (su `ultimo` no cambia y la ventana llega hasta 2 h) y,
+  // como van primero las que llevan más tiempo sin pasada, nunca se quedan siempre las mismas al final.
+  const LIMITE = 180000, t0 = performance.now();
+  subs.sort((a, b) => (Date.parse(a.ultimo || '') || 0) - (Date.parse(b.ultimo || '') || 0));
+  for (const s of subs) {
+    if (performance.now() - t0 > LIMITE) { esperan++; continue; }
+    try {
+      const desde = Math.max(s.ultimo ? Date.parse(s.ultimo) : ahora - 20 * 60000, ahora - 2 * 3600e3);
+      let lista = [];
+      try { lista = datos[s.user_id] ? avisos(datos[s.user_id], s.tz || 'UTC', s.prefs || {}, desde, ahora) : []; } catch (e) { console.error('Error al calcular los avisos:', e.message); }
+      const filtro = `push_subs?endpoint=eq.${encodeURIComponent(s.endpoint)}`, envio0 = performance.now();
+      let viva = true;
+      for (const a of lista) {
+        if (performance.now() - envio0 > 30000) { console.error('Error al enviar: el servicio de avisos de esta suscripción no responde; lo demás queda sin enviar.'); break; }
+        try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(a), { TTL: 3600, timeout: 10000 }); enviados++; }
+        catch (e) { if (e.statusCode === 404 || e.statusCode === 410) { await rest(filtro, { method: 'DELETE' }); viva = false; break; } console.error('Error al enviar:', e.statusCode || e.message); }
+      }
+      if (viva) await rest(filtro, { method: 'PATCH', body: JSON.stringify({ ultimo: new Date(ahora).toISOString() }) });
+    } catch (e) { console.error('Error con una suscripción:', e.message); }
+  }
+  console.log(`${subs.length} suscripciones, ${enviados} avisos enviados.`);
+  if (esperan) console.log(`${esperan} suscripciones quedan para la próxima pasada (esta se alargó).`);
 }
-console.log(`${subs.length} suscripciones, ${enviados} avisos enviados.`);
-if (esperan) console.log(`${esperan} suscripciones quedan para la próxima pasada (esta se alargó).`);
