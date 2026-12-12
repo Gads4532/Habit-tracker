@@ -49,6 +49,11 @@ const razon = t => { t = aTi(sinPunto(t)); if (!t) return ''; const w = (t.match
   return (/^(para|por)\s/i.test(t) || !/(ar|er|ir|ír)(me|te|se|lo|la|le|nos)?$/.test(w) || NO_VERBO.has(w) ? mayus(t) : 'Para ' + minus(t)) + '.'; };
 const DETERMINANTE = /^(el|la|los|las|un|una|unos|unas|tu|tus|su|sus|este|esta|estos|estas|ese|esa)\s/i;
 
+function contextoHabito(h) {
+  const senal = sinPunto(h.despuesDe), lugar = sinPunto(h.lugar);
+  return [senal && (/^(despu[eé]s|al|antes|cuando|tras|en cuanto|apenas|nada m[aá]s)\b/i.test(senal) ? mayus(senal) : 'Después de ' + senal),
+    lugar && (/^en\s/i.test(lugar) ? mayus(lugar) : 'En ' + lugar)].filter(Boolean).join(' · ');
+}
 // Hábito a su hora: lo que disfrutas delante, tu razón y tres salidas.
 function cuerpoHabito(h) {
   const L = [], dis = aTi(sinPunto(h.disfrute));
@@ -58,13 +63,16 @@ function cuerpoHabito(h) {
   // «Solo mientras…» solo si cabe en una frase corta (sin enlaces ni comas).
   const sm = aTi(sinPunto(h.soloMientras));
   if (sm && !esUrl(sm) && sm.length <= 40 && !/[,;:.!?/]/.test(sm) && [...L, preg].join(' ').length + sm.length <= 140) L.splice(dis ? 1 : 0, 0, `Solo mientras lo haces: ${minus(sm)}.`);
-  return [...L, preg].join(' ');
+  const contexto = contextoHabito(h);
+  return [contexto && contexto + '.', ...L, preg].filter(Boolean).join(' ');
 }
 // Plan para volver (F1): «Si a las 7:00 AM estás cansado, entonces: Leer 1 página.» Si Hábitos ya lo pasó a segunda
 // persona (rt.siTu), se usa ese, para que el aviso diga lo mismo que la tarjeta.
 function cuerpoPlan(h, rt) {
   const si = minus(sinPunto(rt.siTu) || aTi(sinPunto(rt.si))), ent = sinPunto(rt.entonces) || sinPunto(h.minima) || h.nombre;
-  return si ? `Si ${alas(rt.hora)} ${si}, entonces: ${ent}. Cuenta igual para la racha.` : `${mayus(alas(rt.hora))}: ${ent}. Cuenta igual para la racha.`;
+  const contexto = contextoHabito(h);
+  const plan = si ? `Si ${alas(rt.hora)} ${si}, entonces: ${ent}. Cuenta igual para la racha.` : `${mayus(alas(rt.hora))}: ${ent}. Cuenta igual para la racha.`;
+  return contexto ? contexto + '. ' + plan : plan;
 }
 
 // ---------- Fechas y hábitos
@@ -72,14 +80,21 @@ const masDias = (fecha, n) => new Date(Date.parse(fecha + 'T12:00Z') + n * 864e5
 const aMin = hm => +hm.slice(0, 2) * 60 + +hm.slice(3);
 const deMin = m => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const ts = x => typeof x === 'number' ? (x < 1e11 ? x * 1000 : x) : (Date.parse(x || '') || 0);
-const programado = (h, fecha) => h.diasPuntuales?.[fecha] === true || !Array.isArray(h.dias) || h.dias.includes(wd(fecha));
+// Mismos límites inclusivos que en la app, también al reconstruir avisos pasados.
+function mpVigente(h, dia) {
+  const fase = h?.mp;
+  if (!fase) return true;
+  if (!fase.desde || dia < fase.desde || (fase.hasta && dia > fase.hasta)) return false;
+  return !Array.isArray(fase.pausas) || !fase.pausas.some(p => p?.de && p.de <= dia && (!p.a || dia <= p.a));
+}
+const programado = (h, fecha) => mpVigente(h, fecha) && (h.diasPuntuales?.[fecha] === true || !Array.isArray(h.dias) || h.dias.includes(wd(fecha)));
 // 2.22.5 (W) · «N días por semana» (h.semana): con la semana (lunes a domingo) cumplida, el resto de la semana cuenta como protegido.
 const HST = new WeakMap();
 const semCumplida = (st, h, fecha) => {
   const n = Math.round(+h.semana); if (!st || !(n >= 1 && n <= 6)) return false;
   const L = st.log?.[h.id] || {}; if (L[fecha] === 'full' || L[fecha] === 'min') return false;
   const lun = masDias(fecha, -wd(fecha)); let c = 0, dd = 0;
-  for (let i = 0; i < 7; i++) { const d = masDias(lun, i); if (h.creado && d < h.creado) continue; dd++; const m = L[d]; if (m === 'full' || m === 'min' || m === 'just' || (Array.isArray(h.protegidos) && h.protegidos.includes(d))) c++; }
+  for (let i = 0; i < 7; i++) { const d = masDias(lun, i); if ((h.creado && d < h.creado) || !mpVigente(h, d)) continue; dd++; const m = L[d]; if (m === 'full' || m === 'min' || m === 'just' || (Array.isArray(h.protegidos) && h.protegidos.includes(d))) c++; }
   return dd > 0 && c >= Math.min(n, dd);
 };
 // Un hábito con tipo de meta (h.tipoMeta) que ese día ya no se puede cumplir (dijiste No, o pasaste del máximo): sin aviso.
@@ -93,7 +108,23 @@ const protegidoSem = (h, fecha) => (Array.isArray(h.protegidos) && h.protegidos.
 const protegido = (h, fecha) => protegidoSem(h, fecha) || mtCerrada(HST.get(h), h, fecha);
 const HORAS = new WeakMap(), MAX_HORAS = 24, MAX_HAB = 150;
 const horasDe = h => { let v = HORAS.get(h); if (!v) { v = [...new Set((Array.isArray(h.horas) ? h.horas : []).filter(hmOk))].sort().slice(0, MAX_HORAS); HORAS.set(h, v); } return v; };
-const habitosDe = st => (Array.isArray(st.habits) ? st.habits : []).filter(h => h && typeof h === 'object' && typeof h.id === 'string').slice(0, MAX_HAB).map(h => (HST.set(h, st), h));   // 2.22.5 (W)
+// Misma herencia que hbParaDia. Un vacío oculta el detalle solo ese día y null recupera el habitual.
+function habitosDe(st, fecha) {
+  return (Array.isArray(st.habits) ? st.habits : []).filter(h => h && typeof h === 'object' && typeof h.id === 'string').slice(0, MAX_HAB).map(h => {
+    const campos = fecha && h.detallesDia?.[fecha];
+    if (campos) {
+      h = { ...h };
+      for (const k of ['nombre', 'lugar', 'despuesDe', 'minima']) {
+        const x = campos[k];
+        if (typeof x?.valor !== 'string' || !Number.isSafeInteger(x.en) || x.en <= 0) continue;
+        const valor = x.valor.trim();
+        if (k !== 'nombre' || valor) h[k] = valor;
+      }
+    }
+    HST.set(h, st);
+    return h;
+  });
+}
 const acota = (x, n) => Array.isArray(x) ? x.filter(y => y && typeof y === 'object').slice(0, n) : [];
 // Aviso que se retira (F21): a diario las semanas 1–3, en días alternos (de los que tocan) las semanas 4–6 y, después,
 // solo si el hábito baja del 70 % en sus últimos 14 días. Con h.avisoDiario (la persona lo pidió) vuelve a diario.
@@ -210,9 +241,9 @@ function btIniVivo(E, fecha, ref) {
     return btTx(planDe(E, fecha)?.ini?.[ref]?.t); } catch { return ''; }
 }
 function btCuerpoAviso(C, b) {
-  const st = C.st, T = acota(st.tareas?.items, 2000), H = habitosDe(st);
+  const st = C.st, T = acota(st.tareas?.items, 2000), H = habitosDe(st, b.fecha);
   const nombre = i => i.tipo === 'tarea' ? btTx(T.find(x => x.id === i.ref)?.titulo) || btTx(i.t) : i.tipo === 'habito' ? btTx(H.find(h => h.id === i.ref)?.nombre) || btTx(i.t) : i.tipo === 'ini' ? btIniVivo(st.enfoque, b?.fecha, i.ref) || btTx(i.sub) || btTx(i.t) : btTx(i.t);
-  const L = acota(b?.items, 30).map(nombre).map(sinPunto).filter(Boolean).slice(0, 2);
+  const L = acota(b?.items, 30).filter(i => i.tipo !== 'habito' || mpVigente(H.find(h => h.id === i.ref), b.fecha)).map(nombre).map(sinPunto).filter(Boolean).slice(0, 2);
   return `${L.length ? L.join(' · ') + '. ' : ''}¿Empiezas, lo mueves o lo dejas?`;
 }
 // 2.17 (O) · El plan de un día: agendaPlanes[fecha] o agendaPlan de esa fecha; si están los dos, el organizado más tarde (empate: agendaPlanes).
@@ -302,7 +333,7 @@ function horariosHabitos(C, fecha, H) {
 // La pausa y la simulación deben consultar las mismas horas de ese día, incluso si se movió una cita.
 function horariosPasados(C, fecha) {
   const M = C.horariosPasados;
-  if (!M.has(fecha)) M.set(fecha, horariosHabitos({ ...C, sim: true }, fecha, habitosDe(C.st)));
+  if (!M.has(fecha)) M.set(fecha, horariosHabitos({ ...C, sim: true }, fecha, habitosDe(C.st, fecha)));
   return M.get(fecha);
 }
 // Cada hábito lo avisa «Hora de cada hábito», nunca además «Agenda del día» diez minutos antes.
@@ -330,7 +361,7 @@ const prioDe = (E, fecha) => E.prioridades?.fecha === fecha ? acota(E.prioridade
 // contando hasta la hora en que se borró (borradosEn, lo anota la app).
 function fuentesAg(C, fecha) {
   const st = C.st, E = st.enfoque || {}, I4 = E.iniciativas4?.dia === fecha ? acota(E.iniciativas4.items, 12) : [], PR = E.prioridades?.fecha === fecha ? acota(E.prioridades.items, 20) : [];
-  const T = acota(st.tareas?.items, 2000), H = habitosDe(st), BE = st.borradosEn && typeof st.borradosEn === 'object' ? st.borradosEn : {};
+  const T = acota(st.tareas?.items, 2000), H = habitosDe(st, fecha), BE = st.borradosEn && typeof st.borradosEn === 'object' ? st.borradosEn : {};
   const fuente = it => !it.enFuente ? null : it.tipo === 'bt' ? btDe(E, fecha).find(b => b.id === it.ref) || null : it.tipo === 'habito' ? H.find(h => h.id === it.ref) : it.tipo === 'tarea' ? T.find(x => x.id === it.ref)
     : it.tipo === 'ini' ? I4.find(x => x.k === it.ref && x.t) : it.tipo === 'prio' ? PR.find(x => x.id === it.ref) : it;
   const borradoEn = it => +BE[it.ref] || 0;
@@ -415,7 +446,7 @@ function resumen(C, fecha, horarios) {
   for (const x of ES.examenes.filter(x => x.dias <= 7).slice(0, 2)) L.push(`Examen de ${x.materia || x.nombre || 'estudio'}: ${x.dias === 0 ? 'hoy' : x.dias === 1 ? 'mañana' : `en ${x.dias} días`}${x.hora ? ' ' + alas(x.hora) : ''}`);
   const pl = acota(E.planes, 60).filter(p => !p.hecho && p.fecha === fecha);
   if (pl.length) L.push(`Planes: ${pl.map(p => `${p.titulo}${p.con ? ' con ' + p.con : ''} ${hora12(p.hora)}`).join(' · ')}`);
-  const hab = habitosDe(st).filter(h => !h.graduado && horarios.has(h.id));
+  const hab = habitosDe(st, fecha).filter(h => !h.graduado && horarios.has(h.id));
   if (hab.length) L.push(`Hábitos: ${hab.slice(0, 4).map(h => h.nombre).join(', ')}${hab.length > 4 ? '…' : ''}`);
   const tareas = acota(st.tareas?.items, 2000).filter(x => !x.hecha && x.fecha && x.fecha <= fecha);
   if (tareas.length) L.push(`Tareas para hoy: ${tareas.length}${tareas.some(x => x.fecha < fecha) ? ' (hay vencidas)' : ''}`);
@@ -435,7 +466,7 @@ function resumen(C, fecha, horarios) {
 const APAGAR = 'Apagar este tipo';
 function candidatos(C, fecha) {
   presupuesto(C);
-  const { st, tz, prefs, desde, sim } = C, E = st.enfoque || {}, w = wd(fecha), out = [], H = habitosDe(st);
+  const { st, tz, prefs, desde, sim } = C, E = st.enfoque || {}, w = wd(fecha), out = [], H = habitosDe(st, fecha);
   const actual = at => at > desde, pasado = at => !actual(at);
   const sinMarca = (hecho, at) => !hecho || pasado(at);
   const inicio = aMs(fecha, '00:00', tz), delDia = t => +t > 0 && fechaEn(+t, tz) === fecha;
@@ -471,7 +502,7 @@ function candidatos(C, fecha) {
     // Plan para volver (F1): lo pediste tú, así que llega aunque el aviso normal esté quitado; se apaga con «Hora de cada hábito».
     for (const h of H) {
       const rt = h.retomar;
-      if (h.rutina || rt?.d !== fecha || !hmOk(rt.hora) || protegido(h, fecha) || ['full', 'min'].includes(st.log?.[h.id]?.[rt.de])) continue;
+      if (h.rutina || rt?.d !== fecha || !mpVigente(h, fecha) || !hmOk(rt.hora) || protegido(h, fecha) || ['full', 'min'].includes(st.log?.[h.id]?.[rt.de])) continue;
       out.push({ t: en(rt.hora), clase: 1, tag: 'rt-' + h.id, franja: 'rt-' + h.id, title: `${h.nombre} · tu plan de hoy`, body: cuerpoPlan(h, rt), url: './?v=hoy', apagar: APAGAR, limite: 60,
         vivo: at => tipoOn('habitos', at) && pendienteHabito(h, at), duda: () => dudaHabito(h) });
     }

@@ -27,6 +27,40 @@ test('La hora de Agenda sustituye solo esa cita del día, sin duplicar ni mutar 
   assert.deepEqual(st, copia);
 });
 
+test('La hora, el nombre, la señal, el lugar y el mínimo de una fecha llegan al aviso de ese día', () => {
+  const campo = valor => ({ valor, en: ms(lunes, '06:00') });
+  const h = { ...habito, despuesDe: 'desayunar', lugar: 'casa', minima: 'Leer una página', detallesDia: {
+    [lunes]: { nombre: campo('Repasar álgebra'), despuesDe: campo('al salir'), lugar: campo('la biblioteca'), minima: campo('Abrir la guía') },
+    [martes]: { nombre: campo(null), lugar: campo(null), minima: campo('') },
+  } };
+  const st = { habits: [h], enfoque: hoy([fila('a', '15:40')]) };
+  const copia = structuredClone(st);
+  const texto = d => avisos(st, 'America/Caracas', { ...prefs, manana: true, hora: '08:00' }, ms(d, '00:00'), ms(d, '23:59'));
+  const avisosHoy = texto(lunes), a = avisosHoy.find(x => x.tag === 'h-a');
+  assert.equal(a.previsto, ms(lunes, '15:40'));
+  assert.match(a.title, /Repasar álgebra/);
+  assert.match(a.body, /Al salir · En la biblioteca/);
+  assert.match(a.body, /Abrir la guía/);
+  assert.match(avisosHoy.find(x => x.tag === 'resumen').body, /Repasar álgebra/);
+  const b = texto(martes).find(x => x.tag === 'h-a');
+  assert.equal(b.previsto, ms(martes, '07:00'));
+  assert.match(b.title, /Lectura/);
+  assert.match(b.body, /Después de desayunar · En casa/);
+  assert.doesNotMatch(b.body, /Abrir la guía|Leer una página/);
+  assert.deepEqual(st, copia);
+});
+
+test('Los hábitos encadenados y los planes para volver usan los detalles de su fecha', () => {
+  const nombre = { valor: 'Ordenar apuntes', en: ms(lunes, '06:00') };
+  const a = { ...habito, padre:'r', detallesDia: { [lunes]: { nombre } } };
+  const b = { ...habito, id: 'b', padre:'r' };
+  const st = { habits:[a,b], enfoque: hoy([fila('a', '13:00', { min: 25 })]) };
+  const lista = () => avisos(st, 'America/Caracas', prefs, ms(lunes, '00:00'), ms(lunes, '23:59'));
+  assert.match(lista().find(x => x.tag === 'h-b').title, /después de Ordenar apuntes/);
+  a.retomar = { d:lunes, hora:'10:00' };
+  assert.match(lista().find(x => x.tag === 'rt-a').title, /Ordenar apuntes/);
+});
+
 test('Si la nueva hora coincide con otro aviso solo sale una vez, incluso entre pasadas', () => {
   const st = { habits: [{ ...habito, horas: ['07:00', '19:00'] }], enfoque: hoy([fila('a', '19:00')]) };
   const pasada = (desde, hasta) => avisos(st, 'America/Caracas', prefs, ms(lunes, desde), ms(lunes, hasta));
@@ -42,6 +76,30 @@ test('Una fecha añadida fuera de los días habituales usa el plan guardado ante
   };
   assert.deepEqual(dia(st), [['h-a', ms(lunes, '10:00')]]);
   assert.deepEqual(dia(st, martes, { agenda: false }), []);
+});
+
+test('Los hábitos de una meta profunda avisan solo en los días de su fase, incluidos inicio y fin', () => {
+  const mp = { id: 'm', desde: lunes, hasta: martes, pausas: [] };
+  const st = { habits: [{ ...habito, mp }], enfoque: hoy([fila('a', '10:00')]) };
+  const opts = { agenda: false };
+  assert.deepEqual(dia(st, '2026-12-13', opts), []);
+  assert.deepEqual(dia(st, lunes, opts), [['h-a', ms(lunes, '10:00')]]);
+  assert.deepEqual(dia(st, martes, opts), [['h-a', ms(martes, '07:00')]]);
+  assert.deepEqual(dia(st, '2026-12-16', opts), []);
+});
+
+test('Ni las citas puntuales ni el plan para volver reactivan una fase pausada o bloqueada', () => {
+  for (const mp of [
+    { id: 'm', desde: '', hasta: '', pausas: [] },
+    { id: 'm', desde: lunes, hasta: '', pausas: [{ de: lunes, a: '' }] },
+    { id: 'm', desde: '2026-12-01', hasta: '', pausas: [{ de: '2026-12-02', a: '2026-12-03' }, { de: '2026-12-13', a: lunes }] },
+  ]) {
+    const h = { ...habito, mp, dias: [1], diasPuntuales: { [lunes]: true }, retomar: { d: lunes, hora: '11:00' } };
+    const st = { habits: [h, { ...habito, id: 'otro' }], enfoque: hoy([fila('a', '10:00')]) };
+    assert.deepEqual(dia(st), [['h-otro', ms(lunes, '07:00')]]);
+    const avisos = dia(st, martes);
+    assert.equal(avisos.some(([tag]) => tag === 'h-a'), mp.pausas.at(-1)?.a === lunes);
+  }
 });
 
 test('La rutina sigue el inicio y la duración editados, salvo pasos con hora propia ese día', () => {
