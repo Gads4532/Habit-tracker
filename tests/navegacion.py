@@ -28,6 +28,35 @@ def comprobar(browser, ancho):
     expect(pagina.locator("#s-vac")).to_be_hidden()
     pagina.get_by_role("button", name="Cerrar", exact=True).last.click()
 
+    # Inicio reúne lo de hoy en una sola pantalla y conserva los paneles al sincronizar.
+    pagina.locator("[data-tdn=inicio]").click()
+    inicio = pagina.locator("#view-inicio")
+    accesos = inicio.get_by_role("navigation", name="Accesos diarios")
+    expect(accesos.get_by_role("button")).to_have_text(["Agenda", "Hábitos", "Estudio"])
+    expect(accesos).to_be_in_viewport(ratio=1)
+    expect(inicio.locator(".ini-grupo[open]")).to_have_count(0)
+    expect(inicio.locator("#ini-foco")).to_be_visible()
+    expect(inicio.locator("#ini-entrar")).to_be_hidden()
+    for panel, destino in (("plan", "#ini-ad"), ("acciones", "#ini-c-est"),
+                           ("bienestar", "#ini-c-gr"), ("directorio", "#ini-secciones"),
+                           ("perfil", "#ini-entrar")):
+        resumen = inicio.locator(f"#ini-{panel} > summary")
+        resumen.click()
+        pagina.evaluate("window.renderInicio()")
+        expect(inicio.locator(destino)).to_be_visible()
+        resumen.click()
+        expect(inicio.locator(destino)).to_be_hidden()
+    for seccion in ("agenda", "hoy", "estudio"):
+        accesos.locator(f"[data-ir={seccion}]").click()
+        expect(pagina.locator(f"#view-{seccion}")).to_be_visible()
+        expect(pagina.locator("#ir-inicio")).to_have_text("‹ Inicio")
+        pagina.locator("#ir-inicio").click()
+    pagina.locator("[data-tdn=rapido]").click()
+    expect(pagina.locator(".rp-at .td-a").first).to_be_visible()
+    pagina.locator("[data-tdn=prioridades]").click()
+    expect(pagina.locator("body.cabecera-breve")).to_have_count(0)
+    expect(pagina.locator("#sync")).to_be_visible()
+
     pagina.locator("[data-tdn=apartados]").click()
     campo = pagina.get_by_role("searchbox", name="Buscar apartado")
     campo.fill("habitos")
