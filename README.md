@@ -1,8 +1,15 @@
 # Organización Personal
 
-Antes «Habit Tracker» (la dirección y los datos no cambian). 
-Tracker de hábitos minimalista: rachas, rutinas, calendario con justificaciones y
-beneficios/contras por hábito. Un solo archivo, sin dependencias.
+Antes «Habit Tracker». La dirección y los datos se mantienen.
+
+## Avisos desde la versión 2.35
+
+Abre la campana de Inicio o ve a Ajustes → Notificaciones. Elige los tipos de aviso, la hora del resumen y el máximo diario. Actívalos en cada dispositivo y usa «Probar aviso» para comprobar la presentación local.
+
+- Con la sesión iniciada, un navegador compatible y permiso de notificaciones, Web Push puede entregar avisos con la app cerrada. La entrega depende de la conexión, el navegador y las restricciones del sistema.
+- Sin cuenta o sin Web Push, la app calcula recordatorios mientras está visible. En la aplicación Android, el puente nativo programa las próximas 24 horas cuando abres la app o cambias tus horarios.
+- El módulo compartido `plan-avisos.mjs` calcula los horarios y las pausas. El servicio de la versión actual usa `supabase/functions/avisos` y la migración `20261212180000_avisos.sql`. Para otra instalación, adapta la URL del trabajo al proyecto. Despliega la función con su dependencia de la raíz y aplica la migración. La función valida el secreto privado de Cron en cada petición. El primer trabajo genera el par VAPID. Solo la clave pública es legible por el cliente autenticado. La tarea anterior de GitHub y `push.sql` son para suscripciones antiguas.
+- Para verificar el cálculo y la interfaz, ejecuta `node --test tests/plan-avisos.test.mjs` y `python tests/avisos-ui.py`. En el directorio de la función, `deno test --allow-env --lock=deno.lock envio_test.ts` prueba el cifrado y respuestas simuladas del proveedor sin enviar mensajes.
 
 Desde 2.7.0 abre en **Enfoque**: herramientas basadas en estudios para usar menos el teléfono,
 erradicar el FOMO y tomar la iniciativa (prioridades del día, puerta con espera antes de las redes,

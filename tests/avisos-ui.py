@@ -1,0 +1,125 @@
+"""Permiso, prueba, reactivación, baja, modo sin cuenta y selección directa en Añadir."""
+import json
+from pathlib import Path
+from shutil import which
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "https://app.test/?v=inicio"
+UID = "00000000-0000-4000-8000-000000000001"
+HTML = (ROOT / 'index.html').read_bytes()
+PLAN = (ROOT / 'plan-avisos.mjs').read_bytes()
+
+def verificar(browser, ancho, modo):
+    errores, dispositivos = [], []
+    def responder(r):
+        ruta = urlparse(r.request.url).path
+        if r.request.url == APP:
+            return r.fulfill(body=HTML, content_type='text/html')
+        if ruta == '/plan-avisos.mjs':
+            return r.fulfill(body=PLAN, content_type='text/javascript')
+        if ruta == '/rest/v1/op_push_config':
+            return r.fulfill(json=[{'public_key':'A' * 87}])
+        if ruta == '/rest/v1/op_push_devices':
+            if r.request.method == 'POST':
+                dispositivos.append(r.request.post_data_json)
+            else:
+                assert r.request.method == 'DELETE'
+                dispositivos.clear()
+            return r.fulfill(json={})
+        return r.fulfill(json=[] if '/rest/v1/' in ruta else {})
+
+    ctx = browser.new_context(viewport={'width':ancho,'height':844}, service_workers='block',
+                              timezone_id="America/Caracas",color_scheme='dark')
+    p = ctx.new_page()
+    p.set_default_timeout(12000)
+    p.on('pageerror', lambda e: errores.append(str(e)))
+    p.route('**/*', responder)
+    p.clock.set_fixed_time('2026-12-12T11:29:55Z')
+    if modo in ('push', 'bloqueado'):
+        sesion = json.dumps({'uid':UID, 'access_token':UID, 'expires_at':4102444800000})
+        p.add_init_script('localStorage.setItem("habit-auth", '+json.dumps(sesion)+')')
+        p.add_init_script("""window.pedir=0;window.pruebas=0;window.bajas=0;
+        window.PushManager = class {};
+        window.Notification = {permission:sessionStorage.permiso||'default', requestPermission:async()=>{
+          ++pedir;return sessionStorage.permiso=Notification.permission='granted'}};
+        const sub={toJSON:()=>({endpoint:'https://fcm.googleapis.com/fake', keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}}),
+          unsubscribe:async()=>{bajas++;return true}};
+        const reg={pushManager:{getSubscription:async()=>sessionStorage.sub?sub:null,subscribe:async()=>{sessionStorage.sub=1;return sub}},
+          showNotification:async()=>{pruebas++},addEventListener:()=>{}};
+        Object.defineProperty(navigator,'serviceWorker',{value:{ready:Promise.resolve(reg),register:async()=>reg,
+          addEventListener:()=>{},getRegistration:async()=>reg}})""")
+        if modo == 'bloqueado':
+            p.add_init_script("Notification.permission='denied'")
+    if modo == 'android':
+        p.add_init_script('''Object.defineProperty(navigator,'userAgent',{value:'Android OrgPersonalAndroid/1.0'});
+        window.alarmas = new Map();
+        window.OrgAndroid = {avisosPermitidos:()=>true,programarAviso:(id,t)=>alarmas.set(id,t),
+          cancelarAviso:id=>alarmas.delete(id),avisoDado:()=>false};''')
+    p.goto(APP)
+    p.locator('[data-tdn=inicio]').click()
+    p.locator('#av-campana').click()
+    expect(p.locator('#av-on')).to_be_visible()
+    assert p.locator('.av-panel').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    if modo in ('push', 'bloqueado'):
+        assert p.evaluate('pedir') == 0
+    p.locator('#av-max').select_option('5')
+    p.locator('.av-panel [data-k=habitos]').uncheck()
+    p.locator('#av-on').click()
+    expect(p.locator('#av-test')).to_be_visible()
+    p.locator('#av-test').click()
+    expect(p.locator('#av-err')).to_contain_text('aviso' if modo!='push' else 'Prueba')
+    if modo == 'android':
+        p.wait_for_function("[...alarmas.keys()].some(k=>k.startsWith('su|op|') && k.endsWith('resumen'))")
+        assert p.evaluate("alarmas.has('su|op|inicio|test')")
+        p.locator('#av-off').click()
+        expect(p.locator('#av-on')).to_be_visible()
+        assert p.evaluate("![...alarmas.keys()].some(k=>k.endsWith('resumen'))")
+        assert not errores, errores
+        print(ancho, modo, 'OK', flush=True)
+        ctx.close()
+        return
+    if modo == 'push':
+        assert p.evaluate('[pedir,pruebas]') == [1,1]
+        assert dispositivos[-1]['user_id'] == UID and dispositivos[-1]['tz'] == 'America/Caracas'
+        assert dispositivos[-1]['prefs']['max'] == 5 and not dispositivos[-1]['prefs']['habitos']
+        p.locator('#av-ok').click()
+        expect(p.locator('#sheet')).to_be_hidden()
+        p.reload()
+        p.locator('#av-campana').click()
+        expect(p.locator('#av-max')).to_have_value('5')
+        expect(p.locator('.av-panel [data-k=habitos]')).not_to_be_checked()
+        p.locator('#av-off').click()
+        expect(p.locator('#av-on')).to_be_visible()
+        assert p.evaluate('bajas') == 1 and not dispositivos
+    elif modo == 'bloqueado':
+        assert p.evaluate('pedir') == 0 and not dispositivos
+    else:
+        p.locator('#av-x').click()
+        p.clock.set_fixed_time('2026-12-12T11:30:01Z')
+        p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(p.locator('#av-local')).to_be_visible()
+        p.locator('#av-cerrar').click()
+        p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(p.locator('#av-local')).to_be_hidden()
+        p.locator('#ini-foco [data-foco=add]').click()
+        p.locator('#qa-in').fill('Revisar el cuaderno hoy')
+        p.locator('[data-qc=tipo]').click()
+        p.locator('[data-qa-elegir=tarea]').click()
+        p.locator('[data-qc=dia]').click()
+        p.locator('[data-qa-dia="1"]').click()
+        expect(p.locator('[data-qc=dia]')).to_contain_text('Mañana')
+        p.locator('[data-qc=min]').click()
+        p.locator('[data-qm="25"]').click()
+        expect(p.locator('[data-qc=min]')).to_contain_text('25')
+    assert not errores, errores
+    print(ancho, modo, 'OK', flush=True)
+    ctx.close()
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=which('chromium'))
+        for tipo, w in [('android',390),('app',320),('push',390),('bloqueado',1280)]:
+            verificar(b, w, tipo)
+        b.close()
