@@ -2,9 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
-## Temporizador de la agenda en la versión 2.36.6
+## Temporizador de la agenda en la versión 2.36.7
 
 En Hoy, pulsa ▶ Iniciar junto a una actividad para descontar los minutos que tiene asignados. Toca la cuenta atrás para pausar y vuelve a tocarla para reanudar. Desde el reloj de la cabecera puedes ajustar el tiempo o detenerlo. Solo hay una cuenta atrás de la agenda en marcha por dispositivo y cuenta.
+
+Si cambias el inicio o el fin y guardas el horario, la cuenta atrás se ajusta a la nueva duración y conserva el tiempo transcurrido, incluso en pausa. Si solo mueves la actividad y dura lo mismo, el reloj sigue donde iba.
+
+Pulsa «Pomodoro» para empezar por bloques. Por defecto son 25 minutos de enfoque y 5 de descanso, con un descanso largo de 15 minutos cada cuatro rondas. Se usan tus tiempos configurados al empezar. Los descansos cuentan dentro del intervalo de la agenda. Si ya no cabe otro bloque después de un descanso, el último enfoque continúa hasta el final. Para volver a la cuenta continua, toca el indicador de la fase o desactiva «Pomodoro» en el reloj de la cabecera.
 
 «Iniciar rutina» recorre los pasos pendientes en orden. Si quieres hacer solo un subhábito, despliega la rutina y pulsa ▶ en ese paso. En Calendario también puedes arrancar cada actividad de hoy desde «Día completo».
 
