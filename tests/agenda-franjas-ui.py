@@ -1,4 +1,4 @@
-"""Comprueba la agenda por franjas y la edición conjunta de horas en su interfaz."""
+"""Comprueba la agenda vertical, el arrastre entre franjas y la edición conjunta de horas."""
 from pathlib import Path
 from shutil import which
 from playwright.sync_api import expect, sync_playwright
@@ -7,8 +7,20 @@ APP = 'https://app.test/?v=agenda'
 HTML = (Path(__file__).resolve().parents[1] / 'index.html').read_bytes()
 
 
+def comprobar_vertical(tablero, ancho):
+    franjas = tablero.locator('.ag-franja')
+    assert franjas.evaluate_all("xs => xs.map(x => x.getAttribute('aria-label'))") == [
+        'Mañana', 'Tarde', 'Noche', 'Sin hora']
+    cajas = franjas.evaluate_all('xs => xs.map(x => x.getBoundingClientRect().toJSON())')
+    assert all(0 <= c['left'] < c['right'] <= ancho + 1 and c['height'] > 0 for c in cajas), cajas
+    assert all(a['bottom'] <= b['top'] and a['left'] == b['left']
+               for a, b in zip(cajas, cajas[1:])), cajas
+    assert tablero.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+
+
 def probar(browser, ancho):
     p = browser.new_page(viewport={'width': ancho, 'height': 820},
+                         is_mobile=ancho < 600, has_touch=ancho < 600,
                          timezone_id='America/Caracas', service_workers='block')
     errores = []
     p.on('pageerror', lambda error: errores.append(str(error)))
@@ -42,13 +54,15 @@ def probar(browser, ancho):
     assert p.evaluate("window.agAlertaHtml('ini-agendar') === ''")
     expect(p.locator('#ag-usar-plan')).to_have_count(0)
     lista = p.locator('.ag-lista')
+    tablero = lista.locator('.ag-tablero')
+    comprobar_vertical(tablero, ancho)
     fila = lista.locator('[data-id=turno1]')
     for nombre, ids in [('Mañana',[0,1]),('Tarde',[2,3]),('Noche',[4,5]),('Sin hora',[6])]:
         grupo = lista.get_by_role('region',name=nombre,exact=True)
         for i in ids:
             expect(grupo.locator(f'[data-id=turno{i}]')).to_be_visible()
     p.get_by_role('button',name='Ver actividades ↓',exact=True).click()
-    expect(lista.locator('.ag-tablero')).to_be_focused()
+    expect(tablero).to_be_focused()
     herramientas = p.get_by_role('group',name='Herramientas de la agenda')
     expect(herramientas).to_be_visible()
     expect(herramientas.get_by_role('button',name='Ver actividades ↓')).to_be_visible()
@@ -111,6 +125,8 @@ def probar(browser, ancho):
     lista.locator('[data-ag-pest=tarea]').click()
     lista.locator('[data-ag-pest=otro]').click()
     expect(lista.locator('.ag-it')).to_have_count(0)
+    comprobar_vertical(tablero, ancho)
+    expect(tablero.locator('.ag-destino')).to_have_count(4)
     lista.get_by_role('button',name='Mostrar todo').click()
     expect(lista.locator('[data-id=turno1]')).to_be_visible()
     for nombre in ['Mañana','Tarde','Noche']:
@@ -119,31 +135,42 @@ def probar(browser, ancho):
     tarea = lista.locator('[data-id=ag-uni]')
     tarde = lista.get_by_role('region',name='Tarde')
     asa = tarea.locator('[data-asa-visual]')
-    if ancho >= 1200:
-        asa.scroll_into_view_if_needed()
-        origen, hueco = asa.bounding_box(), tarde.locator('.ag-destino').bounding_box()
-        p.mouse.move(origen['x'] + origen['width']/2, origen['y'] + origen['height']/2)
-        p.mouse.down()
-        tarjeta = p.locator('.ag-tarjeta-arrastre')
-        expect(tarjeta).to_contain_text('Estudio universitario del día')
-        antes = tarjeta.bounding_box()
-        p.mouse.move(hueco['x'] + hueco['width']/2, hueco['y'] + hueco['height']/2, steps=8)
-        expect(tarjeta).to_contain_text('Tarde · 3:00 PM')
-        assert tarjeta.bounding_box()['x'] > antes['x']
-        p.mouse.up()
-        expect(tarjeta).to_have_count(0)
+    asa.evaluate("el => el.scrollIntoView({block:'center'})")
+    origen, hueco = asa.bounding_box(), tarde.locator('.ag-destino').bounding_box()
+    x, y = origen['x'] + origen['width']/2, origen['y'] + origen['height']/2
+    fin = hueco['y'] + hueco['height']/2
+    assert 0 < y < fin < 820 and hueco['x'] <= x < hueco['x'] + hueco['width'], (origen, hueco)
+    if ancho < 600:
+        sesion = p.context.new_cdp_session(p)
+
+        def dedo(tipo, cy=None):
+            puntos = [] if cy is None else [{'x': x, 'y': cy}]
+            sesion.send('Input.dispatchTouchEvent', {'type': tipo, 'touchPoints': puntos})
+
+        dedo('touchStart', y)
     else:
-        asa.drag_to(tarde.locator('.ag-destino'))
+        p.mouse.move(x, y)
+        p.mouse.down()
+    tarjeta = p.locator('.ag-tarjeta-arrastre')
+    expect(tarjeta).to_contain_text('Estudio universitario del día')
+    antes = tarjeta.bounding_box()
+    if ancho < 600:
+        for paso in range(1, 9):
+            dedo('touchMove', y + (fin - y)*paso/8)
+    else:
+        p.mouse.move(x, fin, steps=8)
+    expect(tarjeta).to_contain_text('Tarde · 3:00 PM')
+    assert tarjeta.bounding_box()['y'] > antes['y']
+    if ancho < 600:
+        dedo('touchEnd')
+    else:
+        p.mouse.up()
+    expect(tarjeta).to_have_count(0)
     expect(tarde.locator('[data-id=ag-uni]')).to_be_visible()
     p.reload()
     expect(tarde.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('15:00')
-    tablero = lista.locator('.ag-tablero')
-    columnas = tablero.locator('.ag-franja')
-    cajas = columnas.evaluate_all('xs => xs.map(x => x.getBoundingClientRect().toJSON())')
-    assert all(c['top'] == cajas[0]['top'] for c in cajas)
-    assert all(a['right'] <= b['left'] for a,b in zip(cajas,cajas[1:]))
-    if ancho >= 1200:
-        assert cajas[-1]['right'] <= ancho
+    comprobar_vertical(tablero, ancho)
+    expect(lista.get_by_role('region', name='Mañana').locator('.ag-destino')).to_be_visible()
     tarea.get_by_role('button',name='Mover',exact=True).click()
     mover = p.locator('#ag-mover-franja')
     mover.get_by_role('button',name='Noche',exact=True).click()
@@ -185,7 +212,7 @@ def probar(browser, ancho):
     p.reload()
     assert p.evaluate("state.tareas.items.find(x=>x.id==='futura').min===43")
     assert not errores, errores
-    print(ancho,'límites, texto completo, edición múltiple, filtros y día siguiente',flush=True)
+    print(ancho,'agenda vertical, arrastre, filtros, edición y día siguiente',flush=True)
     p.close()
 
 
