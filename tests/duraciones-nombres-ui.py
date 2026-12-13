@@ -43,6 +43,7 @@ def probar(browser, ancho):
     expect(informe.locator('.ag-tema')).to_have_text('Entregar informe · 35 min')
     expect(informe.locator('[data-tm-go]')).to_be_visible()
     assert informe.inner_text().count('35 min') == 1
+    assert informe.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     expect(p.locator('.ag-lista .ag-tema').filter(has_text='Ordenar')).to_have_text('Ordenar el escritorio · 8 min')
     rutina.click()
     expect(paso.locator('.hb-nombre')).to_have_text('Preparar libros · 20 min')
@@ -78,6 +79,10 @@ def probar(browser, ancho):
     p.locator('#t-go').click()
     expect(tarea.locator('.ttitle')).to_have_text('Entregar informe · 1 h 5 min')
     assert p.evaluate("state.tareas.items.find(x=>x.id==='inf').titulo") == 'Entregar informe'
+    # La entrada rápida conserva los minutos al extraer una fecha del texto.
+    p.locator('#tadd-input').fill('Revisar el borrador mañana 45 min')
+    p.locator('#tadd-input').press('Enter')
+    expect(p.locator('.ttitle').filter(has_text='Revisar el borrador')).to_have_text('Revisar el borrador · 45 min')
     p.goto(APP + 'agenda')
     expect(informe.locator('.ag-tema')).to_have_text('Entregar informe · 1 h 5 min')
     expect(informe.locator('[name=fin]')).to_have_value('14:15')
