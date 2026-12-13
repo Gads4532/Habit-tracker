@@ -86,6 +86,7 @@
   .title { flex: 1; min-width: 0; text-align: left; }
   .ag-intervalo {display:flex;flex-wrap:wrap;gap:8px 14px}
   #ag-confirmar-hora .ag-intervalo, #op-actividad .ag-intervalo {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #ag-confirmar-hora [data-sin-hora] {min-height:44px; color:var(--text); text-decoration:underline;}
   #op-actividad h2, #ag-confirmar-hora h2 {overflow-wrap:anywhere;margin-bottom:12px}
   #op-actividad input, #ag-confirmar-hora input {width:100%;min-width:0;}
   #op-actividad label[for="op-nombre"] {display:block;margin:10px 0;}
@@ -1243,7 +1244,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.36.7';
+const APP_VERSION = '2.36.8';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -4630,9 +4631,11 @@ function tFechaPoner(x, D) {
   const A = state.enfoque?.agendaHoy, it = A && A.fecha === today() && Array.isArray(A.items) ? A.items.find(y => y && y.tipo === 'tarea' && y.ref === x.id && !y.hecho) : null;
   if (it && D && D > today() && typeof window.agMover === 'function' && (x.fecha || '') !== D) { if (window.agMover(it, D)) { renderTareas(); return; } }
   const antes = x.fecha || '';
-  if (antes === D) { renderTareas(); return; }
-  x.fecha = D; x.mod = Date.now(); save(); renderTareas();
-  window.toast?.(tFechaTxt(D), { deshacer: () => { const y = state.tareas.items.find(z => z.id === x.id); if (!y) return; y.fecha = antes; y.mod = Date.now(); save(); renderTareas(); } });
+  if (antes === D && D !== today()) { renderTareas(); return; }
+  x.fecha = D; x.mod = Date.now();
+  const deshacer = D === today() && !x.hecha ? window.agTareaParaHoy(x, antes).deshacer : null;
+  save(); renderTareas();
+  window.toast?.(tFechaTxt(D), { deshacer: () => { const y = state.tareas.items.find(z => z.id === x.id); if (!y) return; deshacer?.(); y.fecha = antes; y.mod = Date.now(); save(); renderTareas(); } });
 }
 {
   const V = document.getElementById('view-tareas'); let S = null;
@@ -7063,9 +7066,11 @@ function taskForm(x) {
       if (fila) { fila.min = x.min; fila.minMan = 1; }
     }
     try { const rv = window.relChipsLeer(document, 't-rel'), r0 = window.relVal('tar:' + x.id); if (rv && !(r0.set && r0.v === rv)) window.relSet('tar:' + x.id, rv); } catch {}   // 2.21.7 (R)
-    Object.assign(x, { titulo, detalle: $('#t-detail').value.trim(), ...(D === undefined ? { fecha: $('#t-date').value || (repite ? today() : '') } : {}), lista: $('#t-list').value, repite, dias, mod: Date.now() }); catGuardarTarea(x);
-    save(); $('#msg-dialog').close();
-    if (D !== undefined) tFechaPoner(x, D || (repite ? today() : '')); else renderTareas();
+    const fecha = (D === undefined ? $('#t-date').value : D) || (repite ? today() : '');
+    Object.assign(x, { titulo, detalle: $('#t-detail').value.trim(), lista: $('#t-list').value, repite, dias, mod: Date.now() }); catGuardarTarea(x);
+    $('#msg-dialog').close();
+    if (D === today() || fecha !== (x.fecha || '')) tFechaPoner(x, fecha);
+    else { save(); renderTareas(); }
   };
   $('#t-go').onclick = () => tGuardar();
   $('#t-fechas')?.addEventListener('click', e => {
@@ -7079,19 +7084,21 @@ function taskForm(x) {
 
 $('#view-tareas').addEventListener('submit', e => {
   e.preventDefault();
-  const inp = $('#tadd-input'); let titulo = inp.value.trim(), fecha = '', min = 0;
+  const inp = $('#tadd-input'); let titulo = inp.value.trim(), fecha = '', hora = '', min = 0;
   if (!titulo) return;
   try {
     const r = window.qa?.parse?.(titulo);
     if (r && !r.dias && String(r.t || '').trim()) {
       min = minPrevistos(r.min);
       if (r.fechaDicha && /^\d{4}-\d\d-\d\d$/.test(r.fecha || '') && r.fecha >= today()) {
-        titulo = String(r.t).trim(); fecha = r.fecha;
+        titulo = String(r.t).trim(); fecha = r.fecha; hora = r.h || '';
       }
     }
   } catch {}
   newTaskId = crypto.randomUUID();
-  state.tareas.items.push({ id: newTaskId, lista: state.tareas.activa, titulo, detalle: '', fecha, ...(min ? {min} : {}), hecha: false, creado: Date.now(), cat: catTadd(titulo) });
+  const nueva = { id: newTaskId, lista: state.tareas.activa, titulo, detalle: '', fecha, hora, ...(min ? {min} : {}), hecha: false, creado: Date.now(), cat: catTadd(titulo) };
+  state.tareas.items.push(nueva);
+  if (fecha === today()) window.agTareaParaHoy(nueva);
   save(); renderTareas(); $('#tadd-input').focus();
 });
 $('#view-tareas').addEventListener('click', e => {
@@ -14521,10 +14528,54 @@ function agHecho(it, k = today()) {
   if (it.tipo === 'ini' || it.tipo === 'prio' || it.tipo === 'plan') return f ? !!f.hecho : !!it.hecho;
   return !!it.hecho;
 }
-// El texto (y la hora, si la fuente la tiene) se lee de la fuente: si editas la iniciativa, la tarea, el hábito o el plan, la agenda lo sigue.
-// 2.20 · «Creo una tarea o un hábito para hoy y no aparece en la Agenda.» Con el día ya organizado, lo de hoy que la agenda aún no vio
-// (hábitos que tocan hoy, tareas con fecha de hoy o vencidas, la nueva de una que se repite, lo que llega de Google Tasks) entra solo, con la
-// hora del hábito o de la tarea. Lo que viste al organizar y dejaste fuera, o quitaste después, no vuelve (A.vistos, unido entre teléfonos).
+function agFilaTarea(x, id) {
+  return { id, tipo:'tarea', ref:x.id, t:x.titulo, h:x.hora || '', min:minPrevistos(x.min) || AG_MIN.tarea,
+    hecho:false, alta:Date.now(), exito:x.exito || '', iden:x.iden || '' };
+}
+// Una elección explícita de «Hoy» también permite volver desde otro día o
+// recuperar una tarea quitada. La actualización automática respeta ambas decisiones.
+function agTareaParaHoy(x, antes = '', horarioElegido = false) {
+  const A = agenda(), k = 'tarea:' + x.id;
+  const fila = it => it.tipo === 'tarea' && it.ref === x.id;
+  const previa = antes > A.fecha && planDia(antes)?.items?.find(fila);
+  if (previa) agmSacarDe(antes, previa, A.fecha);
+  const quitada = agQuitado(A,k);
+  if (quitada) agQuitMarcar(A,k,false);
+  const existe = A.items.find(fila);
+  const it = existe || agFilaTarea(x, crypto.randomUUID());
+  if (horarioElegido) {
+    it.h = x.hora || '';
+    it.min = x.min || AG_MIN.tarea;
+  } else if (previa && !existe) {
+    if (!x.hora) it.h = previa.h || '';
+    if (previa.min && !x.min) it.min = previa.min;
+  }
+  if (!existe) A.items.push(it);
+  agPestIncluir('tarea');
+  if (view === 'agenda') requestAnimationFrame(() => {
+    if (view !== 'agenda') return;
+    if (agdVer()) agdIr(null);
+    agMostrarPanel('');
+    const id = CSS.escape(it.id);
+    const fila = agW.querySelector(`.ag-tablero .ag-it[data-id="${id}"], .agc-fila[data-agc-fila="${id}"]`);
+    fila?.scrollIntoView({block:'center'});
+  });
+  const deshacer = () => {
+    const actual = agenda();
+    if (actual.fecha !== A.fecha) return;
+    if (!existe) { actual.items = actual.items.filter(i => i.id !== it.id); forget(it.id); }
+    if (quitada) agQuitMarcar(actual,k,true);
+    if (previa) {
+      const plan = agPlanDe(antes);
+      if (!plan.items.some(fila)) plan.items.push(previa);
+    }
+  };
+  return {it, deshacer};
+}
+window.agTareaParaHoy = agTareaParaHoy;
+
+// La fecha de hoy basta, incluso al abrir una agenda sin confirmar o sin
+// historial de «vistos». Las vencidas mantienen la regla anterior.
 function agAutoAlta(A) {
   if (A.fecha !== today()) return false;
   const presentes = new Set(A.items.filter(it => it.tipo === 'habito').map(it => it.ref));
@@ -14533,20 +14584,36 @@ function agAutoAlta(A) {
     if (!agHabProgramado(h,A.fecha) || presentes.has(h.id) || agQuitado(A,'habito:'+h.id)) continue;
     A.items.push(agHabFila(h,A.fecha)); presentes.add(h.id); agregado = true;
   }
-  if (!(+A.organizado > 0)) return agregado;
-  const s = HT(), d = A.fecha, cand = [];
-  for (const x of s.tareas.items) if (x && !x.hecha && x.hora && x.fecha && x.fecha <= d) cand.push(['tarea', x]);
-  const nuevo = !Array.isArray(A.vistos); if (nuevo) A.vistos = [];   // agenda organizada antes de 2.20: lo de ahora cuenta como visto
-  const vis = new Set(A.vistos), en = new Set(A.items.map(it => it.tipo + ':' + it.ref)); let cambio = nuevo || agregado;
-  for (const h of s.habits) if (h && !h.rutina && (!h.creado || h.creado <= d) && isSched(h, d) && !vis.has('habito:' + h.id)) { vis.add('habito:' + h.id); A.vistos.push('habito:' + h.id); cambio = true; }   // 2.21.4 (S) · vistos, no en la agenda: un teléfono con 2.21.3 no los mete solos
-  for (const [tipo, f] of cand) {
-    const k = tipo + ':' + f.id; if (vis.has(k)) continue;
-    vis.add(k); A.vistos.push(k); cambio = true; if (nuevo || en.has(k)) continue;
-    A.items.push(tipo === 'habito' ? { id: 'auto:' + d + ':' + k, tipo, ref: f.id, t: f.nombre, h: (f.horas || [])[0] || '', hf: (f.horas || [])[0] || '', min: f.modo === 'tiempo' ? f.meta : AG_MIN.habito, hecho: false, alta: Date.now() }
-      : { id: 'auto:' + d + ':' + k, tipo, ref: f.id, t: f.titulo, h: f.hora || '', min: f.min || AG_MIN.tarea, hecho: false, alta: Date.now(), exito: f.exito || '', iden: f.iden || '' });
+  const s = HT(), d = A.fecha, organizada = +A.organizado > 0;
+  const nuevo = !Array.isArray(A.vistos), vis = new Set(nuevo ? [] : A.vistos);
+  const en = new Set(A.items.filter(it => it.tipo === 'tarea').map(it => it.ref));
+  const oc = new Set(A.ocultos || []);
+  for (const x of s.tareas.items) {
+    if (!x || x.hecha || !x.fecha || x.fecha > d) continue;
+    const k = 'tarea:' + x.id, hoy = x.fecha === d;
+    if (!hoy && (!organizada || !x.hora)) continue;
+    const vista = vis.has(k);
+    if (organizada) vis.add(k);
+    if (en.has(x.id) || agQuitado(A,k) || oc.has(k) || oc.has(x.id)) continue;
+    // En versiones anteriores se marcaban como vistas antes de insertarlas.
+    // Una tarea creada después de confirmar el día no pudo desmarcarse en ese plan.
+    if ((vista && !(hoy && organizada && +x.creado > +A.organizado)) || (!hoy && nuevo)) continue;
+    const id = 'auto:' + d + ':' + k;
+    if (s.borrados?.includes(id)) continue;
+    A.items.push(agFilaTarea(x,id));
+    en.add(x.id);
+    agregado = true;
   }
-  if (A.vistos.length > 800) A.vistos = A.vistos.slice(-800);
-  return cambio;
+  if (!organizada) return agregado;
+  for (const h of s.habits) if (h && !h.rutina && (!h.creado || h.creado <= d) && isSched(h, d)) vis.add('habito:' + h.id);
+  if (nuevo || vis.size !== A.vistos.length) {
+    const vistos = [...vis].slice(-800);
+    if (nuevo || vistos.some((k,i) => k !== A.vistos[i]) || vistos.length !== A.vistos.length) {
+      A.vistos = vistos;
+      agregado = true;
+    }
+  }
+  return agregado;
 }
 // 2.20.2 · «Se debe poder poner "después de" y es el hábito previo. Se pondría solo la hora del primer hábito de la rutina. Así con todos.»
 // En la agenda de hoy: ítem de hábito → { prev: ítem previo, ph: hábito previo } o { falta: nombre } (el elegido no está hoy).
@@ -15003,9 +15070,9 @@ function tarFormHtml(p, conHora, simple = false) {
     ${jdChipsHtml(p + '-jd')}${window.cat?.chips?.(p + '-cat', '') || ''}
     ${simple ? '</details>' : ''}<p class="meta red" id="${p}-err" role="status"></p>`;
 }
-function tarFormLeer(body, p, conHora, simple = false) {
+function tarFormLeer(body, p, conHora, simple = false, sinHora = false) {
   const q = s => body.querySelector('#' + p + s);
-  const d = { titulo: q('-n').value.trim(), hora: q('-h').value, min: +q('-m').value || 25, exito: q('-ex').value.trim(), iden: jdLeerChips(body, p + '-jd') }; d.bt = btcLeer(body, p + '-bt'); d.cat = catLeerOpt(body, p + '-cat');
+  const d = { titulo: q('-n').value.trim(), hora: sinHora ? '' : q('-h').value, min: +q('-m').value || 25, exito: q('-ex').value.trim(), iden: jdLeerChips(body, p + '-jd') }; d.bt = btcLeer(body, p + '-bt'); d.cat = catLeerOpt(body, p + '-cat');
   const fin = q('-fin');
   if (d.hora && fin) {
     if (!validarFin(d.hora,fin)) return null;
@@ -15462,7 +15529,7 @@ function agCopiarAyer() { orgInit(today()); orgDesdeHist(dayKey(addDays(new Date
 
 // ---------- Añadir una cosa suelta a la agenda (hábito, tarea, iniciativa u otra cosa), siempre en forma SMART.
 function agTareasDisponibles() {
-  const ya = new Set(agenda().items.filter(it => it.tipo === 'tarea').map(it => it.ref)), hoy = today();
+  const ya = new Set(agenda().items.filter(it => it.tipo === 'tarea' && agVivo(it)).map(it => it.ref)), hoy = today();
   const grupo = x => x.fecha === hoy ? 0 : !x.fecha ? 2 : x.fecha < hoy ? 1 : 3;
   return HT().tareas.items.filter(x => !x.hecha && !ya.has(x.id)).sort((a,b) => {
     const g = grupo(a), d = g - grupo(b);
@@ -15519,14 +15586,19 @@ function agDuracionRapida(inicio, fin) {
   for (const campo of [inicio,fin]) for (const ev of ['input','change']) campo.addEventListener(ev,actualizar);
   actualizar();
 }
-function agElegirHora(titulo, hora, aplicar, accion = 'Añadir a la agenda', minutos = 25) {
+function agElegirHora(titulo, hora, aplicar, accion = 'Añadir a la agenda', minutos = 25, sinHora = false) {
   showMsg(`<form id="ag-confirmar-hora" data-sin-hecho><h2>${esc(titulo)}</h2>
     <div class="ag-intervalo"><label>Hora de inicio<input id="ag-hora-elegida" type="time" required value="${esc(hora || '')}"></label>
     ${campoFin('ag-fin-elegido',hora,minutos)}</div>
+    ${sinHora ? '<button type="button" class="link" data-sin-hora>Guardar sin hora</button>' : ''}
     <div class="dialog-actions"><button type="button" class="link" data-close>Cancelar</button><button type="submit" class="primary">${esc(accion)}</button></div></form>`);
   const f = document.getElementById('ag-confirmar-hora'), campo = f.querySelector('#ag-hora-elegida'), fin = f.querySelector('#ag-fin-elegido');
   enlazarFin(campo, fin, minutos);
   agDuracionRapida(campo, fin);
+  f.querySelector('[data-sin-hora]')?.addEventListener('click', () => {
+    document.getElementById('msg-dialog').close();
+    aplicar('', minutos);
+  });
   campo.focus();
   f.onsubmit = e => {
     e.preventDefault();
@@ -15564,6 +15636,13 @@ const agAltaEstilo = `<style>
     #ae-libre .ea-hora {grid-template-columns:1fr;}
     #ae-libre .ea-hora label {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;}
     #ae-libre .ea-hora input {width:8em;}
+  }
+  #aa-nueva > .actions {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;}
+  #aa-nueva .actions button {min-height:44px; margin:0;}
+  #aa-sin-hora {color:var(--text); text-decoration:underline;}
+  @media(max-width:379px) {
+    #aa-nueva > .actions button {width:100%;}
+    #aa-nueva #aa-crear {order:-1;}
   }
   #aa-nueva > summary {color:var(--text);font-weight:600;justify-content:center;background:var(--soft);border-radius:14px;margin-bottom:12px;}
   #aa-nueva[open] > summary::after {content:'⌃';margin-left:10px}
@@ -15616,7 +15695,7 @@ function agAddSheet(tipo = 'tarea') {
   let cuerpo = '<p class="empty">Elige qué quieres añadir.</p>';
   if (tipo === 'habito') { const habs = s.habits.filter(h => !h.rutina && mpVigente(h, today()) && !en.has('habito:' + h.id)); cuerpo = `${habs.length ? `<div class="rows">${habs.map(h => `<button class="row" data-ha="${esc(h.id)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>${esc(h.nombre)}</div><small>${isSched(h, today()) ? 'Toca hoy' : 'Otro día, pero puede entrar hoy'}${hbCuandoTxt(h) ? ' · ' + esc(hbCuandoTxt(h)) : ''}</small></span><span class="tag">+</span></button>`).join('')}</div>` : ''}
     <details ${habs.length ? '' : 'open'} style="margin-top:14px"><summary class="link" style="cursor:pointer">+ Crear un hábito nuevo</summary>${habFormHtml('ah')}${btcChips('ah-bt')}<div class="actions" style="margin-top:0"><button class="primary" id="aa-crear">Crear y poner hoy</button></div></details>`; }
-  if (tipo === 'tarea') cuerpo = `<details id="aa-nueva"><summary class="link">+ Crear una tarea</summary>${tarFormHtml('at', true, true)}${btcChips('at-bt')}<div class="actions"><button class="primary" id="aa-crear">Crear y poner hoy</button></div></details>
+  if (tipo === 'tarea') cuerpo = `<details id="aa-nueva"><summary class="link">+ Crear una tarea</summary>${tarFormHtml('at', true, true)}${btcChips('at-bt')}<div class="actions"><button type="button" class="link" id="aa-sin-hora">Guardar sin hora</button><button class="primary" id="aa-crear">Crear y poner hoy</button></div></details>
     <input type="search" id="aa-buscar" aria-label="Buscar por tarea o lista" placeholder="Buscar por tarea o lista">
     <div id="aa-tareas" class="rows"></div><button type="button" class="link" id="aa-mas" hidden></button>
     <div id="aa-tareas-sync"><small role="status"></small><button type="button" class="link" id="aa-actualizar">Actualizar</button></div>`;
@@ -15627,7 +15706,21 @@ function agAddSheet(tipo = 'tarea') {
   const b = $('#sheet-body'); activarFranjas(b);
   $('#aa-close').onclick = closeSheet;
   const relAa = x => { const v = relChipsLeer(b, 'aa-rel'); if (v && x) relSet(relKeyIt(x), v); };   // 2.21.7 (R)
-  const poner = (t, ref, txt, h, min, extra = {}) => { const A = agenda(); const nuevo = { id: crypto.randomUUID(), tipo: t, ref, t: txt, h: h || '', min: min || AG_MIN[t], hecho: false, alta: Date.now(), ...extra }; A.items.push(nuevo); relAa(nuevo); if (agQuitado(A, agQuitClave(nuevo))) agQuitMarcar(A, agQuitClave(nuevo), false); { const g = agPestGuardada(); if (g && g !== 'todo') agPestIncluir(agPestDe(nuevo)); } guardar(); if ($('[data-qa-origen]')) qaBorrador(true); renderE(); renderAg(); agCompleta(); closeSheet(); toast('En la agenda.'); };
+  const finalizar = nuevo => {
+    relAa(nuevo);
+    guardar();
+    if ($('[data-qa-origen]')) qaBorrador(true);
+    renderE(); renderAg(); agCompleta(); closeSheet();
+    toast(nuevo.tipo === 'tarea' && !nuevo.h ? 'En Hoy · Sin hora.' : 'En la agenda.');
+  };
+  const poner = (t, ref, txt, h, min, extra = {}) => {
+    const A = agenda();
+    const nuevo = { id: crypto.randomUUID(), tipo:t, ref, t:txt, h:h || '', min:min || AG_MIN[t], hecho:false, alta:Date.now(), ...extra };
+    A.items.push(nuevo);
+    if (agQuitado(A, agQuitClave(nuevo))) agQuitMarcar(A, agQuitClave(nuevo), false);
+    agPestIncluir(agPestDe(nuevo));
+    finalizar(nuevo);
+  };
   b.querySelectorAll('[data-ha]').forEach(x => x.onclick = () => { const h = s.habits.find(y => y.id === x.dataset.ha); poner('habito', h.id, h.nombre, (h.horas || [])[0], hbMinHabitual(h)); });
   if (tipo === 'tarea') {
     agActualizarTareas();
@@ -15641,9 +15734,11 @@ function agAddSheet(tipo = 'tarea') {
       if (t) agElegirHora(t.titulo, t.hora, (h,min) => {
         const actual = agTareasDisponibles().find(x => x.id === id);
         if (!actual) { agActualizarTareas(); toast('Esa tarea ya no está pendiente.'); return; }
+        const antes = actual.fecha;
+        if (antes > today()) actual.fecha = today();
         actual.hora = h; actual.min = min; actual.mod = Date.now();
-        poner('tarea', id, actual.titulo, h, actual.min || AG_MIN.tarea, { exito:actual.exito || '', iden:actual.iden || '' });
-      }, 'Añadir a la agenda', t.min || AG_MIN.tarea);
+        finalizar(agTareaParaHoy(actual, antes, true).it);
+      }, t.fecha > today() ? 'Mover a hoy' : 'Añadir a la agenda', tareaMinDia(t), true);
       else agActualizarTareas();
     };
     $('#aa-actualizar').onclick = e => {
@@ -15668,16 +15763,18 @@ function agAddSheet(tipo = 'tarea') {
       Object.assign(it, { t: r.t, exito: r.exito || EXITO_DEF[k], hora: hIni, por: r.por || '', paso: r.paso || '', min: r.min || AG_MIN.ini, obj: r.obj || '', iden: r.iden || '' });
       if (ya) { A.items = A.items.filter(i => i === ya || !(i.tipo === 'ini' && i.ref === k)); Object.assign(ya, { t: it.t, h: hIni, min: it.min, obj: it.obj, iden: it.iden }); delete ya.ha; relAa(ya); if (agQuitado(A, agQuitClave(ya))) agQuitMarcar(A, agQuitClave(ya), false); closeSheet(); toast('En la agenda.'); iniCambio(); agCompleta(); return; }   // 2.21.4 (I) · el mismo ítem: su id, su número y su temporizador
       poner('ini', k, r.t, hIni, r.min, { obj: r.obj || '', iden: r.iden || '' }); }, 'Añadir a la agenda',r.min || AG_MIN.ini); }); });
-  $('#aa-crear')?.addEventListener('click', () => {
+  const crearEnAgenda = sinHora => {
     if (tipo === 'habito') { const d = habFormLeer(b, 'ah'); if (!d) return; const crear = () => { const h = agCrearHabito(d); poner('habito', h.id, h.nombre, d.hora, AG_MIN.habito); }; if (window.enfNoEstrenar?.(crear, d.nombre)) return; crear(); }
     else {
-      const d = tarFormLeer(b, 'at', true, true);
-      if (!d || !b.querySelector('#at-h').reportValidity() || qaAltaFutura('tarea', d)) return;
+      const d = tarFormLeer(b, 'at', true, true, sinHora);
+      if (!d || (!sinHora && !b.querySelector('#at-h').reportValidity()) || qaAltaFutura('tarea', d)) return;
       const x = agCrearTarea({ titulo: d.titulo, hora: d.hora, min: d.min, exito: d.exito, iden: d.iden || '', cat: d.cat });
       btcTras(d.bt, { tipo: 'tarea', ref: x.id });
-      poner('tarea', x.id, x.titulo, d.hora, d.min, { exito: d.exito, iden: d.iden || '' });
+      finalizar(agTareaParaHoy(x).it);
     }
-  });
+  };
+  $('#aa-crear')?.addEventListener('click', () => crearEnAgenda(false));
+  $('#aa-sin-hora')?.addEventListener('click', () => crearEnAgenda(true));
   if (tipo === 'cons') { b.querySelector('#cf-h').required = true; consFormWire(b); $('#aa-cons').onclick = () => { const d = consFormLeer(b); if (!d || !b.querySelector('#cf-h').reportValidity()) return; const c = consCrear(d); if (c && $('[data-qa-origen]')) qaBorrador(true); closeSheet(); if (c) consAvisoCreada(c); }; }   // 2.21.6 (C)
   $('#aa-ok')?.addEventListener('click', () => {
     const d = tarFormLeer(b, 'al', true);
@@ -16171,7 +16268,12 @@ function agPestPoner(k, excluir = false) {
 }
 function agPestIncluir(k) {
   const {k:seleccion, excluir} = agPestFiltro();
-  if (!excluir && seleccion !== 'todo' && !seleccion.includes(k)) agPestPoner([...seleccion, k]);
+  if (seleccion === 'todo') return;
+  if (!excluir && !seleccion.includes(k)) agPestPoner([...seleccion, k]);
+  if (excluir && k === 'tarea' && seleccion.includes(k)) {
+    const otras = seleccion.filter(x => x !== k);
+    agPestPoner(otras.length ? otras : 'todo', otras.length > 0);
+  }
 }
 function agPestActual(its) {
   const {k:g, excluir} = agPestFiltro();
@@ -29495,7 +29597,7 @@ function qaOk() {
   const fin=$('#sheet-body')?.querySelector('#qa-fin'); if (fin && r.h && !validarFin(r.h,fin)) return;
   if (!r.t) { $('#sheet-body')?.querySelector('#qa-in')?.focus(); return; }
   if (!r.h && r.tipo !== 'habito' && (r.tipo !== 'tarea' || !r.fecha || r.fecha === today())) {
-    agElegirHora(r.t, '', (h,min) => qaGuardar({ ...r, h, min }), 'Añadir a la agenda',qaMinutos(r));
+    agElegirHora(r.t, '', (h,min) => qaGuardar({ ...r, h, min }), 'Añadir a la agenda',qaMinutos(r),r.tipo === 'tarea');
     const f = document.getElementById('ag-confirmar-hora');
     f.addEventListener('input', () => {
       const h = f.querySelector('#ag-hora-elegida').value, fin = f.querySelector('#ag-fin-elegido').value;
@@ -29536,9 +29638,12 @@ function qaAplicar(r) {
     const x = agCrearTarea({ titulo, hora: r.h, min: r.min, fecha: D, exito:r.exito, iden:r.iden, ...(r.cat ? { cat: r.cat } : {}) });
     if (r.bt) btcTras(r.bt, { tipo:'tarea', ref:x.id });
     let itId = '';
-    if (D === t) { const A = agenda(); itId = crypto.randomUUID(); A.items.push({ id: itId, tipo: 'tarea', ref: x.id, t: x.titulo, h: r.h || '', min: r.min || AG_MIN.tarea, hecho: false, alta: Date.now() }); A.vistos = [...new Set([...(Array.isArray(A.vistos) ? A.vistos : []), 'tarea:' + x.id])]; guardar(); }
+    if (D === t) {
+      itId = agTareaParaHoy(x).it.id;
+      guardar();
+    }
     qaPintarTodo();
-    toast(D === t ? `Añadido a hoy${hTxt}.` : `Añadido a Tareas para ${agpCuando(D)}.`, { deshacer: () => {
+    toast(D === t ? `Añadido a hoy${hTxt || ' · Sin hora'}.` : `Añadido a Tareas para ${agpCuando(D)}.`, { deshacer: () => {
       const T = HT().tareas; T.items = T.items.filter(y => y.id !== x.id); forget(x.id); if (x.gid) forget('g:' + x.gid); save();
       if (itId) { const A = agenda(); A.items = A.items.filter(y => y.id !== itId); forget(itId); guardar(); }
       qaPintarTodo(); } });

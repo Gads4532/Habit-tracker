@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Tareas de hoy en la versión 2.36.8
+
+Las tareas pendientes con fecha de hoy aparecen en **Agenda → Hoy**, incluso si todavía no has confirmado el día. Si escribes «Preparar informe hoy a las 17:45 20 min» en Tareas, verás el intervalo de 5:45 a 6:05 PM en Tarde. Si eliges «Guardar sin hora», la tarea aparece en Sin hora y puedes asignarle un intervalo desde la fila.
+
+Al añadir una tarea para hoy, la app muestra la categoría Tareas y conserva el resto de tus filtros. Si la quitaste de la agenda y quieres recuperarla, abre la tarea en Tareas y pulsa «Hoy».
+
 ## Temporizador de la agenda en la versión 2.36.7
 
 En Hoy, pulsa ▶ Iniciar junto a una actividad para descontar los minutos que tiene asignados. Toca la cuenta atrás para pausar y vuelve a tocarla para reanudar. Desde el reloj de la cabecera puedes ajustar el tiempo o detenerlo. Solo hay una cuenta atrás de la agenda en marcha por dispositivo y cuenta.
