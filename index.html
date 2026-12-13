@@ -1223,7 +1223,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.36.5';
+const APP_VERSION = '2.36.6';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2204,7 +2204,7 @@ function cxNorm(x) {
       const p = v[k]; if (!/^[a-z]{2,8}:[^\s]{1,160}$/.test(k) || !p || typeof p !== 'object' || Array.isArray(p)) continue;
       const n = {}, mi = Math.round(+p.min);
       if (typeof p.h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.h)) n.h = p.h;
-      if (mi >= (k.startsWith('rutina:') ? 1 : 5) && mi <= 720) n.min = mi;
+      if (mi >= 1 && mi <= 720) n.min = mi;
       n.m = +p.m > 0 ? +p.m : 0;
       r[k] = n;
     }
@@ -14711,7 +14711,7 @@ function agSyncEventos(evs) {
   try { const S = window.cxGevSet?.(); if (S && S.size) evs = (evs || []).filter(ev => !(ev && S.has(ev.id))); } catch {}   // 2.25.0 (C) · ya es una tarea
   const A = agenda(), prev = A.items.filter(it => it.tipo === 'evento'), antes = JSON.stringify(prev), ocultos = new Set(A.ocultos);
   const nuevos = (evs || []).filter(ev => !ocultos.has(ev.id || ev.titulo + ev.inicio)).filter(ev => !btEsEventoDeBloque(ev)).slice(0, 12).map(ev => { const ref = ev.id || ev.titulo + ev.inicio, p = prev.find(x => x.ref === ref); const min = ev.todoElDia ? 0 : Math.round((Date.parse(ev.fin) - Date.parse(ev.inicio)) / 60000);
-    return { id: p?.id || crypto.randomUUID(), tipo: 'evento', ref, t: ev.titulo, h: ev.todoElDia ? '' : hhmm(new Date(ev.inicio)), min: min > 0 && min <= 720 ? min : 60, hecho: !!p?.hecho, enlace: ev.enlace || '', alta: +p?.alta || Date.now(), ...(p?.rango ? { rango: p.rango } : {}), ...(p?.ord ? { ord: p.ord } : {}) }; });
+    return { id: p?.id || crypto.randomUUID(), tipo: 'evento', ref, t: ev.titulo, h: ev.todoElDia ? '' : hhmm(new Date(ev.inicio)), ...(p?.minMan ? {min:p.min, minMan:1} : {min:min > 0 && min <= 720 ? min : 60}), hecho: !!p?.hecho, enlace: ev.enlace || '', alta: +p?.alta || Date.now(), ...(p?.rango ? { rango: p.rango } : {}), ...(p?.ord ? { ord: p.ord } : {}) }; });
   A.items = [...A.items.filter(it => it.tipo !== 'evento'), ...nuevos];
   return JSON.stringify(nuevos) !== antes;
 }
@@ -15424,7 +15424,7 @@ function orgGuardar() {
     if (primera) xpGanar(20, yaEsHoy ? 'Día organizado' : 'Mañana organizado'); else toast(yaEsHoy ? 'Agenda actualizada.' : 'Plan de mañana actualizado.');
     return;
   }
-  for (const it of A.items.filter(i => i.tipo === 'evento')) items.push(it);
+  for (const it of A.items.filter(i => i.tipo === 'evento' || (i.tipo === 'sueno' && i.minMan))) items.push(it);
   for (const it of A.items.filter(i => i.tipo === 'bt')) items.push(it);   // 2.16 (B) · los bloques de tiempo de hoy se quedan
   for (const it of A.items) if (!items.some(x => x.id === it.id)) forget(it.id);
   A.quit=quitHabitos; A.items = items; A.organizado = Date.now(); A.vistos = [...new Set([...(Array.isArray(A.vistos) ? A.vistos : []), ...vistosOrg])];   // 2.20
@@ -28528,7 +28528,7 @@ function suAgendaInyectar(A) {
   if (!D.avisoOn) { const n0 = A.items.length; A.items = A.items.filter(it => !es(it) || it.hecho); if (A.items.length !== n0) guardarAlPintar(guardar); return; }
   if (agQuitado(A, k) || oc.has(k)) return;
   const B = suBajarItem(D), x = A.items.find(es);
-  if (x) { if ((x.h || '') === (x.hf || '') && ((x.h || '') !== B.h || +x.min !== D.avisoMin || x.t !== B.t)) { Object.assign(x, { h: B.h, hf: B.h, min: D.avisoMin, minf: D.avisoMin, t: B.t }); cambio = true; } }
+  if (x) { if ((x.h || '') === (x.hf || '') && ((x.h || '') !== B.h || (!x.minMan && +x.min !== D.avisoMin) || x.t !== B.t)) { Object.assign(x, { h: B.h, hf: B.h, min: x.minMan ? x.min : D.avisoMin, minf: D.avisoMin, t: B.t }); cambio = true; } }
   else { A.items.push({ id: `auto:${d}:sueno:bajar:${Date.now().toString(36)}`, tipo: 'sueno', ref: 'bajar', t: B.t, h: B.h, hf: B.h, min: D.avisoMin, minf: D.avisoMin, hecho: false, alta: Date.now() }); cambio = true; }
   if (cambio) guardarAlPintar(guardar);
 }
@@ -30591,6 +30591,10 @@ function btEditar(id, c = {}) {
   const v = btValidar({ fecha: c.fecha, h: c.h ?? c.hora, min: c.min }, b);
   const items = 'items' in c ? btItemsDe(c.items, v.fecha) : b.items;
   const t = 't' in c ? btS(c.t, 80) || (items[0] ? btS(btFuente(items[0], v.fecha).vigente, 80) : '') || 'Bloque de tiempo' : b.t;
+  if (v.min !== b.min) {
+    const fila = ES.agendaHoy?.items?.find(x => x.tipo === 'bt' && x.ref === id);
+    if (fila) delete fila.minMan;
+  }
   Object.assign(b, { t, fecha: v.fecha, h: v.h, min: v.min, items, nota: 'nota' in c ? btNota(c.nota) : b.nota, cambiado: Date.now() });
   btTrasCambio(b);
   return b;
@@ -30763,7 +30767,8 @@ function btAgendaInyectar(A) {
       const hecho = btHechoBloque(b);
       const it = A.items.find(x => x && x.tipo === 'bt' && x.ref === b.id);
       if (!it) { A.items.push({ id: btIdAgenda(b.id), tipo: 'bt', ref: b.id, t: b.t, h: b.h, min: b.min, hecho: hecho === null ? false : hecho, alta: Date.now() }); cambio = true; continue; }
-      if (it.t !== b.t || it.h !== b.h || it.min !== b.min) { Object.assign(it, { t: b.t, h: b.h, min: b.min }); cambio = true; }
+      const min = it.minMan ? it.min : b.min;
+      if (it.t !== b.t || it.h !== b.h || it.min !== min) { Object.assign(it, { t: b.t, h: b.h, min }); cambio = true; }
       if (hecho !== null && !!it.hecho !== hecho) { it.hecho = hecho; cambio = true; }   // lo de dentro manda (también para el aviso y el historial)
     }
     if (cambio) guardarAlPintar(guardar);
@@ -36288,16 +36293,12 @@ function tempEmpezar(it0, min) {
   if (ES.sesion) { toast('Ya hay una sesión de enfoque en marcha.'); return; }
   tempPreparar();   // 2.21.9 (T)
   const m = Math.max(1, Math.min(720, Math.round(+min || agMinDe(it)))), prev = tempAct(), ahora = Date.now();
-  ES.temp = { id: it.id, d: today(), t: it.t, tipo: it.tipo || '', ref: it.ref || '', esp: it.esp || '', min: m, ext: 0, ini: ahora, fin: ahora + m * 60000 };   // 2.21 (H) · tipo y ref
+  ES.temp = { id: it.id, d: today(), t: it.t, tipo: it.tipo || '', ref: it.ref || '', esp: it.esp || '', h: it.h || '', min: m, ext: 0, ini: ahora, fin: ahora + m * 60000 };   // 2.21 (H) · tipo y ref
   guardar(); closeSheet(); tempIniciar(); tempRepintar();
   if (prev && prev.id !== it.id) tempAvisoCambiar(`Temporizador: ${fmtMin(m)} para «${it.t}». El de «${prev.t}» se quitó.`, () => { ES.temp = prev; guardar(); tempIniciar(); tempRepintar(); });   // 2.21.1 (T) · con [Cambiar]
   else tempAvisoCambiar(`Temporizador · ${fmtMin(m)}`);
 }
-function tempMas(n = 5) {
-  const T = tempAct(); if (!T) return;
-  T.fin = Math.max(Date.now(), +T.fin) + n * 60000; T.ext = (+T.ext || 0) + n; T.avisado = 0; T.visto = 0;
-  guardar(); closeSheet(); tempIniciar(); tempRepintar(); toast(`${n} minutos más.`);
-}
+function tempMas(n = 5) { return tempQuedanPoner(n * 60, true); }
 function tempDejar() {
   const T0 = tempAct(); if (!T0) return;
   ES.temp = null; guardar(); tempParo(); closeSheet(); let pf = false; try { pf = agParaDejado(T0); } catch {} tempRepintar(); toast(pf ? 'Temporizador quitado. La idea sale de tu día.' : tempItem(T0) ? (T0.tipo === 'habito' ? 'Temporizador quitado. Sigue en Hábitos.' : 'Temporizador quitado. Sigue en tu agenda.') : 'Temporizador quitado.');   // 2.22.3 (A)   // 2.21.8 (H)
@@ -36312,7 +36313,12 @@ function tempHecho() {
   if (it && !agHecho(it)) agFocoHecho(it);   // las reglas de siempre (agMarcar), con «Deshacer»
   tempRepintar();
 }
-function tempParo() { clearInterval(tempT); tempT = 0; clearTimeout(tempAvT); tempAvT = 0; tempChip(null); tempNativo('paro'); }   // 2.21.9 (T) · quita la alarma y el aviso
+function tempParo(motivo = 'paro') {
+  clearInterval(tempT); tempT = 0; clearTimeout(tempAvT); tempAvT = 0;
+  tempChip(null);
+  // Al completar automáticamente una sesión de estudio, deja que llegue su aviso.
+  if (motivo !== 'fin') tempNativo('paro');
+}
 function tempIniciar() {
   if (vacRelojSuspendido()) return;
   clearInterval(tempT); clearTimeout(tempAvT);
@@ -36321,17 +36327,34 @@ function tempIniciar() {
   tempNativo('cambio');   // 2.21.9 (T) · la alarma (Android) o el aviso programado, al nuevo fin
   tempTick();
 }
-function tempRepintar() {
+function tempRepintar(cambioIntervalo = false) {
   try {
     if (view === 'caldia') cdRender(true);
+    else if (cambioIntervalo) {
+      // La cabecera de una rutina y su primer paso pueden compartir identificador.
+      const clave = f => (f.closest('.ag-sub') ? 'paso:' : 'fila:') + f.dataset.horario;
+      const pendientes = new Map();
+      for (const b of agW.querySelectorAll('[data-horario] [type=submit]:not([hidden])')) {
+        const {inicio,fin} = b.form.elements;
+        pendientes.set(clave(b.form), [inicio.value,fin.value]);
+      }
+      renderAg();
+      if (pendientes.size) for (const f of agW.querySelectorAll('[data-horario]')) {
+        const valores = pendientes.get(clave(f));
+        if (!valores) continue;
+        const {inicio,fin} = f.elements;
+        [inicio.value,fin.value] = valores;
+        fin.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    }
     else if (agW.querySelector('[data-horario] [type=submit]:not([hidden])')) {
       // Un cambio de paso o de reloj no debe borrar el intervalo que se está escribiendo.
       for (const b of agW.querySelectorAll('[data-tm-go],[data-ag-play-rut]')) {
-        const r = b.dataset.agPlayRut;
-        if (r) b.outerHTML = agPlayRutinaHtml({r,n:HT().habits.find(h => h.id === r)?.nombre || 'Rutina',ms:agRutItems(r)});
+        const r = b.dataset.agPlayRut, control = b.closest('.ag-reloj-activo') || b;
+        if (r) control.outerHTML = agPlayRutinaHtml({r,n:HT().habits.find(h => h.id === r)?.nombre || 'Rutina',ms:agRutItems(r)});
         else {
           const it = agPorId(b.dataset.tmGo);
-          if (it) b.outerHTML = agHecho(it) ? '' : agPlayHtml(it,true);
+          if (it) control.outerHTML = agHecho(it) ? '' : agPlayHtml(it,true);
         }
       }
       agPlayWire();
@@ -36377,7 +36400,7 @@ function tempTick() {
       tempFinAviso(T, { tarde: Date.now() - T.fin > 60000 });
       exTempMinPoner(T);
       ES.temp = null;
-      tempParo();
+      tempParo('fin');
       if (it) agMarcarAviso(it, true);
       else if (exBloque(T.ref) && !exBloque(T.ref).hecho) window.est.marcar(T.ref, true, { en: +T.fin, min: (+T.min || 0) + (+T.ext || 0) });
       guardar();
@@ -36431,21 +36454,43 @@ function tempAvisoRecordar(T) {
     localStorage.setItem(claveCuenta('ag-temp-avisos'), JSON.stringify(Object.fromEntries(ks.map(k => [k, m[k]]))));
   } catch {}
 }
-function tempAudioCtx(crear) { try { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; if (!tempAudio && crear) tempAudio = new C(); return tempAudio; } catch { return null; } }
-// En el toque de «Empezar»: el navegador deja sonar después (un sonido mudo de una muestra), y en Chrome pide el permiso de avisos una vez.
+function tempAudioCtx(crear) {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    if (tempAudio?.state === 'closed') tempAudio = null;
+    if (!tempAudio && crear) tempAudio = new C();
+    return tempAudio;
+  } catch { return null; }
+}
+// Desbloquear el audio requiere un gesto. Al recargar solo se recupera el audio, sin pedir permisos.
+function tempPrepararAudio() {
+  if (!tempSonidoOn()) return;
+  try {
+    const a = tempAudioCtx(true); if (!a) return;
+    if (a.state !== 'running') a.resume?.()?.catch?.(() => {});
+    const x = a.createBufferSource();
+    x.buffer = a.createBuffer(1, 1, 22050);
+    x.connect(a.destination); x.start(0);
+  } catch {}
+}
 function tempPreparar() {
-  try { const a = tempAudioCtx(true); if (a) { if (a.state === 'suspended') a.resume?.()?.catch?.(() => {}); const b = a.createBuffer(1, 1, 22050), x = a.createBufferSource(); x.buffer = b; x.connect(a.destination); x.start(0); } } catch {}
+  tempPrepararAudio();
   try {
     if (OP_ANDROID || !('Notification' in window) || Notification.permission !== 'default' || localStorage.getItem('ag-temp-perm')) return;
     localStorage.setItem('ag-temp-perm', '1');
     Notification.requestPermission()?.catch?.(() => {});
   } catch {}
 }
-function tempSonar() {
+function tempSonar(conAviso = false) {
   try {
     if (!tempSonidoOn()) return false;
     const a = tempAudioCtx(!navigator.userActivation || navigator.userActivation.hasBeenActive); if (!a) return false;
-    if (a.state === 'suspended') a.resume?.()?.catch?.(() => {});
+    if (a.state !== 'running') {
+      // Si el sistema puede avisar, no dejar un timbre pendiente para cuando se reactive el audio.
+      if (conAviso && !OP_ANDROID && window.Notification?.permission === 'granted') return false;
+      a.resume?.()?.catch?.(() => {});
+    }
     const t0 = a.currentTime + 0.03, out = a.createGain(); out.gain.value = 0.9; out.connect(a.destination);
     [[523.25, 0], [659.25, 0.16], [783.99, 0.32], [1046.5, 0.5]].forEach(([f, d], i) => {   // do, mi, sol, do: suave, con un armónico
       for (const [k, v] of [[1, 0.22], [2, 0.05]]) {
@@ -36481,18 +36526,23 @@ function tempFinAviso(T, o = {}) {
   tempSonoPoner(T);
   if (dado) return;   // la app Android ya avisó con la app cerrada (aunque vuelvas enseguida)
   if (o.tarde && vis) { if (Date.now() - tempTardeT < 3000) return; tempTardeT = Date.now(); }   // al ponerse al día, una cadena puede pasar varios pasos: un solo timbre
-  buzz(TEMP_VIB);
-  if (vis) tempSonar();
-  if (!vis || !o.tarde) tempNotificar(T, o.sig);   // al volver tarde ya ves la hoja: sin aviso del sistema
+  if (OP_ANDROID && !vis) return;   // la alarma nativa es la única que debe avisar en segundo plano
+  if (T.trig === tempClave(T) && window.Notification?.permission === 'granted') return;
+  if (vis) buzz(TEMP_VIB);
+  // Un solo timbre. En segundo plano preferimos el del sistema, con Web Audio como respaldo.
+  const sono = vis && tempSonar(true);
+  if (!vis || !o.tarde || (!sono && tempSonidoOn())) tempNotificar(T, o.sig, sono);
 }
 function tempNotifTxt(T, N) {
   const tot = (+T.min || 0) + (+T.ext || 0);
   return [`Se cumplió el tiempo · ${T.t}`, N ? `Sigue «${N.t}»${N.cad ? ` (${cadEtq(N)})` : ''}.` : `Pasaron los ${fmtMin(tot)} que le diste. ¿Listo o 5 minutos más?`];
 }
-function tempNotifOpts(T, N) {
+function tempNotifOpts(T, N, sono = false) {
   const [titulo, body] = tempNotifTxt(T, N);
+  const silent = sono || !tempSonidoOn();
   tempAvisoRecordar(T);
-  return [titulo, { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'temporizador', renotify: true, silent: !tempSonidoOn(), vibrate: TEMP_VIB, data: { temp: 1, k: tempAccK(T), url: './' },
+  // La API rechaza combinar silent:true con vibrate, incluso si es un patrón vacío.
+  return [titulo, { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'temporizador', renotify: true, silent, ...(!silent ? { vibrate: TEMP_VIB } : {}), data: { temp: 1, k: tempAccK(T), url: './' },
     actions: [
       ...(!tempItem(T)?.soloReloj ? [{ action:'hecho', title:'✓ Hecho' }] : []),
       ...(!N ? [{ action:'mas5', title:'+5 min' }] : [])
@@ -36501,15 +36551,23 @@ function tempNotifOpts(T, N) {
 // Todo lo de avisos del sistema va en fila (mostrar, quitar, programar): así quitar el viejo nunca borra el nuevo.
 function tempNotCola(fn) { tempNotQ = tempNotQ.then(fn).catch(() => {}); return tempNotQ; }
 function tempReg() { try { return navigator.serviceWorker?.getRegistration?.().catch(() => null) || Promise.resolve(null); } catch { return Promise.resolve(null); } }
-function tempNotificar(T, N) {
+function tempNotificar(T, N, sono) {
   if (OP_ANDROID) return Promise.resolve(false);   // en la app Android lo hace la alarma nativa (no hay Notification en el WebView)
+  const clave = tempClave(T);
   return tempNotCola(async () => {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    if (T.trig && T.trig === tempClave(T)) return;   // programado con showTrigger: ya lo muestra el sistema
-    const reg = await tempReg(); if (!vacAdmiteEntrega(+T.fin)) return;
-    const [titulo, op] = tempNotifOpts(T, N);
-    if (reg?.showNotification) { await reg.showNotification(titulo, op); return; }
-    try { new Notification(titulo, { body: op.body, icon: op.icon, tag: op.tag, silent: op.silent }); } catch {}   // sin service worker (escritorio): sin botones; en Android Chrome no existe y se ignora
+    const permiso = window.Notification?.permission === 'granted';
+    const reg = permiso && await tempReg();
+    if (clave !== tempClave(T) || !vacAdmiteEntrega(+T.fin)) return;
+    if (permiso) {
+      if (T.trig === clave) return;
+      const [titulo, op] = tempNotifOpts(T, N, sono);
+      try {
+        if (reg?.showNotification) await reg.showNotification(titulo, op);
+        else new Notification(titulo, { body: op.body, icon: op.icon, tag: op.tag, silent: op.silent });
+        return;
+      } catch {}
+    }
+    if (!sono) tempSonar();
   });
 }
 // El aviso programado: en Android, la alarma nativa; en Chrome, Notification Triggers si existe. por: 'cambio' (empieza o cambia el fin),
@@ -36532,18 +36590,20 @@ function tempNativo(por) {
       }
       return;
     }
-    if (por === 'fin') return;
+    if (por === 'fin' || (por === 'cambio' && T && !T.pausa && +T.fin <= Date.now())) return;
     tempNotCola(async () => {
       if (!('Notification' in window) || Notification.permission !== 'granted') return;
       const reg = await tempReg(); if (!reg?.getNotifications) return;
       const conTrig = 'showTrigger' in Notification.prototype && typeof window.TimestampTrigger === 'function';
       for (const n of await reg.getNotifications(conTrig ? { tag: 'temporizador', includeTriggered: true } : { tag: 'temporizador' })) n.close();   // el «Se cumplió» viejo sale de la bandeja
       const X = tempAct();
+      if (X?.trig) { delete X.trig; guardar(); }
       if (!conTrig || !X || !vacAdmiteHora(+X.fin) || X.pausa || +X.fin <= Date.now() || X.avisado) return;
+      const clave = tempClave(X);
       const [titulo, op] = tempNotifOpts(X, cadDe(X) ? cadDespues(X) : null);
       op.showTrigger = new window.TimestampTrigger(+X.fin);
       await reg.showNotification(titulo, op);
-      X.trig = tempClave(X); guardar();
+      if (X === tempAct() && !X.pausa && clave === tempClave(X)) { X.trig = clave; guardar(); }
     });
   } catch {}
 }
@@ -36575,7 +36635,7 @@ function tempAccion(acc, k) {
     if (T && k && tempAccK(T) === k) {
       if (!T.avisado && !T.pausa && Date.now() >= +T.fin) { T.avisado = 1; tempSonoPoner(T); guardar(); }   // ya viste el aviso: no suena otra vez al volver
       if (acc === 'hecho') { const it = tempItem(T); if (it && agHecho(it)) { toast('Ya estaba hecho.'); return true; } tempHecho(); return true; }
-      if (acc === 'mas5') { tempMas(5); return true; }
+      if (acc === 'mas5') return tempMas();
       if (!tempOcupado()) tempSheet();
       return true;
     }
@@ -36622,21 +36682,36 @@ function tempSheet() {
   const T = tempAct(); if (!T) return;
   const l = tempLeft(T), fin = l <= 0, it = tempItem(T), ok = !!it && (it.soloReloj || agHecho(it)), tot = (+T.min || 0) + (+T.ext || 0), C = cadDe(T), sig = C ? cadDespues(T) : null;   // 2.21 (H)
   if (fin) T.visto = 1;
-  showSheet(`${fin ? `<p class="paso">${C ? `${esc(cadEtq(T))} · ` : ''}${esc(T.t)}</p><h2>Se cumplió el tiempo</h2>
-      <p class="note">Pasaron los ${fmtMin(tot)} que le diste. Si te falta un poco, suma 5 minutos; si no, lo dejas aquí${it ? (it.tipo === 'habito' ? ' y sigue en Hábitos' : ' y sigue en tu agenda') : ''}.</p>`
-    : `<p class="paso">${C ? esc(cadEtq(T)) : `Temporizador · ${fmtMin(tot)}`}</p><h2>${esc(T.t)}</h2><p class="tm-big" data-temp-left>${fmtClock(l)}</p><button class="outline" type="button" id="tm-pausa">${T.pausa ? 'Reanudar' : 'Pausar'}</button>${tempPmHtml()}<p class="meta" style="text-align:center">${C ? (sig ? tempSigHtml(C, sig) : 'Es el último.') : 'Cuenta sin pantalla completa. Puedes usar la app mientras tanto.'}</p>${C && sig ? tempSigChipsHtml(C) : ''}`}
+  const rango = it?.h && textoIntervalo(it.h,tot);
+  showSheet(`<p class="paso">${C ? esc(cadEtq(T)) : 'Temporizador'}</p>
+    <h2>${esc(T.t)}</h2>
+    <p id="tm-intervalo" aria-live="polite">${T.d === today() ? 'Hoy · ' : ''}${rango ? esc(rango) + ' · ' : ''}${fmtMin(tot)}</p>
+    ${fin ? `<p class="tm-fin">Se cumplió el tiempo</p><button class="outline" type="button" id="tm-mas">+5 min</button>`
+      : `<p class="tm-big" data-temp-left>${fmtClock(l)}</p>
+         <div class="tm-controles"><button class="outline" type="button" id="tm-pausa">${T.pausa ? 'Reanudar' : 'Pausar'}</button>${tempPmHtml()}</div>`}
+    <p id="tm-error" role="alert" hidden></p>
+    <label class="tm-aj-g" id="tm-aviso"><input type="checkbox" id="tm-sonido"${tempSonidoOn() ? ' checked' : ''}><span>Sonido al terminar</span></label>
+    ${C && !fin ? `<p class="meta">${sig ? tempSigHtml(C, sig) : 'Último paso'}</p>${sig ? tempSigChipsHtml(C) : ''}` : ''}
     ${tempAjHtml(T, fin, it)}
     ${window.ivTempIrHtml?.(it) || ''}
     ${C ? cadPerdHtml(C) : ''}
-    <div class="actions stack" id="tm-b">${it && !ok ? '<button class="primary" id="tm-ok">✓ Hecho</button>' : ''}${C ? '<button class="outline" id="tm-saltar">Saltar</button>' : ''}${fin ? '<button class="outline" id="tm-mas">+5 min</button>' : ''}${C ? `<button class="link" id="tm-parar">${esc(cadPararTxt(C))}</button>` : '<button class="link" id="tm-x">Dejarlo</button>'}${!fin && it && !ok && it.tipo !== 'bt' && it.tipo !== 'evento' ? '<button class="link" id="tm-enf">Pasar a enfoque</button>' : ''}${fin ? '' : '<button class="link" id="tm-seguir">Volver a la app</button>'}</div>`);
+    <div class="actions stack" id="tm-b">${it && !ok ? '<button class="primary" id="tm-ok">✓ Hecho</button>' : ''}${C ? '<button class="outline" id="tm-saltar">Saltar</button>' : ''}${C ? `<button class="link" id="tm-parar">${esc(cadPararTxt(C))}</button>` : '<button class="link" id="tm-x">Dejarlo</button>'}${!fin && it && !ok && it.tipo !== 'bt' && it.tipo !== 'evento' ? '<button class="link" id="tm-enf">Pasar a enfoque</button>' : ''}${fin ? '' : '<button class="link" id="tm-seguir">Volver a la app</button>'}</div>`);
   const b = $('#sheet-body');
   b.querySelector('#tm-pausa')?.addEventListener('click', () => tempAlternar(T));
+  b.querySelector('#tm-sonido').addEventListener('change', e => {
+    const on = e.target.checked;
+    tempSonidoPoner(on);
+    if (on) tempPrepararAudio();
+    tempNativo('cambio');
+    const ajuste = $('#s-tson');
+    if (ajuste) ajuste.checked = on;
+  });
   b.querySelector('#tm-ok')?.addEventListener('click', tempHecho);
   b.querySelector('#tm-saltar')?.addEventListener('click', cadSaltar);   // 2.21 (H)
   b.querySelector('#tm-parar')?.addEventListener('click', cadParar);
   b.querySelector('#tm-enf')?.addEventListener('click', () => { const x = tempItem(tempAct()); if (x) agFocoEmpezar(x, true); });
   if (C) cadPerdWire(b, C, () => { if (tempAct()) tempSheet(); });
-  b.querySelector('#tm-mas')?.addEventListener('click', () => fin ? tempMas(5) : tempPm(5));   // 2.21.1 (T) · en marcha, sin cerrar la hoja
+  b.querySelector('#tm-mas').addEventListener('click', () => tempMas());
   b.querySelector('#tm-x')?.addEventListener('click', tempDejar);
   b.querySelector('#tm-seguir')?.addEventListener('click', closeSheet);
   tempAjWire(b);   // 2.21.1 (T)
@@ -36664,6 +36739,11 @@ function tempChip(T, l) {
 function tempArranque() {
   const T = tempAct(); if (!T) return;
   if (tempCaduco(T)) { ES.temp = null; guardar(); return; }
+  if (!T.pausa && +T.fin > Date.now() && tempSonidoOn() && !tempAudio) {
+    document.addEventListener('click', () => {
+      if (tempAct() && tempLeft() > 0) tempPrepararAudio();
+    }, { once: true, capture: true });
+  }
   tempIniciar();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tempAct()) setTimeout(tempTick, 300); });   // de vuelta: al día al momento
@@ -36677,7 +36757,15 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   .ai-tm-otra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .ai-tm-otra[hidden] { display: none; } .ai-tm-otra input { width: 96px; min-height: 44px; } .ai-tm-otra button { min-height: 44px; padding: 0 16px; }
   .ai-tm-run { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .ai-tm-run .ag-temp { font-size: 1.1rem; } .ai-tm-run button { min-height: 44px; padding: 0 14px; }
   .tm-big { margin: 10px 0 2px; text-align: center; font-size: 3.2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  #tm-pausa {width:100%; min-height:48px;}
+  #tm-intervalo { margin:2px 0 10px; font-size:.96rem; font-weight:600; font-variant-numeric:tabular-nums; }
+  .tm-fin { font-size:1.3rem; font-weight:650; margin:14px 0; }
+  #tm-error { font-size:.9rem; font-weight:600; }
+  #tm-aviso { color:var(--text); font-size:.95rem; }
+  #tm-mas,#tm-pausa {width:100%; min-height:48px;}
+  .tm-controles { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 4px; }
+  .tm-controles #tm-pausa {flex:1 1 98px; padding:0 6px;}
+  .tm-controles .tm-pm {flex:2 1 166px; margin:0; gap:8px;}
+  .tm-controles .tm-pm button {white-space:nowrap; padding:0 6px; max-width:none;}
   #tm-b button { min-height: 48px; }`;
   for (const R of [ov, agR, typeof iniR !== 'undefined' ? iniR : null]) { if (!R) continue; const st = document.createElement('style'); st.className = 'temp-css'; st.textContent = TEMP_CSS; R.appendChild(st); }
   const st = document.createElement('style'); st.id = 'temp-chip-css';
@@ -36693,48 +36781,79 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ====================================================================
 // 2.21.1 · área T · Cambiar el tiempo antes y durante. Todo mueve marcas de tiempo (T.fin; T.ext para que el total cuadre), nunca < 1 min.
 // ====================================================================
-var tempGuarda = { k: '', on: false };   // «Guardar como tiempo de esta cosa»: apagada por defecto, vale para el temporizador de ahora
+var tempGuarda = { k: '', on: false };   // Solo se aplica al hábito de este temporizador.
 function tempGK(T) { return T ? `${T.id}|${T.ini}|${T.d}` : ''; }
 function tempGOn(T) { return !!T && tempGuarda.on && tempGuarda.k === tempGK(T); }
 // Total dado = min + ext (lo mismo que dice la hoja), no fin − ini: si se cumplió y pasó un rato sin mirar, ese rato no cuenta.
 function tempTotMin(T) { return Math.max(1, Math.min(720, Math.round((+T.min || 0) + (+T.ext || 0)))); }
-function tempPuedeGuardar(it) { try { return !!it && it.tipo !== 'bt' && it.tipo !== 'evento' && (!!agPorId(it.id) || ((it.tipo === 'tarea' || it.tipo === 'habito') && !!agFuente(it))); } catch { return false; } }   // 2.21.8 (H) · un hábito: h.min
-function tempSaveMin(it, m) {
-  m = Math.round(+m); if (!(m >= 1 && m <= 720) || !tempPuedeGuardar(it)) return false;
-  if (it.tipo === 'habito') {
-    const h = agFuente(it); if (!h) return false;
-    h.min = m;
-    const hora = h.horas?.[0], fila = filaDuracionDia('habito',h.id,today());
-    if (hora) h.duracionesHora = { ...h.duracionesHora, [hora]: m };
-    if (fila && !fila.minMan) fila.min = m;
-    save(); try { if (view === 'hoy') render(); } catch {} return true;
-  }
-  if (agPorId(it.id)) { agMinPoner(it, m, false, true); return true; }
-  try { const f = agFuente(it); if (it.tipo === 'tarea' && f) { f.min = m; f.mod = Date.now(); save(); return true; } } catch {}
-  return false;
+// Ampliar cambia solo la sesión del día. La duración habitual se guarda por separado.
+function tempGuardarHabitual(it, m) {
+  const h = it?.tipo === 'habito' && agFuente(it);
+  if (!h) return false;
+  h.min = m;
+  const hora = h.horas?.[0];
+  if (hora) h.duracionesHora = { ...h.duracionesHora, [hora]: m };
+  return true;
 }
 function tempHojaAbierta() { return sheet.open && !!$('#sheet-body')?.querySelector('#tm-b'); }
-// Que queden «seg» segundos (desde ahora; en pausa, desde la pausa). mGuardar: el número a guardar en el ítem si la casilla está marcada.
-function tempQuedanPoner(seg, mGuardar) {
-  const T = tempAct(); if (!T) return;
-  const ref = T.pausa ? +T.pausa : Date.now();
-  seg = Math.max(60, Math.min(720 * 60, Math.round(+seg || 0)));
-  // Solo suma (o resta) lo que añade el cambio, como tempMas: en marcha, el salto de fin; cumplido, solo lo nuevo.
-  const fin0 = +T.fin || ref; T.fin = ref + seg * 1000;
-  T.ext = (+T.ext || 0) + Math.round((T.fin - Math.max(fin0, ref)) / 60000);
-  if ((+T.min || 0) + T.ext < 1) T.ext = 1 - (+T.min || 0);
-  T.avisado = 0; T.visto = 0;
-  let g = '';
-  if (tempGOn(T)) { const it = tempItem(T); if (tempSaveMin(it, mGuardar || tempTotMin(T))) g = ` Queda guardado: «${T.t}» dura ${fmtMin(mGuardar || tempTotMin(T))}.`; }
-  guardar(); tempIniciar(); tempRepintar();
+function tempError(msg) {
+  const error = tempHojaAbierta() && $('#sheet-body').querySelector('#tm-error');
+  if (error) { error.textContent = msg; error.hidden = false; error.scrollIntoView({block:'nearest'}); }
+  else toast(msg);
+  return false;
+}
+function tempGuardarIntervalo(it, d, min) {
+  if (d !== today()) return tempError('Este reloj es de otro día. Abre la agenda de hoy para empezar uno nuevo.');
+  if (!it) return tempError('La actividad ya no está en la agenda.');
+  if (min > 720) return tempError('El intervalo completo puede durar hasta 12 horas.');
+  const A = agenda();
+  const fila = agPorId(it.id) || A.items.find(x => (it.ref && x.tipo === it.tipo && x.ref === it.ref) || (it.esp && x.esp === it.esp));
+  if (it.tipo === 'habito') {
+    // Conserva los huecos propios y mueve los pasos que dependen de este.
+    if (rutinaDiaConHorario(it.ref, d)) {
+      const r = rutinaDiaAjustar(it.ref, d, {min});
+      return r?.ok || tempError(r?.error || 'No se pudo actualizar la rutina.');
+    }
+    const rid = hbRutDe(cdHab(it.ref)), datos = rid && rutinaDiaDatos(rid,d);
+    if (datos?.inicio) {
+      const r = rutinaDiaCalcular(datos.inicio, datos.filas.map(f => f.id === it.ref ? {...f, min} : f));
+      if (!r.ok) return tempError(r.error);
+    }
+    if (!fila || cdPos(d,it.ref)) cdPosPoner(d,it.ref,{min});
+  } else if (!fila) {
+    // Los elementos exclusivos del calendario conservan la clave de su fecha.
+    const k = it.id.startsWith('cdx:') ? it.id.slice(4) : it.tipo + ':' + it.ref;
+    cxPosPoner(d,k,{min});
+  }
+  if (fila) {
+    fila.min = min;
+    fila.minMan = 1;
+    if (it.tipo === 'habito') agCadena(A);
+  }
+  return true;
+}
+// La pausa congela la referencia. Tras el aviso no se suma el tiempo de espera.
+function tempQuedanPoner(seg, sumar = false) {
+  const T = tempAct(); if (!T || !Number.isFinite(seg)) return false;
+  const ref = +T.pausa || Date.now(), base = Math.max(+T.fin, ref);
+  const fin = Math.max(ref + 60000, (sumar ? base : ref) + seg * 1000);
+  const total = Math.max(1, tempTotMin(T) + Math.round((fin - base) / 60000));
+  const it = tempItem(T);
+  if (!tempGuardarIntervalo(it,T.d,total)) return false;
+  if (tempGOn(T)) tempGuardarHabitual(it,total);
+  T.ext = total - T.min;
+  T.fin = fin;
+  T.avisado = 0;
+  T.visto = 0;
+  tempPrepararAudio();
+  guardar(); tempIniciar(); tempRepintar(true);
   if (tempHojaAbierta()) tempSheet();
-  toast(`Quedan ${fmtMin(Math.max(1, Math.round(seg / 60)))}.${g}`);
+  else toast(`Hoy · ${it.h ? textoIntervalo(it.h,total) + ' · ' : ''}${fmtMin(total)}`);
+  return true;
 }
 function tempPm(n) {
-  const T = tempAct(); if (!T) return;
-  const l = Math.max(0, tempLeft(T));
-  if (n < 0 && l <= 61) { toast('Queda 1 min o menos. De ahí no baja.'); return; }
-  tempQuedanPoner(Math.max(60, l + n * 60), null);
+  if (n < 0 && tempLeft() <= 60) return tempError('Debe quedar al menos un minuto.');
+  return tempMas(n);
 }
 function tempPmHtml() {
   return `<div class="tm-pm" role="group" aria-label="Cambiar el tiempo"><button type="button" class="outline" id="tm-menos" aria-label="Quitar 5 minutos">−5 min</button><button type="button" class="outline" id="tm-mas" aria-label="Sumar 5 minutos">+5 min</button></div>`;
@@ -36745,7 +36864,7 @@ function tempAjHtml(T, fin, it) {
     <p class="tm-aj-l" id="tm-aj-lbl">Que queden</p>
     <div class="chips tm-aj-c" role="group" aria-labelledby="tm-aj-lbl">${TEMP_MIN.map(m => `<button type="button" class="chip" data-tm-q="${m}" aria-label="Que queden ${m} minutos">${m} min</button>`).join('')}<button type="button" class="chip" data-tm-q-otra aria-expanded="false" aria-controls="tm-aj-otra">Otro</button></div>
     <div class="tm-aj-otra" id="tm-aj-otra" hidden><input type="number" id="tm-aj-n" inputmode="numeric" min="1" max="720" step="1" value="${fin ? 5 : q}" aria-label="Que queden, en minutos"><span class="meta" style="margin:0">min</span><button type="button" class="outline" id="tm-aj-usar">Usar</button></div>
-    ${tempPuedeGuardar(it) ? `<label class="tm-aj-g"><input type="checkbox" id="tm-aj-g"${tempGOn(T) ? ' checked' : ''}><span>${it && it.tipo === 'habito' ? 'Guardar como tiempo de este hábito' : 'Guardar como tiempo de esta cosa'}</span></label>` : ''}
+    ${it?.tipo === 'habito' ? `<label class="tm-aj-g"><input type="checkbox" id="tm-aj-g"${tempGOn(T) ? ' checked' : ''}><span>Usar también como duración habitual</span></label>` : ''}
   </div>`;
 }
 // En cadena: el siguiente y su tiempo, con [Cambiar].
@@ -36767,18 +36886,19 @@ function tempSigPoner(m) {
   m = Math.round(+m); if (!(m >= 1 && m <= 720)) { toast('Elige entre 1 y 720 minutos.'); return; }
   const T = tempAct(), C = cadDe(T); if (!C) return;
   const j = tempSigIdx(C); if (j < 0) return;
-  const it = cadItem(C.pasos[j]); C.pasos[j].minX = m;
-  let g = ''; if (tempGOn(T) && tempSaveMin(it, m)) g = ' Queda guardado como su tiempo.';
-  guardar(); tempRepintar();
+  const it = cadItem(C.pasos[j]);
+  if (!tempGuardarIntervalo(it,T.d,m)) return;
+  C.pasos[j].minX = m;
+  guardar(); tempNativo('cambio'); tempRepintar(true);
   if (tempHojaAbierta()) tempSheet();
-  toast(`«${it ? it.t : C.pasos[j].t}» tendrá ${fmtMin(m)}.${g}`);
+  toast(`«${it.t}» · ${fmtMin(m)} hoy.`);
 }
 function tempAjWire(b) {
   b.querySelector('#tm-menos')?.addEventListener('click', () => tempPm(-5));
-  b.querySelectorAll('[data-tm-q]').forEach(c => c.addEventListener('click', () => tempQuedanPoner(+c.dataset.tmQ * 60, +c.dataset.tmQ)));
+  b.querySelectorAll('[data-tm-q]').forEach(c => c.addEventListener('click', () => tempQuedanPoner(+c.dataset.tmQ * 60)));
   const otra = b.querySelector('[data-tm-q-otra]');
   otra?.addEventListener('click', () => { const o = b.querySelector('#tm-aj-otra'); if (!o) return; o.hidden = !o.hidden; otra.setAttribute('aria-expanded', String(!o.hidden)); otra.classList.toggle('on', !o.hidden); if (!o.hidden) { const i = o.querySelector('input'); i?.focus(); i?.select?.(); } });
-  const usar = () => { const v = Math.round(+b.querySelector('#tm-aj-n')?.value); if (!(v >= 1 && v <= 720)) { toast('Elige entre 1 y 720 minutos.'); return; } tempQuedanPoner(v * 60, v); };
+  const usar = () => { const v = Math.round(+b.querySelector('#tm-aj-n')?.value); if (!(v >= 1 && v <= 720)) { toast('Elige entre 1 y 720 minutos.'); return; } tempQuedanPoner(v * 60); };
   b.querySelector('#tm-aj-usar')?.addEventListener('click', usar);
   b.querySelector('#tm-aj-n')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); usar(); } });
   b.querySelector('#tm-aj-g')?.addEventListener('change', e => {
@@ -36786,7 +36906,7 @@ function tempAjWire(b) {
     tempGuarda = { k: tempGK(T), on: !!e.target.checked };
     if (!e.target.checked) return;
     const tot = tempTotMin(T), it = tempItem(T);
-    if (tempSaveMin(it, tot)) { guardar(); try { renderAg(); } catch {} try { iniRepintar(); } catch {} toast(`Queda guardado: «${T.t}» dura ${fmtMin(tot)}. Lo que cambies ahora también se guarda.`); }
+    if (tempGuardarHabitual(it, tot)) { guardar(); tempRepintar(); toast(`Duración habitual · ${fmtMin(tot)}`); }
   });
   const sc = b.querySelector('#tm-sig-cb');
   sc?.addEventListener('click', () => { const o = b.querySelector('#tm-sig'); if (!o) return; o.hidden = !o.hidden; sc.setAttribute('aria-expanded', String(!o.hidden)); });
@@ -36820,7 +36940,7 @@ function tempAvisoCambiar(msg, deshacer) {
   #toast .tm-toast-c { margin-left: 4px; min-height: 44px; padding: 0 10px; color: inherit; font-weight: 700; text-decoration: underline; background: none; border: 0; font: inherit; font-weight: 700; cursor: pointer; }`;
   try { ov.appendChild(st); } catch {}
 }
-window.temp = { empezar: (it, m) => tempEmpezar(it, m), mas: n => tempMas(n), quedan: m => tempQuedanPoner(+m * 60, +m), ajustar: n => tempPm(n), siguiente: m => tempSigPoner(m), dejar: () => tempDejar(), hecho: () => tempHecho(), estado: () => { const T = tempAct(); return T ? { ...T, quedan: Math.max(0, Math.round(tempLeft(T))) } : null; }, ver: () => tempSheet(), minPoner: (it, m) => agMinPoner(it, m) };
+window.temp = { empezar: (it, m) => tempEmpezar(it, m), mas: n => tempMas(n), quedan: m => tempQuedanPoner(+m * 60), ajustar: n => tempPm(n), siguiente: m => tempSigPoner(m), dejar: () => tempDejar(), hecho: () => tempHecho(), estado: () => { const T = tempAct(); return T ? { ...T, quedan: Math.max(0, Math.round(tempLeft(T))) } : null; }, ver: () => tempSheet(), minPoner: (it, m) => agMinPoner(it, m) };
 
 // ====================================================================
 // 2.21.0 · área H · Un toque y en cadena. ES.temp.cad = { k, n, pasos: [{ id, tipo, ref, esp, t, min }], i, res: {} }: los pasos se
@@ -36831,7 +36951,7 @@ const CAD_BT = { tarea: 'tarea', habito: 'habito', ini: 'ini', est: 'estudio', p
 function cadDe(T) { return T && T.cad && Array.isArray(T.cad.pasos) && T.d === today() ? T.cad : null; }   // de otro día: termina como uno normal
 function cadVirtual(T) {
   if (!T || !CAD_VIRT.includes(T.tipo) || !T.ref) return null;
-  const v = { id: T.id, tipo: T.tipo, ref: T.ref, t: T.t, min: T.min, v: 1 };
+  const v = { id: T.id, tipo: T.tipo, ref: T.ref, t: T.t, h: T.h || '', min: T.min, v: 1 };
   try { const f = agFuente(v); if (!f || (T.tipo === 'ini' && !f.t)) return null; } catch { return null; }
   return v;
 }
@@ -37036,8 +37156,10 @@ function agPlayBoton(attrs, nombre, minutos, T, rutina = false, tz = null) {
   const texto = tz ? `<span data-tz-left>${fmtClock(tzResta(tz)/1000)}</span>`
     : T ? `<span data-temp-left data-temp-play>${fin ? 'Listo' : fmtClock(restante)}</span>` : rutina ? 'Iniciar rutina' : 'Iniciar';
   const paso = rutina && T && !fin ? `<small>${T.cad.i+1}/${T.cad.pasos.length}</small>` : '';
-  return `<button type="button" class="ag-play ag-pil" ${attrs} data-estado="${estado}" aria-label="${esc(etiqueta)}" title="${esc(etiqueta)}">
+  const play = `<button type="button" class="ag-play ag-pil" ${attrs} data-estado="${estado}" aria-label="${esc(etiqueta)}" title="${esc(etiqueta)}">
     <svg aria-hidden="true" viewBox="0 0 18 18" fill="${T && (!pausa || fin) ? 'none' : 'currentColor'}" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${icono}"/></svg>${texto}${paso}</button>`;
+  if (!T) return play;
+  return `<span class="ag-reloj-activo">${play}<button type="button" class="ag-mas-tiempo" data-ag-mas="${esc(T.id)}" aria-label="Añadir 5 minutos a ${esc(nombre)}">+5 min</button></span>`;
 }
 function agPlayHtml(it, enLista = false) {
   const id = esc(it.id);
@@ -37482,8 +37604,8 @@ function agcLeyendaHtml(E) {
 }
 // El calendario también puede mostrar una actividad con fecha que aún no está
 // en la lista. Su temporizador no debe crear una copia en la agenda.
-function agcTempExtra({id, tipo, ref, esp, t, min}) {
-  return {id, tipo, ref, esp, t, min, soloReloj: !esp && tipo !== 'cons' && tipo !== 'bt'};
+function agcTempExtra({id, tipo, ref, esp, t, h, min}) {
+  return {id, tipo, ref, esp, t, h, min, soloReloj: !esp && tipo !== 'cons' && tipo !== 'bt'};
 }
 function agcPlayExtra(e) {
   if (!e || e.ok) return null;
@@ -37491,7 +37613,7 @@ function agcPlayExtra(e) {
   if (hab ? !e.chk : !e.cx) return null;
   const {kind, ref} = hab ? {kind:'habito', ref:e.id.slice(4)} : e.cx;
   const tipo = kind === 'est' ? 'estudio' : kind === 'esp' ? 'libre' : kind;
-  const it = {tipo, ref, t:e.t, min:e.min};
+  const it = {tipo, ref, t:e.t, h:e.h, min:e.min};
   if (CAD_VIRT.includes(tipo)) return cadVirtual({...it, id:'v:' + tipo + ':' + ref});
   return agcTempExtra({...it, id:e.id, esp:kind === 'esp' ? ref : ''});
 }
@@ -37856,6 +37978,11 @@ window.agCal = { vista: () => agcVista(), poner: v => { agcVistaPoner(['cal','un
     border-color:color-mix(in srgb,var(--ag-color,var(--c,var(--text))) 44%,var(--bg)); touch-action:manipulation;
   }
   button.ag-play svg { width:17px; height:17px; flex:none; }
+  .ag-reloj-activo { display:inline-flex; max-width:100%; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+  button.ag-mas-tiempo { min-height:44px; margin:0; padding:0 12px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; font-size:.88rem; font-weight:650; white-space:nowrap; border-radius:24px; cursor:pointer; touch-action:manipulation; }
+  button.ag-mas-tiempo:is(:focus-visible,:hover) { border-color:currentColor; }
+  .agc-pil button.ag-mas-tiempo { display:none; }
+  @container (max-width:480px) { .agc-fila .ag-reloj-activo { flex-direction:column; padding:4px 0; } }
   button.ag-play.ag-pil[data-estado=corre],button.ag-play.ag-pil[data-estado=otro] { background:var(--text); color:var(--bg); }
   button.ag-play.ag-pil[data-estado=pausa] { background:var(--bg); border-color:var(--text); }
   button.ag-play.ag-pil[data-estado=fin] { border-color:var(--green); }
@@ -38051,6 +38178,16 @@ if (cdHost) {
   const st = document.createElement('style'); st.textContent = ENFOQUE_CSS + agcCssTxt + CD_CSS;
   cdW = document.createElement('div'); cdW.className = 'enf cd'; cdR.append(st, cdW);
 }
+// La lista y ambos calendarios se reconstruyen al cambiar la duración.
+for (const raiz of [agW, cdW]) raiz?.addEventListener('click', e => {
+  const b = e.target.closest('[data-ag-mas]');
+  if (!b) return;
+  e.stopPropagation();
+  const id = b.dataset.agMas;
+  if (!tempDe(id)) return;
+  const enPaso = b.closest('.ag-sub') ? '.ag-sub ' : '';
+  if (tempMas() && e.detail === 0) raiz.querySelector(`${enPaso}[data-ag-mas="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+}, true);
 const cdDia = () => cdSel && /^\d{4}-\d\d-\d\d$/.test(cdSel) ? cdSel : today();
 function cdDatos() { let C = state.calendario; if (!C || typeof C !== 'object' || Array.isArray(C) || !C.dias || typeof C.dias !== 'object') { C = cdNorm(C); state.calendario = C; } return C; }
 function cdPosRaw(d, id) { const x = cdDatos().dias[d]?.['hab:' + id]; return x && typeof x === 'object' ? x : null; }
@@ -38597,7 +38734,9 @@ function cdExtras(d, its) {
     if (ya.has(k)) return; ya.add(k);
     const fijo = own === 'fijo' || pasado;
     let h = cxHm(e.h), min = Math.max(5, Math.min(720, Math.round(+e.min) || 15));
-    if (own === '') { const p = cxPos(d, k); if (p && p.h) h = p.h; if (p && p.min) min = p.min; }
+    const pos = cxPos(d, k);
+    if (own === '' && pos?.h) h = pos.h;
+    if (pos?.min) min = pos.min;
     const chk = !!e.chk && hoy;
     out.push({ id: 'cdx:' + k, t: String(e.t || '').slice(0, 140) || agcNombre(e.tk), h, min, tk: e.tk, ok: !!e.ok, lock: fijo, rs: !fijo && e.rs !== false, meta: false, open: true, chk, pill: '', cad: '', etq: e.etq || agcNombre(e.tk), rut: '', cx: { k, kind, ref, own: fijo ? 'fijo' : own, chk, hp: cxHm(e.h) } });
   };
@@ -38776,6 +38915,12 @@ function cdXDurar(id, m) {
   const e = cdXE(id); if (!e || !e.cx || e.lock || e.cx.own === 'fijo') return;
   const { k, ref, own } = e.cx, mm = Math.max(5, Math.min(720, Math.round(m))), nom = e.t;
   try {
+    if (own && cxPos(d, k)?.min) {
+      const antes = cxPosRaw(d, k);
+      cxPosPoner(d, k, { min: mm });
+      agAviso(`«${nom}» · ${fmtMin(mm)} solo este día.`, () => { cxPosVolver(d, k, antes); cdXRefrescar(); });
+      return;
+    }
     if (own === 'tarea') { const x = HT().tareas.items.find(y => y.id === ref); if (!x) return; const antes = x.min; x.min = mm; x.mod = Date.now(); save();
       agAviso(`«${nom}»: ${fmtMin(mm)}.`, () => { const y = HT().tareas.items.find(z => z.id === ref); if (y) { if (antes === undefined) delete y.min; else y.min = antes; y.mod = Date.now(); save(); } cdXRefrescar(); }); return; }
     if (own === 'ini') { const x = ini4Semana().items[iniIdx(ref)]; if (!x) return; const antes = x.min; x.min = mm; guardar();

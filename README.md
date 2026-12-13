@@ -2,11 +2,15 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
-## Temporizador de la agenda en la versión 2.36.5
+## Temporizador de la agenda en la versión 2.36.6
 
 En Hoy, pulsa ▶ Iniciar junto a una actividad para descontar los minutos que tiene asignados. Toca la cuenta atrás para pausar y vuelve a tocarla para reanudar. Desde el reloj de la cabecera puedes ajustar el tiempo o detenerlo. Solo hay una cuenta atrás de la agenda en marcha por dispositivo y cuenta.
 
 «Iniciar rutina» recorre los pasos pendientes en orden. Si quieres hacer solo un subhábito, despliega la rutina y pulsa ▶ en ese paso. En Calendario también puedes arrancar cada actividad de hoy desde «Día completo».
+
+Pulsa «+5 min» junto al reloj para ampliar el intervalo de hoy, incluso en pausa. Se conserva el inicio y se ajustan el fin y los pasos que dependen de él. Si necesitas otra cantidad, abre el reloj de la cabecera y elige cuánto tiempo quieres que quede. Para repetir esa duración en un hábito, marca «Usar también como duración habitual».
+
+«Sonido al terminar» se activa de forma predeterminada. El aviso pasa a la nueva hora de fin cuando amplías el tiempo. En una rutina suena al cambiar de paso y al terminar el último. Tras recargar, el navegador puede exigir un toque para reproducir audio. Con la web cerrada, el aviso depende del permiso de notificaciones y de que el navegador permita programarlas.
 
 ## Planificación y cuentas en la versión 2.36
 
