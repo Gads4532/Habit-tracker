@@ -15,8 +15,17 @@ function aMs(fecha, hm, tz) {
 function aMs0(fecha, hm, tz) {
   const [y, m, d] = fecha.split('-').map(Number), [h, mi] = hm.split(':').map(Number);
   const guess = Date.UTC(y, m - 1, d, h, mi);
-  const p = partes(guess, tz), comoUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-  return guess - (comoUTC - guess);
+  const ajustar = ms => {
+    const p = partes(ms, tz), comoUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+    return ms + (guess - comoUTC);
+  };
+  // El cambio estacional puede caer entre la primera estimación y la hora local elegida.
+  const inicial = ajustar(guess);
+  if (inicial === guess) return inicial;
+  const corregido = ajustar(inicial);
+  // Si el reloj se saltó esa hora, usamos la alternativa posterior, como Date.
+  if (corregido < inicial && ajustar(corregido) === inicial) return inicial;
+  return corregido;
 }
 const wd = fecha => (new Date(fecha + 'T12:00Z').getUTCDay() + 6) % 7;   // 0 = lunes
 const dias = (a, b) => Math.round((Date.parse(b + 'T12:00Z') - Date.parse(a + 'T12:00Z')) / 864e5);
@@ -981,6 +990,43 @@ function vacDiaSrv(st, d) {
   } catch {}
   return false;
 }
+// Los avisos que se crean en el teléfono tienen su propia hora, fuera del
+// agrupamiento y del cupo de sugerencias automáticas. Las vacaciones sí los pausan.
+// Android puede pedir varios días de una vez sin simular el resto de la agenda.
+export function avisosPersonales(st, tz, prefs, desde, hasta) {
+  const lista = prefs?.personales;
+  if (!Array.isArray(lista) || !lista.length || !Number.isFinite(desde) || !Number.isFinite(hasta) || hasta <= desde) return [];
+  const unicos = new Map(), out = [];
+  for (const a of lista.slice(0, 64)) {
+    if (typeof a?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(a.id) ||
+        typeof a.texto !== 'string' || !a.texto.trim() || a.texto.length > 120 ||
+        typeof a.hora !== 'string' || !hmOk(a.hora) ||
+        typeof a.fecha !== 'string' || !fechaOk(a.fecha) || !Number.isFinite(Date.parse(a.fecha)) || masDias(a.fecha, 0) !== a.fecha ||
+        !Array.isArray(a.dias) || a.dias.length > 7 || !a.dias.every(i => Number.isInteger(i) && i >= 0 && i < 7) ||
+        !Number.isSafeInteger(a.desde) || a.desde < 0) continue;
+    if (!unicos.has(a.id) || a.desde >= unicos.get(a.id).desde) unicos.set(a.id, a);
+  }
+  const primera = fechaEn(desde, tz), ultima = fechaEn(hasta, tz);
+  for (const a of unicos.values()) {
+    if (a.fecha > ultima || a.desde >= hasta) continue;
+    const repetido = a.dias.length > 0;
+    if (!repetido && a.fecha < primera) continue;
+    const inicio = a.fecha > primera ? a.fecha : primera;
+    const n = repetido ? Math.min(366, dias(inicio, ultima)) : 0;
+    for (let i = 0; i <= n; i++) {
+      const fecha = masDias(inicio, i);
+      if (repetido && !a.dias.includes(wd(fecha))) continue;
+      const previsto = aMs(fecha, a.hora, tz);
+      if (previsto <= desde || previsto <= a.desde || previsto > hasta || enVacaciones(st, previsto, tz)) continue;
+      out.push({ title: a.texto.trim(), body: 'Recordatorio · ' + hora12(fechaHM(previsto, tz)),
+        tag: 'personal-' + a.id, url: './?v=agenda', previsto });
+    }
+  }
+  return out.sort((a, b) => a.previsto - b.previsto);
+}
+
+const automaticos = ['manana', 'habitos', 'planes', 'proyectos', 'agenda', 'constantes', 'mediodia', 'noche', 'semana'];
+
 // Intervalo abierto por la izquierda (desde, hasta], con instantes en milisegundos y zona IANA.
 // En Android se programan las próximas 24 h. La vigencia se comprueba al programar,
 // no al final de esa ventana. El servidor sigue calculando hasta el instante de envío.
@@ -995,13 +1041,15 @@ export function avisos(st, tz, prefs, desde, hasta, ahora = hasta) {
     if (vuelta > reanudar && vuelta <= hasta) reanudar = vuelta;
   }
   desde = Math.max(desde, reanudar - 1);
+  const out = avisosPersonales(st, tz, prefs, desde, hasta);
+  if (automaticos.every(k => prefs?.[k] === false)) return out;
   // La app puede editar el mismo objeto entre pasadas. Las cachés solo valen para esta lectura.
   st = iniUnir(st);
   if (!st || typeof st !== 'object') st = {};
   ESTUDIO.delete(st);
   for (const h of habitosDe(st)) { HORAS.delete(h); FASE.delete(h); }
-  const C = { st: st && typeof st === 'object' ? st : {}, tz, prefs: prefs && typeof prefs === 'object' ? prefs : {}, desde, reanudar, ahora, t0: performance.now(), horariosPasados: new Map() }, out = [];
+  const C = { st: st && typeof st === 'object' ? st : {}, tz, prefs: prefs && typeof prefs === 'object' ? prefs : {}, desde, reanudar, ahora, t0: performance.now(), horariosPasados: new Map() };
   for (const fecha of [...new Set([fechaEn(desde, tz), fechaEn(hasta, tz)])])
     for (const a of planDia(C, fecha)) if (a.t > desde && a.t <= hasta && !enVacaciones(C.st, a.t, tz)) { const { t, franja, seguro, ...x } = a; out.push({ ...x, previsto: t }); }
-  return out;
+  return out.sort((a, b) => a.previsto - b.previsto);
 }

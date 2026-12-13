@@ -109,6 +109,16 @@ def probar(browser, ancho):
         assert hora.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     inicio.fill('10:20')
     expect(fila.locator('[data-mover-franja]')).to_be_hidden()
+    # La revisión automática de actividades vencidas no debe descartar la hora en edición.
+    # Repetir la de medianoche aunque el temporizador de inicio ya la haya procesado.
+    assert p.evaluate("""() => {
+        const e = state.enfoque, dia = today(), clave = 'pa:libre:turno0:' + dia;
+        delete e.xpPen?.[dia]?.[clave];
+        window.agHoy.tarde();
+        return !!e.xpPen?.[dia]?.[clave];
+    }""")
+    expect(inicio).to_have_value('10:20')
+    expect(fila.locator('[name=fin]')).to_have_value('10:45')
     fila.get_by_role('button',name='Cancelar').click()
     expect(inicio).to_have_value('11:59')
     expect(fila.locator('[name=fin]')).to_have_value('12:24')
@@ -220,6 +230,8 @@ def probar(browser, ancho):
     p.locator('[aria-controls="ag-util-opciones"]').click()
     expect(p.locator('#ag-util-metas')).to_be_hidden()
     p.get_by_role('button',name='Notificaciones',exact=True).click()
+    expect(p.locator('#av-personal')).to_be_visible()
+    p.locator('#av-ajustes').click()
     expect(p.locator('#av-on')).to_be_visible()
     p.locator('#av-ok').click()
     expect(p.locator('#ag-dias [data-agp]')).to_have_count(7)

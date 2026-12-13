@@ -44,6 +44,16 @@ def abrir(browser, ancho, android=False):
     return p, errores
 
 
+def abrir_historial(p):
+    p.locator('#av-campana').click()
+    expect(p.locator('#av-personal')).to_be_visible()
+    expect(p.locator('#sheet-body h2').first).to_have_text('Notificaciones')
+    expect(p.locator('#av-lista')).to_be_hidden()
+    p.locator('#av-historial').click()
+    expect(p.locator('#sheet-body h2').first).to_have_text('Avisos de hoy')
+    expect(p.locator('#av-lista')).to_be_visible()
+
+
 def comprobar(browser, ancho):
     p, errores = abrir(browser, ancho)
     p.set_default_timeout(5000)
@@ -51,7 +61,7 @@ def comprobar(browser, ancho):
     cuenta, lista, banda = p.locator('#av-cuenta'), p.locator('#av-lista'), p.locator('#av-banda')
     expect(campana).to_be_in_viewport(ratio=1)
     expect(cuenta).to_be_hidden()
-    campana.click()
+    abrir_historial(p)
     filas = lista.locator('.av-fila')
     expect(filas).to_have_count(4)
     expect(filas.first).to_contain_text('Leer <guía>')
@@ -69,14 +79,14 @@ def comprobar(browser, ancho):
     p.reload()
     expect(cuenta).to_be_visible()
     expect(banda).to_be_hidden()
-    campana.click()
+    abrir_historial(p)
     lista.locator('[data-nueva]').click()
     expect(p.locator('#sheet-body h2').first).to_contain_text('Leer <guía>')
     p.keyboard.press('Escape')
     p.reload()
     expect(cuenta).to_be_hidden()
     campana.click()
-    p.locator('#av-config').click()
+    p.locator('#av-ajustes').click()
     p.locator('#av-antes').select_option('5')
     p.locator('#av-ok').click()
     p.reload()
@@ -99,7 +109,7 @@ def comprobar(browser, ancho):
     p.clock.fast_forward(5 * 60000)
     expect(banda).to_contain_text('Terminar la lectura')
     p.locator('#av-cerrar').click()
-    campana.click()
+    abrir_historial(p)
     p.locator('#av-leer').click()
     expect(cuenta).to_be_hidden()
     p.locator('#av-config').click()
@@ -111,7 +121,7 @@ def comprobar(browser, ancho):
     expect(cuenta).to_be_hidden()
     expect(banda).to_be_hidden()
     campana.click()
-    p.locator('#av-config').click()
+    p.locator('#av-ajustes').click()
     expect(p.locator('#av-app')).not_to_be_checked()
     p.locator('#av-app').check()
     p.locator('#av-ok').click()
@@ -134,7 +144,7 @@ def comprobar(browser, ancho):
 def comprobar_android(browser):
     p, errores = abrir(browser, 390, True)
     p.locator('#av-campana').tap()
-    p.locator('#av-config').tap()
+    p.locator('#av-ajustes').tap()
     p.locator('#av-test').tap()
     assert p.evaluate("!!avisos['agenda|prueba']")
     p.locator('#av-agenda-nativa').check()
@@ -171,7 +181,7 @@ def comprobar_push(browser):
     p.evaluate("window.avAbierto('?n=h-h2&previsto=' + Date.now(), true)")
     expect(p.locator('#av-cuenta')).to_be_hidden()
     expect(p.locator('#av-banda')).to_be_hidden()
-    p.locator('#av-campana').click()
+    abrir_historial(p)
     horas = p.locator('.av-fila').filter(has_text='Música')
     expect(horas).to_have_count(2)
     expect(horas.first).to_contain_text('3:00 PM')
@@ -194,7 +204,7 @@ def comprobar_push(browser):
       window.avActualizarLuego();
     }""")
     p.clock.fast_forward(150)
-    p.locator('#av-campana').click()
+    abrir_historial(p)
     expect(p.locator('#av-lista .av-fila').filter(has_text='Leer una página')).to_have_count(1)
     expect(p.locator('#av-lista .av-fila').filter(has_text='Música')).to_have_count(2)
     assert p.evaluate("""state.enfoque.agendaPlan?.movidos === 1 &&

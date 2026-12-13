@@ -57,6 +57,7 @@ def comprobar(browser, ancho):
     expect(p.locator("#ap-lista .ap-t").first).to_have_attribute("data-ir", "agenda")
     campo.fill("avisos")
     campo.press("Enter")
+    expect(p.locator("#av-personal")).to_be_visible()
     expect(p.locator("#sheet-body h2").first).to_contain_text("Notificaciones")
     assert not errores, errores
     print(ancho, "creación, edición, atajos, avisos y teclado", flush=True)
