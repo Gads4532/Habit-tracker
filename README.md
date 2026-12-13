@@ -4,13 +4,27 @@ Antes «Habit Tracker». La dirección y los datos se mantienen.
 
 ## Planificación y cuentas en la versión 2.36
 
-- «Agendar mañana» y «Elegir fecha» abren una propuesta editable. Ajusta el inicio o el fin, toca un hueco de «Ver las 24 horas» para añadir una tarea y pulsa «Confirmar día». Las flechas y «Agendar otro día» permiten cambiar de fecha sin salir del editor.
+- Abre mañana en Agenda, revisa las horas y pulsa «Confirmar agenda de mañana». Para otra fecha, el botón muestra el día, el mes y el año. Puedes ajustar el inicio o el fin en la lista y ver el resultado en Calendario antes de confirmar. Las sugerencias y los cambios se guardan solo para el día elegido.
+- «Agendar mañana» y «Elegir fecha» abren la propuesta con opciones para añadir tareas. En «Ver las 24 horas», toca un hueco para añadir una tarea. Las flechas y «Agendar otro día» permiten cambiar de fecha sin salir del editor.
 - En Agenda, toca un día de la semana para prepararlo o abre «Todas las agendas» para consultar los horarios anteriores, los de hoy y los próximos. Se conserva el historial disponible, con 35 días de detalle y registros más antiguos resumidos.
 - Las conexiones con Google se renuevan en segundo plano si el permiso lo permite. Si hace falta volver a autorizar, abre Conexiones y pulsa el botón de Google Tasks o Calendar. Navegar por la app ya no abre ventanas de autorización.
 - En Agenda, «Agendar más días» abre el planificador de los próximos 60 días. Los domingos se propone preparar de lunes a domingo. La base incluye lo programado para cada fecha y mantiene los planes confirmados. Puedes añadir una tarea o actividad a varias fechas y confirmar cualquier día vacío como día libre.
 - En Sueño → Editar horario se puede activar la justificación nocturna y elegir cuándo acaba la jornada. La justificación dura hasta la hora de despertar. El cierre empieza desactivado para los perfiles nuevos.
 - Para compartir la app basta con la dirección de inicio. Cada persona puede crear su cuenta y decidir si importa datos del modo local. El navegador mantiene copias separadas por cuenta. En equipos compartidos conviene usar perfiles de navegador distintos.
 - Finanzas personales abre Billuyo solo al pulsar el acceso. Usa la aplicación publicada en el mismo dominio o la abre en una pestaña independiente cuando cambia el origen o se usa Android. Billuyo tiene su propia sesión.
+
+## Skills para otros proyectos
+
+Copia las carpetas que necesites de [`.agents/skills`](.agents/skills) al mismo directorio en la raíz de tu proyecto. Cada una tiene instrucciones en español y pruebas o ejemplos. Para pedir una por nombre en Codex, escribe `$disenar-flujos-moviles` junto a la tarea.
+
+| Skill | Uso |
+|---|---|
+| [disenar-flujos-moviles](.agents/skills/disenar-flujos-moviles/SKILL.md) | Reducir toques y medir la respuesta en pantallas pequeñas. |
+| [optimizar-rendimiento-web](.agents/skills/optimizar-rendimiento-web/SKILL.md) | Medir la carga de la aplicación y encontrar trabajo innecesario. |
+| [planificar-por-fecha](.agents/skills/planificar-por-fecha/SKILL.md) | Editar horarios sin alterar otras fechas y confirmar una sola vez. |
+| [convertir-metas-en-habitos](.agents/skills/convertir-metas-en-habitos/SKILL.md) | Crear fases SMART, prácticas diarias y medidas personalizadas. |
+| [conectar-cuentas-sin-interrupciones](.agents/skills/conectar-cuentas-sin-interrupciones/SKILL.md) | Aislar perfiles y evitar permisos y notificaciones repetidos. |
+| [auditar-y-publicar-apps](.agents/skills/auditar-y-publicar-apps/SKILL.md) | Probar una actualización y comparar lo publicado con la compilación. |
 
 ## Avisos desde la versión 2.35
 

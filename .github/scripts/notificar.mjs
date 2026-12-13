@@ -15,7 +15,16 @@ webpush.setVapidDetails('https://gads4532.github.io/Habit-tracker/', VAPID_PUBLI
 const H = { apikey: KEY, 'Content-Type': 'application/json', ...(KEY.startsWith('eyJ') ? { Authorization: 'Bearer ' + KEY } : {}) };
 async function rest(path, opt = {}) {
   const r = await fetch(`${SUPA}/rest/v1/${path}`, { ...opt, headers: { ...H, ...(opt.headers || {}) }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status} ${await r.text()}`);
+  if (!r.ok) {
+    // Las instalaciones con el servicio de avisos de Supabase pueden no tener
+    // la tabla de suscripciones antigua. No ocultar otros fallos de lectura.
+    const codigo = (await r.json().catch(() => null))?.code;
+    if (path === 'push_subs?select=*' && r.status === 404 && codigo === 'PGRST205') {
+      console.log('La tabla de avisos anterior no está disponible. Se omite el envío antiguo.');
+      return [];
+    }
+    throw new Error(`${path.split('?')[0]} ${r.status}`);
+  }
   return r.status === 204 || r.headers.get('content-length') === '0' ? null : r.json().catch(() => null);
 }
 
