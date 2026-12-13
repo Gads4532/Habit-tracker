@@ -39,7 +39,9 @@ def comprobar(browser, ancho):
 
     panel.locator("#s-inicio").select_option("inicio")
     alternar("horarios")
-    panel.locator("#s-dormir").fill("22:16")
+    panel.locator("#s-dormir-h").select_option("10")
+    panel.locator("#s-dormir-m").select_option("16")
+    panel.locator("#s-dormir-ap").select_option("PM")
     panel.locator("#s-v1").fill("09:10")
     alternar("horarios")
     alternar("distracciones")

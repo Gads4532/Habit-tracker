@@ -11,6 +11,70 @@ UID = "00000000-0000-4000-8000-000000000001"
 HTML = (ROOT / 'index.html').read_bytes()
 PLAN = (ROOT / 'plan-avisos.mjs').read_bytes()
 
+def crear_personal(p, dispositivos):
+    estado = p.locator('#av-personal-estado')
+    texto = p.locator('#av-texto')
+    guardar = p.locator('#av-programar')
+    fila = p.locator('[data-av-editar]')
+    assert p.evaluate('pedir') == 0
+    expect(p.locator('#av-lista')).to_have_count(0)
+    texto.fill('Llevar <cuaderno> & guía')
+    p.locator('#av-alarma-h').select_option('12')
+    p.locator('#av-alarma-m').select_option('05')
+    p.locator('#av-alarma-ap').select_option('AM')
+    guardar.click()
+    expect(estado).to_contain_text('futuras')
+    assert not dispositivos
+    p.locator('#av-fecha').fill('2026-12-14')
+    p.locator('#av-repetir').select_option('dias')
+    guardar.click()
+    expect(estado).to_contain_text('al menos un día')
+    assert p.evaluate('pedir') == 0
+    p.locator('[data-av-dia="0"]').click()
+    p.locator('[data-av-dia="4"]').click()
+    assert p.locator('#av-personal').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    guardar.click()
+    expect(estado).to_contain_text('programado')
+    expect(fila).to_contain_text('12:05 AM')
+    expect(fila).to_contain_text('Llevar <cuaderno> & guía')
+    assert p.evaluate('pedir') == 1
+    cfg = dispositivos[-1]
+    assert cfg['user_id'] == UID and cfg['tz'] == 'America/Caracas'
+    assert cfg['prefs']['manana'] is False
+    a, = cfg['prefs']['personales']
+    assert a['hora'] == '00:05' and a['fecha'] == '2026-12-14' and a['dias'] == [0,4]
+    p.reload()
+    p.locator('#av-campana').click()
+    fila.click()
+    expect(p.locator('#av-alarma-ap')).to_have_value('AM')
+    expect(p.locator('[data-av-dia="4"]')).to_have_attribute('aria-pressed','true')
+    p.locator('#av-alarma-ap').select_option('PM')
+    p.locator('#av-repetir').select_option('una')
+    texto.fill('Repasar los apuntes')
+    p.context.set_offline(True)
+    guardar.click()
+    expect(estado).to_contain_text('Conéctate')
+    expect(texto).to_have_value('Repasar los apuntes')
+    p.context.set_offline(False)
+    guardar.click()
+    expect(estado).to_contain_text('actualizado')
+    expect(fila).to_have_count(1)
+    expect(fila).to_contain_text('12:05 PM')
+    editado, = dispositivos[-1]['prefs']['personales']
+    assert editado['id'] == a['id'] and editado['hora'] == '12:05' and not editado['dias']
+    p.locator('#av-probar-tel').click()
+    expect(estado).to_contain_text('enviada')
+    assert p.evaluate('[pedir,pruebas]') == [0,1]
+    fila.click()
+    p.locator('#av-eliminar').click()
+    p.locator('#av-eliminar').click()
+    expect(estado).to_contain_text('eliminada')
+    assert dispositivos[-1]['prefs']['personales'] == []
+    p.reload()
+    p.locator('#av-campana').click()
+    expect(fila).to_have_count(0)
+
+
 def verificar(browser, ancho, modo):
     errores, dispositivos = [], []
     def responder(r):
@@ -37,7 +101,7 @@ def verificar(browser, ancho, modo):
     p.on('pageerror', lambda e: errores.append(str(e)))
     p.route('**/*', responder)
     p.clock.set_fixed_time('2026-12-12T11:29:55Z')
-    if modo in ('push', 'bloqueado'):
+    if modo in ('push', 'bloqueado', 'personal'):
         sesion = json.dumps({'uid':UID, 'access_token':UID, 'expires_at':4102444800000})
         p.add_init_script('localStorage.setItem("habit-auth", '+json.dumps(sesion)+')')
         p.add_init_script("""window.pedir=0;window.pruebas=0;window.bajas=0;
@@ -67,12 +131,29 @@ def verificar(browser, ancho, modo):
     }""")
     p.locator('[data-tdn=inicio]').click()
     p.locator('#av-campana').click()
+    expect(p.locator('#av-personal')).to_be_visible()
+    if modo == 'personal':
+        crear_personal(p, dispositivos)
+        assert not errores, errores
+        print(ancho, modo, 'OK', flush=True)
+        ctx.close()
+        return
+    if modo == 'bloqueado':
+        expect(p.locator('#av-programar')).to_be_disabled()
+        expect(p.locator('#av-personal')).to_contain_text('bloqueadas')
+    p.locator('#av-ajustes').click()
     expect(p.locator('#av-on')).to_be_visible()
     assert p.locator('.av-panel').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     if modo in ('push', 'bloqueado'):
         assert p.evaluate('pedir') == 0
     p.locator('#av-max').select_option('5')
     p.locator('.av-panel [data-k=habitos]').uncheck()
+    if modo == 'push':
+        p.locator('#av-hora-h').select_option('12')
+        p.locator('#av-hora-m').select_option('07')
+        expect(p.locator('#av-hora')).to_have_value('00:07')
+        p.locator('#av-hora-ap').select_option('PM')
+        expect(p.locator('#av-hora')).to_have_value('12:07')
     if modo == 'android':
         p.locator('#av-agenda-nativa').check()
     p.locator('#av-on').click()
@@ -95,11 +176,16 @@ def verificar(browser, ancho, modo):
         assert p.evaluate('[pedir,pruebas]') == [1,1]
         assert dispositivos[-1]['user_id'] == UID and dispositivos[-1]['tz'] == 'America/Caracas'
         assert dispositivos[-1]['prefs']['max'] == 5 and not dispositivos[-1]['prefs']['habitos']
+        assert dispositivos[-1]['prefs']['hora'] == '12:07'
         p.locator('#av-ok').click()
         expect(p.locator('#sheet')).to_be_hidden()
         p.reload()
         p.locator('#av-campana').click()
+        p.locator('#av-ajustes').click()
         expect(p.locator('#av-max')).to_have_value('5')
+        expect(p.locator('#av-hora-h')).to_have_value('12')
+        expect(p.locator('#av-hora-m')).to_have_value('07')
+        expect(p.locator('#av-hora-ap')).to_have_value('PM')
         expect(p.locator('.av-panel [data-k=habitos]')).not_to_be_checked()
         p.locator('#av-off').click()
         expect(p.locator('#av-on')).to_be_visible()
@@ -131,6 +217,6 @@ def verificar(browser, ancho, modo):
 if __name__ == '__main__':
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=which('chromium'))
-        for tipo, w in [('android',390),('app',320),('push',390),('bloqueado',1280)]:
+        for tipo, w in [('personal',320),('android',390),('app',320),('push',390),('bloqueado',1280)]:
             verificar(b, w, tipo)
         b.close()

@@ -1,0 +1,121 @@
+"""Todas las actividades de hoy en las dos vistas del calendario, con navegación y arrastre."""
+from pathlib import Path
+from shutil import which
+from playwright.sync_api import sync_playwright, expect
+
+APP = 'https://app.test/?v='
+HTML = (Path(__file__).resolve().parents[1] / 'index.html').read_bytes()
+
+
+def probar(browser, ancho):
+    movil = ancho < 600
+    p = browser.new_page(viewport={'width': ancho, 'height': 850}, service_workers='block',
+                         is_mobile=movil, has_touch=movil, timezone_id='America/Caracas')
+    p.set_default_timeout(7000)
+    errores = []
+    p.on('pageerror', lambda e: errores.append(str(e)))
+    p.route('**/*', lambda r: r.fulfill(body=HTML, content_type='text/html')
+            if r.request.url.startswith(APP) else r.fulfill(json={}))
+    p.clock.set_fixed_time('2026-12-10T14:00:00Z')
+    p.goto(APP + 'agenda')
+    p.evaluate("""() => {
+      const d = today();
+      const r = est.crear({nombre:'Parcial', materiaNombre:'Estadística', temas:['Probabilidad'],
+        fecha:dayKey(addDays(new Date(),12)), metaTipo:'ej', metaEj:40, config:{diasAntes:14,ejDia:4}});
+      const b = r.plan.find(x => x.tipo==='estudio') || r.plan[0];
+      r.plan = [{...b,id:r.id+':s0',d,h:'18:00',min:50,sn:1,tipo:'estudio'}];
+      state.habits = [
+        {id:'r', rutina:true, nombre:'Rutina de la mañana'},
+        ...['Primer paso', 'Segundo paso', 'Tercer paso'].map((nombre,i)=>({
+          id:'h'+i, nombre, padre:'r', orden:i, modo:'check', meta:1, dias:[0,1,2,3,4,5,6],
+          horas:['06:20'], duracionesHora:{'06:20':2}, creado:d, beneficios:[], contras:[]
+        }))
+      ];
+      state.log.h2 = {[d]:'full'};
+      const a = state.enfoque.agendaHoy;
+      a.organizado = Date.now();
+      a.items = [
+        {id:'madrugada',tipo:'libre',t:'Lectura de madrugada',h:'03:10',min:20,hecho:true},
+        {id:'vecina',tipo:'libre',t:'Desayuno',h:'06:34',min:20},
+        {id:'noche',tipo:'libre',t:'Preparar la mochila',h:'21:00',min:20},
+        {id:'sin',tipo:'libre',t:'Recoger el pedido',h:'',min:15}
+      ];
+      state.tareas.items.push({id:'extra', titulo:'Encargo con fecha', fecha:d, lista:'inbox', hecha:false});
+      save();
+    }""")
+    p.reload()
+
+    def tocar(control):
+        control.tap() if movil else control.click()
+
+    def comprobar():
+        indice = p.locator('.agc-dia')
+        expect(indice).to_be_visible()
+        expect(indice.locator('summary')).to_contain_text('Día completo')
+        filas = indice.locator('.agc-salto')
+        for nombre in ['Primer paso', 'Segundo paso', 'Tercer paso', 'Preparar la mochila',
+                       'Recoger el pedido', 'Lectura de madrugada', 'Encargo con fecha', 'Estudio para Estadística']:
+            expect(filas.filter(has_text=nombre)).to_have_count(1)
+        expect(filas.filter(has_text='Tercer paso')).to_contain_text('Hecha')
+        expect(filas.filter(has_text='Lectura de madrugada')).to_contain_text('3:10 AM–3:30 AM')
+        expect(filas.filter(has_text='Estudio para Estadística')).to_contain_text('6:00 PM–6:50 PM')
+        expect(filas.filter(has_text='Recoger el pedido')).to_contain_text('Sin hora')
+        assert p.locator('.agc').evaluate('el => el.scrollWidth <= el.clientWidth+1')
+        assert filas.evaluate_all('xs => xs.every(el => el.scrollWidth <= el.clientWidth+1)')
+        for nombre in ['Preparar la mochila', 'Lectura de madrugada', 'Primer paso', 'Recoger el pedido']:
+            b = filas.filter(has_text=nombre)
+            tocar(b)
+            id = b.get_attribute('data-agc-ir')
+            destino = p.locator(f'.agc-x[data-open="{id}"],.agc-chip[data-open="{id}"]')
+            expect(destino).to_be_focused()
+            expect(destino).to_be_in_viewport()
+        return filas
+
+    tocar(p.locator('[data-agc-vista="cal"]'))
+    filas = comprobar()
+    # La actividad que empieza tras tres pasos de dos minutos no tapa el último paso.
+    assert p.locator('.agc').evaluate("""cal => {
+      const rutina = cal.querySelector('.agc-b[data-agc-rut]');
+      const siguiente = cal.querySelector('.agc-b[data-agc-u="vecina"]');
+      return parseFloat(rutina.style.height) >= 54 && rutina.style.left !== siguiente.style.left;
+    }""")
+    tocar(filas.filter(has_text='Preparar la mochila'))
+    bloque = p.locator('[data-agc-u="noche"]')
+    expect(bloque).to_have_attribute('data-agc-s', '1260')
+    asa = bloque.locator('[data-agc-asa]')
+    if not movil:
+        a = asa.bounding_box()
+        x, y = a['x'] + a['width']/2, a['y'] + a['height']/2
+        p.mouse.move(x, y)
+        p.mouse.down()
+        p.mouse.move(x, y-72, steps=8)
+        p.mouse.up()
+        expect(bloque).to_have_attribute('data-agc-s', '1230')
+        expect(filas.filter(has_text='Preparar la mochila')).to_contain_text('8:30 PM–8:50 PM')
+    tocar(p.locator('[data-ag-pest="habito"]'))
+    expect(filas.filter(has_text='Encargo con fecha')).to_have_count(0)
+    expect(filas.filter(has_text='Segundo paso')).to_have_count(1)
+    tocar(p.locator('[data-ag-pest="todo"]'))
+    expect(filas.filter(has_text='Encargo con fecha')).to_have_count(1)
+    p.reload()
+    expect(filas.filter(has_text='Estudio para Estadística')).to_have_count(1)
+    p.goto(APP + 'caldia')
+    filas = comprobar()
+    tocar(p.locator('[data-cd-f="habito"]'))
+    expect(filas.filter(has_text='Preparar la mochila')).to_have_count(0)
+    expect(filas.filter(has_text='Segundo paso')).to_have_count(1)
+    tocar(p.locator('[data-cd-f=""]'))
+    expect(filas.filter(has_text='Preparar la mochila')).to_have_count(1)
+    assert not errores, errores
+    print(ancho, 'día completo, estudio, tareas, pasos cortos, saltos y filtros', flush=True)
+    p.close()
+
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which('chromium'))
+        try:
+            for ancho in [320,390,1280]:
+                probar(browser, ancho)
+        finally:
+            browser.close()

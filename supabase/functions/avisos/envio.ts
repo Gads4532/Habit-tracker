@@ -1,6 +1,6 @@
 // Trabajo privado de Supabase Cron. La clave de envío solo se crea y se utiliza aquí.
 import webpush from "npm:web-push@3.6.7";
-import { avisos } from "../../../plan-avisos.mjs";
+import { avisos, avisosPersonales } from "../../../plan-avisos.mjs";
 
 const origen = "https://gads4532.github.io/Habit-tracker/";
 const motores = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
@@ -56,27 +56,32 @@ export async function ejecutar(req: Request) {
   const inicio = Date.now();
   const dispositivos = await datos("op_push_devices?select=*&order=ultimo.asc&limit=100");
   let enviados = 0, errores = 0;
-  // El siguiente minuto retomará desde el último aviso entregado si un proveedor falla.
+  // El siguiente minuto retomará desde la última hora completamente procesada.
   for (const s of dispositivos) {
     if (Date.now() - inicio > 40000) break;
     const filtro = "op_push_devices?endpoint=eq." + encodeURIComponent(s.endpoint) + "&user_id=eq." + s.user_id;
     try {
       const [estado] = await datos("estados?select=data&user_id=eq." + s.user_id);
-      if (!estado) continue;
       const desde = Math.max(Date.parse(s.ultimo), inicio - 15 * 60000);
-      const lote = avisos(estado.data, s.tz, s.prefs, desde, inicio);
+      // Una cuenta recién creada ya puede programar avisos antes de su primera sincronización.
+      const lote = estado?.data ? avisos(estado.data, s.tz, s.prefs, desde, inicio)
+        : avisosPersonales({}, s.tz, s.prefs, desde, inicio);
       let baja = false;
-      for (const a of lote) {
+      for (const [i, a] of lote.entries()) {
         const status = await enviar(s, a, cfg);
         if ([404, 410].includes(status)) {
           await datos(filtro, "DELETE");
           baja = true;
           break;
         }
-        if (status >= 500 || status === 429) throw new Error("Temporal");
+        if (status >= 500 || status === 408 || status === 429) throw new Error("Temporal");
         if (status < 200 || status >= 300) errores++;
         else enviados++;
-        if (lote.length > 1) await datos(filtro, "PATCH", {ultimo: new Date(a.previsto).toISOString()});
+        // El límite inferior es abierto. Si dos avisos coinciden, avanzar tras el primero
+        // dejaría fuera del reintento al segundo si su envío falla.
+        if (lote[i + 1]?.previsto > a.previsto) {
+          await datos(filtro, "PATCH", {ultimo: new Date(a.previsto).toISOString()});
+        }
       }
       if (!baja) await datos(filtro, "PATCH", {ultimo: new Date(inicio).toISOString()});
     } catch { errores++; }

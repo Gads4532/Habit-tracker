@@ -1223,7 +1223,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.36.3';
+const APP_VERSION = '2.36.4';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2778,9 +2778,9 @@ function accountForm(mode = 'in', alEntrar) {
       if (nombre) ses.nombre = nombre;
       if (typeof alEntrar === 'function') {
         const enlace = new URL(location.href);
-        if (alEntrar === window.avisosSheet) {
+        if (alEntrar === window.avisosSheet || alEntrar === window.avPersonal) {
           enlace.searchParams.set('v','inicio');
-          enlace.searchParams.set('avisos','1');
+          enlace.searchParams.set('avisos',alEntrar === window.avPersonal ? 'crear' : '1');
         } else enlace.searchParams.set('v', alEntrar === window.cxAbrirNotion ? 'notion' : 'google-tasks');
         history.replaceState(history.state,'',enlace);
       }
@@ -7809,10 +7809,41 @@ $('#check-upd').onclick = async () => {
 // Lo que se sincroniza va en state.enfoque; la sesión de enfoque y la salida en curso son de este teléfono.
 // ====================================================================
 (() => {
+const HORA12_CSS = `
+  .hora12[role=group] { display:inline-grid; grid-template-columns:1fr auto 1fr 1.18fr; gap:4px;
+    width:196px; max-width:100%; align-items:center; vertical-align:middle; font-weight:650; color:var(--text); }
+  .hora12[role=group] > select { width:100%; min-width:0; max-width:none; margin:0; padding:0 4px;
+    min-height:44px; color:var(--text); font:inherit; font-size:1rem; font-variant-numeric:tabular-nums;
+    border:1px solid var(--line); background:var(--soft); border-radius:10px; text-align:center; cursor:pointer; }
+  .hora12[role=group] > select:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+  .hora12[role=group] > select:disabled { opacity:.55; cursor:default; }
+`;
 const ENFOQUE_CSS = `
+  ${HORA12_CSS}
   #sheet-body:has(.av-panel) { padding-bottom:0; }
   .av-panel { padding-bottom:env(safe-area-inset-bottom, 0px); }
   .av-panel h2 { margin: 0 0 14px; }
+  #av-personal {padding-bottom:10px;}
+  #av-personal h2 {margin:0; font-size:1.28rem;}
+  #av-personal h3 {margin-top:16px;}
+  #av-personal .av-botones {gap:0 12px;}
+  #av-personal .av-botones button {font-size:.87rem;}
+  #av-personal form {display:grid;gap:12px;margin:12px 0;}
+  #av-personal label, #av-personal .av-campo {display:grid;gap:5px;font-size:.9rem;font-weight:550;min-width:0;}
+  #av-personal input, #av-repetir {min-height:46px;min-width:0;width:100%;border:1px solid var(--line);border-radius:11px;padding:8px 10px;font-size:1rem;color:var(--text);background:var(--soft);}
+  #av-personal .av-cuando {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px;}
+  #av-personal .av-repite {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;}
+  #av-personal .av-dias {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;}
+  #av-personal .av-dias button {background:var(--soft);border-radius:10px;min-height:44px;}
+  #av-personal .av-dias [aria-pressed=true] {background:var(--text);color:var(--bg);}
+  #av-personal .av-ayuda {margin:0;font-size:.86rem;color:color-mix(in srgb,var(--text) 78%,var(--bg));}
+  #av-personal .primary {min-height:48px;width:100%;}
+  #av-personal .av-fila {justify-content:space-between;font-size:.96rem;text-align:left;}
+  #av-personal .av-fila svg {width:17px;height:17px;flex:none;}
+  #av-personal .av-fila small {font-variant-numeric:tabular-nums;}
+  #av-personal-estado:empty {display:none;}
+  #av-personal-estado {font-size:.9rem;line-height:1.35;color:var(--text);background:var(--soft);padding:10px;border-radius:10px;overflow-wrap:anywhere;}
+  #av-personal-estado.bad, #av-personal #av-eliminar {color:var(--red);}
   .av-estado { padding: 14px; background: var(--soft); border-radius: 16px; }
   .av-panel p { margin: 5px 0 10px; font-size: .92rem; line-height: 1.4; }
   .av-panel .link { min-height: 44px; color: var(--text); margin-right:12px; }
@@ -8563,6 +8594,52 @@ function renderWeek() {
   $('#week-sum').innerHTML = `Enfoque <b>${fmtMin(sum('enfoque'))}</b> · Iniciativas <b>${sum('iniciativas')}</b> · Resististe <b>${sum('resistidas') + sum('alternativas')}</b> · Aperturas <b>${sum('aperturas')}</b> · Distracciones <b>~${fmtMin(sum('distraccion'))}</b>
     ${sesgo() ? `<br>${sesgoTxt(sesgo())}` : ''}
     ${tot ? `<br>Prueba de realidad: en <b>${si} de ${tot}</b> aperturas había algo importante (${Math.round(si / tot * 100)} %). El resto era miedo a perderse algo.` : ''}`;
+}
+
+// La representación HH:MM de los datos se conserva con independencia del idioma del teléfono.
+function hora12Partes(hm) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hm || '')) return ['', '', ''];
+  const h = Number(hm.slice(0, 2));
+  return [String(h % 12 || 12), hm.slice(3), h < 12 ? 'AM' : 'PM'];
+}
+function hora12Html(id, hm, etiqueta, opcional = false) {
+  const [hora, minuto, periodo] = hora12Partes(hm);
+  const control = (parte, nombre, opciones, valor) => {
+    const vacio = opcional || !valor;
+    return `<select id="${esc(id)}-${parte}" aria-label="${esc(etiqueta)} · ${nombre}"${parte !== 'h' && !hora ? ' disabled' : ''}>
+      ${vacio ? `<option value=""${opcional && parte === 'h' ? ' aria-label="Sin hora"' : ' disabled hidden'}>—</option>` : ''}
+      ${opciones.map(o => `<option value="${o}"${o === valor ? ' selected' : ''}>${o}</option>`).join('')}
+    </select>`;
+  };
+  return `<span class="hora12" role="group" aria-label="${esc(etiqueta)}">
+    <input type="hidden" id="${esc(id)}" value="${hora ? esc(hm) : ''}">
+    ${control('h','Hora',Array.from({length:12},(_,i) => String(i+1)),hora)}
+    <span aria-hidden="true">:</span>
+    ${control('m','Minutos',Array.from({length:60},(_,i) => String(i).padStart(2,'0')),minuto)}
+    ${control('ap','AM o PM',['AM','PM'],periodo)}
+  </span>`;
+}
+function hora12Poner(campo, hm) {
+  const partes = hora12Partes(hm);
+  campo.value = partes[0] ? hm : '';
+  campo.parentElement.querySelectorAll('select').forEach((el, i) => {
+    el.value = partes[i];
+    if (i) el.disabled = !partes[0];
+  });
+}
+function hora12Wire(panel) {
+  for (const grupo of panel.querySelectorAll('.hora12')) {
+    const campo = grupo.querySelector('input'), [h, m, ap] = grupo.querySelectorAll('select');
+    grupo.oninput = e => { if (e.target !== campo) e.stopPropagation(); };
+    grupo.onchange = e => {
+      if (e.target === campo) return;
+      e.stopPropagation();
+      const horas = +h.value % 12 + ((ap.value || grupo.dataset.periodo) === 'PM' ? 12 : 0);
+      hora12Poner(campo, h.value ? String(horas).padStart(2, '0') + ':' + (m.value || '00') : '');
+      campo.dispatchEvent(new Event('input', {bubbles:true}));
+      campo.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+  }
 }
 
 // ---------- Hojas, avisos
@@ -10296,7 +10373,9 @@ function settings() {
       #s-panel .set-row > span { min-width: 0; }
       #s-panel .set-row > .link { min-height: 44px; max-width: 48%; }
       #s-panel .set-row select { max-width: 54%; min-width: 0; }
-      #s-panel #s-dormir { flex: 0 0 124px; min-width: 0; }
+      #s-panel .s-descanso { flex-wrap:wrap; }
+      #s-panel .s-descanso > span:first-child { flex:1 1 152px; }
+      #s-panel .s-descanso .hora12 > select { max-width:none; }
       #s-panel .times { grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); margin-top: 10px; }
       #s-panel .add-app { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
       #s-panel #s-an { grid-column: 1 / -1; }
@@ -10312,7 +10391,7 @@ function settings() {
     ${(() => { try { return cxAjustesHtml(); } catch (e) { console.warn('Conexiones', e); return `<div class="set-row"><span>Notion<small>${ntCfg().token ? 'Conectado' : 'Journaling, estudio, tareas e ideas'}</small></span><button class="link" id="s-nt">${ntCfg().token ? 'Configurar Notion' : 'Conectar Notion'}</button></div>`; } })()}
     </details>
     <details id="s-horarios"><summary>Horarios y descanso</summary>
-    <div class="set-row"><span><label for="s-dormir">Hora de dormir</label><small>Desde 30 min antes, la app te propone soltar el teléfono</small></span><input id="s-dormir" type="time" value="${esc(ES.horaDormir || '23:00')}" style="width:auto"></div>
+    <div class="set-row s-descanso"><span><label for="s-dormir-h">Hora de dormir</label><small>Desde 30 min antes, la app te propone soltar el teléfono</small></span>${hora12Html('s-dormir', ES.horaDormir || '23:00', 'Hora de dormir')}</div>
     <h3>Ventanas de revisión</h3>
     <p class="meta">Revisar por lotes, en unas pocas ventanas al día, mejoró la atención y bajó el estrés (Fitz et al., 2019). Fuera de estas horas, la espera es el doble.</p>
     <div class="times">${[0, 1, 2].map(i => `<div class="field"><label for="s-v${i + 1}">${['Primera', 'Segunda', 'Tercera'][i]}</label><input id="s-v${i + 1}" type="time" value="${ES.ventanas[i] || ''}"></div>`).join('')}</div>
@@ -10353,6 +10432,7 @@ function settings() {
     </div>
     <div class="actions"><button class="primary" id="s-ok">Listo</button></div>`);
   const body = $('#sheet-body');
+  hora12Wire(body);
   const directo = $('#s-nt-atajo');
   if (directo && !/Notion/i.test(directo.textContent)) directo.textContent += ' Notion';
   // Guardar también al pasar a otra hoja desde estos ajustes.
@@ -10376,7 +10456,7 @@ function settings() {
   };
   $('#s-help').onclick = welcome;
   $('#s-conf').onclick = configSheet;
-  { const b = $('#s-av'); if (b) b.onclick = avisosSheet; }
+  { const b = $('#s-av'); if (b) b.onclick = () => avPersonal(); }
   $('#s-tson')?.addEventListener('change', e => { const on = !!e.target.checked; tempSonidoPoner(on); if (on) { tempPreparar(); tempSonar(); } toast(on ? 'Sonará al terminar el temporizador.' : 'El temporizador termina sin sonido. La vibración sigue.'); try { tempNativo('cambio'); } catch {} });   // 2.21.9 (T)
   $('#s-texacto')?.addEventListener('click', () => { try { window.OrgAndroid?.permitirExacto?.(); } catch {} });
   if (OP_CHROME_ANDROID && !opApkSi()) opApkVer().then(si => { if (si) ['#s-apk-row', '#s-apk-nota'].forEach(k => { const e = $(k); if (e) e.style.display = ''; }); });   // 2.21.7 (A)
@@ -15853,6 +15933,12 @@ const agStyle = document.createElement('style'); agStyle.textContent = ENFOQUE_C
   .ag-top { margin: 0 0 12px; } button.tag { color: var(--muted); padding: 8px 0 8px 10px; }
   .ag-pest { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0 10px; margin: 0 0 4px; border-bottom: 1px solid var(--line); }
   .ag-pest .chip { font-variant-numeric: tabular-nums; } .ag-pest .chip small { color: inherit; opacity: .7; font-size: .8em; margin-left: 4px; }
+  .ag-pest .chip { min-height:44px; }
+  .ag-pest .ag-excluida { background:color-mix(in srgb,var(--red) 12%,var(--bg)); color:var(--text); box-shadow:inset 0 0 0 1px var(--red); }
+  .ag-pest .ag-excluida span { text-decoration:line-through; }
+  .ag-pest [data-ag-excluir] { box-shadow:inset 0 0 0 1px var(--line); background:transparent; }
+  .ag-pest [data-ag-excluir][aria-pressed=true] { background:var(--text); color:var(--bg); }
+  .ag-pest-resumen { order:1; flex:1 1 9rem; align-self:center; padding-inline:4px; font-size:.82rem; line-height:1.3; color:color-mix(in srgb,var(--text) 78%,var(--bg)); }
   .ag-plan-hoy {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;margin:8px 0 14px}
   .ag-plan-hoy button {min-height:44px}
   .ag-pest-fin { margin: 10px 0 0; }
@@ -16037,42 +16123,60 @@ function agTituloEst(it, dia = today()) {
   const b = exBloque(it.ref), m = b && typeof b.materia === 'string' ? b.materia : '';
   return m && t.startsWith(m + ' · ') && t.length > m.length + 3 ? `${t.slice(m.length + 3)} · ${m}` : t;
 }
-// 2.19 (P) · Pestañas de la Agenda: la jerarquía del día es una sola (el número de cada fila es su puesto entre todo), pero al marcar se ve
-// una clase de cosa a la vez para no saturar la pantalla. Solo salen las pestañas con algo hoy, con «hechas/total»; se abre en la primera
-// con algo pendiente (Prioridades, Tareas, Hábitos…) y la elegida se recuerda en este teléfono durante el día. «Todo» es la lista entera.
+// Los filtros no cambian el orden del día. Se guardan los apartados elegidos u
+// ocultos, para que al excluir se sigan viendo los tipos que aparezcan después.
 const AG_PEST = [['todo', 'Todo'], ['prio', 'Prioridades'], ['tarea', 'Tareas'], ['habito', 'Hábitos'], ['ini', 'Iniciativas'], ['estudio', 'Estudio'], ['esp', 'Espiritual'], ['bt', 'Bloques'], ['plan', 'Planes'], ['evento', 'Eventos'], ['otro', 'Otras']];
-const AG_PEST_KEY = 'ag-pestana';
+const agClavePest = () => claveCuenta('ag-pestana');
 // 2.19.1 · «La agenda… lo más simple posible para que no se vea saturada sino fácil de ver»: arriba solo el avance, las pestañas y la lista;
 // otros días, objetivos, metas y mañanas protegidas, plegados en «Más» (abierto o cerrado, recordado en el teléfono).
 function agMasAbierto() { try { return localStorage.getItem('ag-mas') === '1'; } catch { return false; } }
 function agMasPoner(v) { try { localStorage.setItem('ag-mas', v ? '1' : '0'); } catch {} }
 function agPestDe(it) { if (!it) return 'otro'; if (it.foco || it.tipo === 'prio') return 'prio'; if (it.tipo === 'libre') return typeof it.esp === 'string' && it.esp ? 'esp' : (it.extraIni && it.cat && INI4.some(([k]) => k === it.cat)) ? 'ini' : 'otro'; if (it.tipo === 'examen') return 'estudio'; if (it.tipo === 'cons') { const c = consGet(it.ref); return c && (c.ruta || c.cat === 'estudio') ? 'estudio' : c && c.cat === 'espiritual' ? 'esp' : 'otro'; } return AG_PEST.some(([k]) => k === it.tipo) ? it.tipo : 'otro'; }
 let agPestMem = null;   // la elegida también en memoria (sin almacenamiento, tocar una pestaña igual la cambia)
-function agPestGuardada() {
-  let v = agPestMem;
-  try { v ||= JSON.parse(localStorage.getItem(AG_PEST_KEY)); } catch {}
-  if (v?.d !== today()) return 'todo';
-  return Array.isArray(v.k) ? v.k : v.k && v.k !== 'todo' ? [v.k] : 'todo';
+function agPestFiltro() {
+  const clave = agClavePest();
+  let v = agPestMem?.clave === clave ? agPestMem.valor : null;
+  try { v ||= JSON.parse(localStorage.getItem(clave)); } catch {}
+  if (v?.d !== today()) return {k:'todo', excluir:false};
+  const k = Array.isArray(v.k) ? v.k : v.k && v.k !== 'todo' ? [v.k] : 'todo';
+  return {k, excluir:v.excluir === true && k !== 'todo'};
 }
-function agPestPoner(k) {
-  agPestMem = {d: today(), k};
-  try { localStorage.setItem(AG_PEST_KEY, JSON.stringify(agPestMem)); } catch {}
+function agPestGuardada() { return agPestFiltro().k; }
+function agPestPoner(k, excluir = false) {
+  const clave = agClavePest(), valor = {d: today(), k, excluir};
+  agPestMem = {clave, valor};
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch {}
 }
 function agPestIncluir(k) {
-  const seleccion = agPestGuardada();
-  if (seleccion !== 'todo' && !seleccion.includes(k)) agPestPoner([...seleccion, k]);
+  const {k:seleccion, excluir} = agPestFiltro();
+  if (!excluir && seleccion !== 'todo' && !seleccion.includes(k)) agPestPoner([...seleccion, k]);
 }
 function agPestActual(its) {
-  const g = agPestGuardada();
+  const {k:g, excluir} = agPestFiltro();
   if (g === 'todo') return g;
-  const presentes = g.filter(k => its.some(it => agPestDe(it) === k));
+  const tipos = new Set(its.map(agPestDe));
+  if (excluir) {
+    const visibles = [...tipos].filter(k => !g.includes(k));
+    return visibles.length === tipos.size ? 'todo' : visibles;
+  }
+  const presentes = g.filter(k => tipos.has(k));
   return g.length && !presentes.length ? 'todo' : presentes;
 }
 function agPestHtml(its, act) {
   const hay = AG_PEST.filter(([k]) => k === 'todo' || its.some(it => agPestDe(it) === k));
   if (hay.length <= 1) return '';
-  return `<div class="chips ag-pest" role="group" aria-label="Qué ver de tu agenda">${hay.map(([k, n]) => { const L = k === 'todo' ? its.filter(it => it.tipo !== 'evento' && it.tipo !== 'bt') : its.filter(it => agPestDe(it) === k), U = agUniCuenta(L), h = U.h, activo = act === 'todo' ? k === act : act.includes(k);
-    return `<button type="button" class="chip${activo ? ' on' : ''}" aria-pressed="${activo}" aria-label="${esc(n)}, ${k === 'evento' ? L.length : `${h} de ${U.n} hechas`}" data-ag-pest="${k}">${esc(n)}<small>${k === 'evento' ? L.length : `${h}/${U.n}`}</small></button>`; }).join('')}</div>`;
+  const {excluir, k:marcas} = agPestFiltro();
+  const seleccion = excluir ? marcas : act;
+  const nombres = hay.filter(([k]) => k !== 'todo' && seleccion !== 'todo' && seleccion.includes(k)).map(([,n]) => n);
+  const resumen = excluir ? (nombres.length ? 'Todo menos ' + nombres.join(', ') : 'Toca los apartados que quieras ocultar')
+    : act === 'todo' ? 'Puedes combinar varios apartados' : nombres.length ? 'Solo ' + nombres.join(', ') : '';
+  const chips = hay.map(([k,n]) => {
+    const L = k === 'todo' ? its.filter(it => it.tipo !== 'evento' && it.tipo !== 'bt') : its.filter(it => agPestDe(it) === k);
+    const U = agUniCuenta(L), activo = seleccion === 'todo' ? k === 'todo' : seleccion.includes(k);
+    const etiqueta = (excluir && k !== 'todo' ? 'Excluir ' : '') + n;
+    return `<button type="button" class="chip${activo ? excluir ? ' ag-excluida' : ' on' : ''}" aria-pressed="${activo}" aria-label="${esc(etiqueta)}, ${k === 'evento' ? L.length : `${U.h} de ${U.n} hechas`}" data-ag-pest="${k}"><span>${esc(n)}</span><small>${k === 'evento' ? L.length : `${U.h}/${U.n}`}</small></button>`;
+  }).join('');
+  return `<div class="chips ag-pest" role="group" aria-label="Qué ver de tu agenda">${chips}<button type="button" class="chip" data-ag-excluir aria-pressed="${excluir}">Excluir</button>${resumen ? `<span class="ag-pest-resumen" role="status">${esc(resumen)}</span>` : ''}</div>`;
 }
 // Leer el estado desde cualquier vista no debe aplicar el plan ni volver a guardar.
 function agDiaAgendado(items) {
@@ -16643,11 +16747,17 @@ function renderAg() {
   const panelAbierto = agW.querySelector('[data-ag-panel]:not([hidden]) [data-ag-panel]:not([hidden])')?.id
     || agW.querySelector('[data-ag-panel]:not([hidden])')?.id;
   if (!iniV && vista === 'una') { agUnaHoy(its); agCabeceraWire(panelAbierto); return; }
-  const pest = its.length && !iniV ? agPestActual(its) : 'todo', vis = pest === 'todo' ? its : its.filter(it => pest.includes(agPestDe(it))), pestHtml = iniV ? '' : agPestHtml(its, pest);   // 2.19 (P)
+  const agcOn = !iniV && vista === 'cal';
+  // El calendario incluye también jornadas terminadas y elementos con fecha aunque aún
+  // no estén en la lista. Quitamos duplicados antes de filtrar para que no reaparezcan.
+  const extras = agcOn ? cdExtras(today(), items).map(e => ({
+    ...e, tipo:e.tk === 'ev' ? e.cx.kind : e.tk, ref:e.cx.ref, hecho:e.ok
+  })) : [];
+  const fuente = agcOn ? [...items, ...extras] : its;
+  const pest = fuente.length && !iniV ? agPestActual(fuente) : 'todo', vis = pest === 'todo' ? fuente : fuente.filter(it => pest.includes(agPestDe(it))), pestHtml = iniV ? '' : agPestHtml(fuente, pest);
   const cadM = agCadenaMapa(A), ordV = agOrdenDia(vis, cadM), conH = ordV.filter(i => /^\d\d:\d\d$/.test(i.h || '')), sinH = ordV.filter(i => !/^\d\d:\d\d$/.test(i.h || ''));   // 2.20.2 · 2.21 (M) · 2.21.2 (H) · por hora; el número, donde la hora no
   const ayer = dayKey(addDays(new Date(), -1)), hayAyer = !!(ES.agendaHist?.[ayer] || []).length;
   const pTodo = pest === 'todo', movN = it => it.tipo === 'tarea' ? +((HT().tareas?.items || []).find(y => y && y.id === it.ref)?.movida) || 0 : +it.movida || 0;   // 2.21 (A)
-  const agcOn = !iniV && vista === 'cal';
   const fila = it => { const jornada = agJornada(it), ok = agHecho(it), tardeIt = !ok && it.h && toMin(it.h) + (it.min || 30) < now, fo = !!it.foco, mv = movN(it), ab = agAbre === it.id;   // 2.21.3 (C) · en reposo, lo mínimo
     const Kt = it.tipo === 'tarea' && !ok ? tareaCalorAttr((HT().tareas?.items || []).find(y => y && y.id === it.ref)) : { cls: '', st: '', c: null };   // 2.19.6 · el calor de la tarea
     const edad = Kt.c && Kt.c.dias > 0 ? `<span class="ag-edad">${tareaHace(Kt.c.dias)}</span>` : '';   // (v2) con «calor», el motivo va en la línea pequeña (la fila roja se explica sola)
@@ -16670,8 +16780,6 @@ function renderAg() {
   const filasDia = ordenManual ? vistaOrdenada(claveVisual, ordV.filter(visE), claveFila) : agRutPorHora(ordV.filter(visE), RG);
   const horaFila = it => esLead(it) ? agRutHoraEf(RG.lead.get(it.id)) : it.h;
   if (!iniV && !agcOn) filasDia.sort((a,b) => (horaFila(a) || '24:00').localeCompare(horaFila(b) || '24:00'));
-  const filasRuta = agcOn ? its.filter(it => agJornada(it)) : [];
-  const bloquesCalendario = agcOn ? its.filter(it => !agJornada(it)) : [];   // 2.21 (K) · 2.22.0 (N) · Iniciativas, siempre en lista
   agW.innerHTML = `${iniV ? '' : agCabeceraHtml()}
     <div class="ag-top">${(p => iniV ? p : agdHoyNavHtml(p))(`<p class="paso">${esc(cap(fechaLarga(today())))}${A.anoche ? ' · organizada anoche' : ''}</p>`)}${agcSegHtml(!iniV)}
     ${iniV ? '' : agdMadrugadaHtml()}${org0 || iniV ? '' : `<section class="ag-plan-hoy" aria-label="Acciones del plan"><button class="primary" id="ag-usar-plan">Usar el plan de hoy</button>${hayAyer ? '<button class="link" id="ag-copy">Copiar ayer</button>' : ''}</section>`}${iniV ? '' : estSesAgHtml()}
@@ -16679,8 +16787,8 @@ function renderAg() {
       <button class="link" id="ag-add" aria-label="Añadir a la agenda">+ Añadir</button>${iniV ? '' : agEditarHorasBoton()}${agMenuHtml(org0, its, hayAyer)}</div>${pest === 'todo' || pest.length === 1 ? cadDiaHtml(pest === 'todo' ? pest : pest[0]) : ''}`
     : `${org0 ? '<p class="note ag-libre">Tu agenda de hoy está libre. Tus hábitos siguen en Hábitos.</p><div class="actions ag-libre-a" style="justify-content:flex-start;margin:0 0 6px"><button class="link" id="ag-libre-org">Organizar mi día</button><button class="link" data-goview="hoy">Ver mis hábitos</button><button class="link" id="ag-add">Añadir una cosa</button></div>' : '<div class="actions" style="justify-content:flex-start;margin:0 0 6px"><button class="link" id="ag-add">Añadir una cosa</button></div>'}${agMenuHtml(org0, its, hayAyer, true)}`}</div>
     ${iniV ? '' : agConsHoyHtml()}
-    ${agcOn ? (filasRuta.length ? `<div class="ag-lista">${filasRuta.map(fila).join('')}</div>` : '') + (bloquesCalendario.length || !filasRuta.length ? agcAgendaHtml(bloquesCalendario, A, cadM, org0) : '') : `<div class="ag-lista">${pestHtml}${!iniV && Array.isArray(pest) && !pest.length ? '<p class="meta">Elige al menos un filtro para ver actividades. <button class="link" data-ag-ver-todo>Mostrar todo</button></p>' : ''}
-    ${!iniV ? `<div class="ag-tablero" id="ag-tablero-hoy" tabindex="-1" role="region" aria-label="Actividades de hoy">${agFranjasHtml(filasDia, filaE, horaFila, true)}</div>${org0 && its.length ? nowL() : ''}` : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
+    ${agcOn ? agcAgendaHtml(vis, cadM, org0, pestHtml, pest, extras) : `<div class="ag-lista">${pestHtml}${!iniV && Array.isArray(pest) && !pest.length ? '<p class="meta">Elige al menos un filtro para ver actividades. <button class="link" data-ag-ver-todo>Mostrar todo</button></p>' : ''}
+    ${!iniV ? `<div class="ag-tablero" id="ag-tablero-hoy" tabindex="-1" role="region" aria-label="Actividades de hoy">${agFranjasHtml(filasDia, filaE, horaFila, true)}</div>${pTodo && org0 && its.length ? nowL() : ''}` : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
     ${sinH.filter(visE).some(pendE) ? `<h3 style="margin-top:${filas.length ? 20 : 0}px">Sin hora</h3><div class="rows ag-rows-s">${sinH.filter(visE).filter(pendE).map(filaE).join('')}</div>${!agHorasOcultas() && agNotaHora() ? '<p class="meta">Toca «Poner hora»: con hora se cumple más.</p>' : ''}` : ''}
     ${agHechasHtml(ordV.filter(visE).filter(it => !pendE(it)), filaE, true)}`}
     ${ordV.length > 0 && !agLs('ag-desliza') ? '<p class="meta ag-desliza" id="ag-desliza">Desliza a la derecha para completar o a la izquierda para mover. <button class="link" id="ag-desliza-ok">Entendido</button></p>' : ''}
@@ -16699,8 +16807,23 @@ function renderAg() {
   agW.querySelector('[data-ag-ver-todo]')?.addEventListener('click', () => agW.querySelector('[data-ag-pest="todo"]')?.click());
   agHorarioWire();
   for (const b of agW.querySelectorAll('[data-editar-paso]')) b.onclick = () => { const h = HT().habits.find(x => x.id === b.dataset.editarPaso); if (h) openForm(h); };
-  agW.querySelectorAll('[data-ag-pest]').forEach(b => b.onclick = () => { const k = b.dataset.agPest; agPestPoner(k === 'todo' ? k : pest === 'todo' ? [k] : pest.includes(k) ? pest.filter(x => x !== k) : [...pest, k]); renderAg();   // 2.19 (P)
-    const p = agW.querySelector('.ag-pest'); if (p && p.getBoundingClientRect().top <= 1) p.scrollIntoView({ block: 'start' }); agW.querySelector(`[data-ag-pest="${k}"]`)?.focus({ preventScroll: true }); });
+  agW.querySelectorAll('[data-ag-pest], [data-ag-excluir]').forEach(b => b.onclick = () => {
+    const k = b.dataset.agPest, {k:marcas, excluir} = agPestFiltro();
+    if (k === 'todo') agPestPoner('todo');
+    else if (!k) {
+      // Cambiar el modo de los botones conserva las filas que se estaban viendo.
+      const ocultos = [...agW.querySelectorAll('[data-ag-pest]')].map(el => el.dataset.agPest)
+        .filter(x => x !== 'todo' && pest !== 'todo' && !pest.includes(x));
+      agPestPoner(excluir ? pest : ocultos, !excluir);
+    } else {
+      const elegidos = excluir ? marcas : pest === 'todo' ? [] : pest;
+      agPestPoner(elegidos.includes(k) ? elegidos.filter(x => x !== k) : [...elegidos,k], excluir);
+    }
+    renderAg();
+    const p = agW.querySelector('.ag-pest');
+    if (p && p.getBoundingClientRect().top <= 1) p.scrollIntoView({block:'start'});
+    agW.querySelector(k ? `[data-ag-pest="${k}"]` : '[data-ag-excluir]')?.focus({preventScroll:true});
+  });
   agW.querySelector('.ag-editar-horas')?.addEventListener('click', () => agPanelHoras(today(), its));
   agW.querySelector('#ag-mover-lista')?.addEventListener('click', agMoverLista);
   agW.querySelector('#ag-add').onclick = () => agAddSheet('tarea');
@@ -18490,7 +18613,7 @@ function agCabeceraWire(panelAbierto) {
   agW.querySelector('[data-su-acc="horas"]').onclick = suHorasSheet;
   for (const b of agW.querySelectorAll('[data-su-hora]')) b.onclick = () => {
     suHorasSheet();
-    $('#su-h-' + b.dataset.suHora)?.focus();
+    $('#su-h-' + b.dataset.suHora + '-h')?.focus();
   };
   agW.querySelector('.ag-resumen-semana')?.addEventListener('toggle', e => agMasPoner(e.target.open));
   agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(today()));
@@ -21758,7 +21881,7 @@ function avMoverFija(f) {
   avReiniciarFija(f);
   if (f.ruta) { window.est?.abrir?.(f.ruta); return; }   // 2.14.1 (S) · un bloque de estudio: su hora se cambia en su ruta
   if (f.lote) { settings(); $('#s-horarios').open = true; setTimeout(() => { try { const i = Math.max(0, (ES.ventanas || []).indexOf(f.hm)); $(`#s-v${Math.min(3, i + 1)}`)?.focus(); } catch {} }, 80); }
-  else { avisosSheet(); setTimeout(() => { try { $('#av-hora')?.focus(); } catch {} }, 80); }
+  else { avisosSheet(); setTimeout(() => { try { $('#av-hora-h')?.focus(); } catch {} }, 80); }
 }
 function avPausaFijaBotones(el, f, quitar) {
   const no = el.querySelector('#iv-no'); if (!no) return;
@@ -28135,7 +28258,7 @@ tempAvisoCambiar = (f => function (msg, deshacer) { if (tzCedioT && Date.now() -
 agMarcar = (f => function () { const x = f.apply(this, arguments); try { if (view === 'temporizador') setTimeout(() => tzRender(), 0); } catch {} return x; })(agMarcar);
 // El aviso de Android del Temporizador (clave 'tz|…'): abre el Temporizador. Se envuelve tempAccion (window.opTempAccion lo llama).
 tempAccion = (f => function (acc, k) { if (String(k || '').startsWith('tz|')) { setTimeout(() => { closeSheet(); irA('temporizador'); }, 0); return true; } return f.apply(this, arguments); })(tempAccion);
-// La Agenda quita todas sus alarmas nativas con cancelarAviso(''): la del Temporizador vuelve enseguida.
+// Mantener sincronizado el Temporizador al cambiar el reloj de la Agenda.
 tempNativo = (f => function () { const x = f.apply(this, arguments); try { if (OP_ANDROID) tzNat(tzRun()); } catch {} return x; })(tempNativo);
 // Uno a la vez también con la sesión de enfoque: al empezar una, el Temporizador queda en pausa (y lo dice).
 startFocus = (f => function () { let cedio = false; try { cedio = tzCeder(); } catch {} const x = f.apply(this, arguments); if (cedio) { tzCedioT = 0; tzDecir('El Temporizador quedó en pausa.'); setTimeout(() => toast('Sesión de enfoque en marcha. El Temporizador quedó en pausa.'), 60); } return x; })(startFocus);
@@ -28511,7 +28634,7 @@ function suCalcHtml() {
   const fila = r => `<div class="su-row${r.rec ? '' : ' su-row-m'}"><div class="su-row-t"><b>${esc(suH(r.ini))} a ${esc(suH(r.fin))}</b><small>${r.n} ciclos · unas ${esc(suDur(r.sueno))}${r.corto ? ' · por debajo de la referencia adolescente' : ''}${r.meta ? ' · <span class="su-meta">Cerca de tu meta</span>' : ''}</small></div><button type="button" class="su-usar" data-su-usar="${r.centro}" aria-label="Usar ${esc(suH(r.centro))}">Usar</button></div>`;
   return `<section class="su-sec-b" aria-labelledby="su-calc-h"><h3 class="su-h" id="su-calc-h">Calculadora de ciclos</h3>
     <div class="su-segs" role="group" aria-label="Qué quieres calcular">${seg('A', 'Despertar a las…')}${seg('B', 'Me acuesto ahora…')}</div>
-    <label class="su-cin"><span>${m === 'A' ? 'Despertar a las' : 'Me acuesto a las'}</span><input type="time" id="su-calc-in" value="${esc(h)}"></label>
+    <div class="su-cin"><label for="su-calc-in-h">${m === 'A' ? 'Despertar a las' : 'Me acuesto a las'}</label>${hora12Html('su-calc-in', h, m === 'A' ? 'Despertar' : 'Acostarse')}</div>
     <p class="su-l su-mut">${m === 'A' ? 'Para acercarte al final de un ciclo, acuéstate entre:' : 'Para acercarte al final de un ciclo, pon tu alarma entre:'}</p>
     <div class="su-rows">${L.map(fila).join('')}</div>
     ${suReloj ? `<p class="su-reloj" id="su-reloj">${esc(suReloj)}</p>` : ''}
@@ -28560,14 +28683,14 @@ function suAjustesHtml() {
   const hb = [!Hb.nombres.has(nA.toLowerCase()) ? `<button type="button" class="su-btn su-sec su-hb" data-su-hb="a">Crear hábito «${esc(nA)}»</button>` : '', !Hb.nombres.has(nL.toLowerCase()) ? `<button type="button" class="su-btn su-sec su-hb" data-su-hb="l">Crear hábito «${esc(nL)}»</button>` : '', Hb.ligado ? `<button type="button" class="su-link" data-su-acc="verhab">Ver hábito «${esc(Hb.ligado.nombre)}»</button>` : ''].join('');
   return `<details class="su-det" id="su-aj"${suAjAbierto ? ' open' : ''}><summary>Ajustes</summary>
     ${pm('meta', esc(suDur(D.meta * 60)), 'Meta de sueño', 'Para adolescentes de 13 a 17 años, la referencia es de 8 a 10 h diarias')}
-    <label class="su-aj-f"><span class="su-aj-l">Hora de despertar<small>La misma todos los días, también el fin de semana, con margen de 30 min</small></span><input type="time" id="su-desp-in" value="${esc(P.W)}"></label>
+    <div class="su-aj-f"><label for="su-desp-in-h" class="su-aj-l">Hora de despertar<small>La misma todos los días, también el fin de semana, con margen de 30 min</small></label>${hora12Html('su-desp-in', P.W, 'Hora de despertar')}</div>
     ${pm('latencia', `${D.latencia} min`, 'Tiempo para dormirte')}
     ${pm('ciclo', `${D.ciclo} min`, 'Duración del ciclo', 'Si despiertas aturdido a menudo, prueba 5 min más o menos')}
     ${sw('su-aviso-on', D.avisoOn, 'Aviso para bajar el ritmo', D.avisoOn ? `A las ${esc(suH(suDeMin(suMin(P.hd) - D.avisoMin)))}` : '')}
     <button type="button" class="su-link" data-avisos-telefono>Avisos del teléfono</button>
     ${D.avisoOn ? `<div class="su-chips" role="group" aria-label="Cuánto antes">${[15, 30, 45, 60].map(v => `<button type="button" class="su-chip${D.avisoMin === v ? ' on' : ''}" data-su-amin="${v}" aria-pressed="${D.avisoMin === v}">${v} min antes</button>`).join('')}</div>` : ''}
     ${and ? `${sw('su-alarma-on', D.alarmaOn, 'Aviso para despertar', 'Es un aviso de la app. Para ir a lo seguro, deja también la alarma de tu reloj.')}
-      ${D.alarmaOn ? `<label class="su-aj-f"><span class="su-aj-l">Despertar a las</span><input type="time" id="su-alarma-in" value="${esc(suHM(D.alarmaH) ? D.alarmaH : P.W)}"></label>` : ''}
+      ${D.alarmaOn ? `<div class="su-aj-f"><label for="su-alarma-in-h" class="su-aj-l">Despertar a las</label>${hora12Html('su-alarma-in', suHM(D.alarmaH) ? D.alarmaH : P.W, 'Aviso para despertar')}</div>` : ''}
       ${exacto ? '<div class="su-aj-f"><span class="su-aj-l">Aviso a la hora exacta<small>Sin este permiso, Android puede retrasar el aviso unos minutos</small></span><button type="button" class="su-btn su-sec" data-su-acc="exacto">Permitir</button></div>' : ''}
       <p class="su-nota">Se programa cada vez que abres la app.</p>` : ''}
     <div class="su-aj-hb"><p class="su-aj-l">Hábito<small>Dormir parejo ayuda a tu reloj y a tus clases</small></p>${hb}</div>
@@ -28598,12 +28721,17 @@ function suHtml() { return `<div class="su">${suEstaNocheHtml()}${suAnocheHtml()
 function suRender(foco, forzar = false) {
   if (!suBody) return;
   if (!foco && suFocoPend) foco = suFocoPend; suFocoPend = '';
-  try { const a = document.activeElement; if (!foco && !forzar && a && a.matches?.('#view-sueno input') && suBody.contains(a)) return; } catch {}
+  const activo = document.activeElement;
+  if (!foco && suBody.contains(activo) && activo.matches('input, .hora12 select')) {
+    if (!forzar) return;
+    if (activo.id) foco = '#' + activo.id;
+  }
   const sig = JSON.stringify([suD(), suHD(), today(), suModo(), suCalcH, suReloj, suAjAbierto, suPqAbierto, agHorasOcultas(), (HT().habits || []).length, suConsultaCalc()]);
   if (!foco && !forzar && sig === suSigV && suBody.firstChild) return;
   suSigV = sig;
   const y = contenidoApp.scrollTop;
   suBody.innerHTML = suHtml();
+  hora12Wire(suBody);
   if (!foco) return;
   let n = null; for (const q of String(foco).split('||')) { try { n = suBody.querySelector(q); } catch { n = null; } if (n) break; }
   if (n) try { n.focus({ preventScroll: true }); } catch {}
@@ -28618,7 +28746,10 @@ function suVista() { if (!suHost) return; suHost.hidden = view !== 'sueno'; if (
 renderAll = (f => function () { const x = f.apply(this, arguments); try { suVista(); } catch (e) { console.warn('Sueño', e); } return x; })(renderAll);
 // ---------- Las hojas
 const SU_SH_CSS = `<style>.su-sh .chips{margin:0 0 4px}.su-sh .chip{min-height:44px;min-width:44px}.su-sh .su-f{margin:0 0 16px}.su-sh .su-f>label,.su-sh .su-fl{display:block;font-size:.85rem;color:var(--muted);margin:0 0 6px}
-  .su-sh input[type=time],.su-sh input[type=date]{min-height:44px;font:inherit;font-size:1.05rem}.su-sh .su-pre{font-weight:600;margin:4px 0 14px}.su-sh .su-pre.mal{color:var(--warn,#b45309)}
+  .su-sh input[type=date]{min-height:44px;font:inherit;font-size:1.05rem}.su-sh .su-pre{font-weight:600;margin:4px 0 14px}.su-sh .su-pre.mal{color:var(--warn,#b45309)}
+  .su-sh .su-hora12{display:grid;grid-template-columns:minmax(0,1fr) 196px;align-items:center;gap:10px}
+  .su-sh .su-hora12>label{margin:0;color:var(--text);font-size:.95rem;font-weight:550;overflow-wrap:anywhere}
+  @media(max-width:365px){.su-sh .su-hora12{grid-template-columns:1fr;gap:5px}.su-sh .su-hora12 .hora12{width:100%}}
   .su-sh .su-tg{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;margin:0 0 10px}.su-sh .su-tg input{width:22px;height:22px;accent-color:var(--text)}
   .su-sh details{margin:0 0 14px}.su-sh summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}.su-sh textarea{width:100%;min-height:72px;font:inherit;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:transparent;color:var(--text);box-sizing:border-box}
   .su-sh .actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap}.su-sh-d .actions{position:sticky;bottom:-22px;z-index:5;background:var(--bg);padding:10px 0 12px;margin-top:4px;border-top:1px solid var(--line)}.su-sh .actions button{min-height:44px}.su-sh .su-op{display:block;width:100%;text-align:left;min-height:52px;padding:10px 14px;margin:0 0 10px;border:1.5px solid var(--line);border-radius:14px;font:inherit;color:var(--text)}
@@ -28637,20 +28768,21 @@ function suDiarioSheet(k, o = {}) {
   const toqueLuz = prev ? prev.luz !== prev.cama : false, toqueFin = prev ? prev.fin !== prev.lev : false;
   const esHoy = !fc && k === suAnoche();
   showSheet(`${SU_SH_CSS}<div class="su-sh su-sh-d" data-sin-hecho><h2>¿Cómo dormiste?</h2><p class="su-n" id="su-d-noche">${esc(suNocheTxt(kDe(S.cama)))}</p>
-    <div class="su-f"><label for="su-d-cama">Me acosté</label><input type="time" id="su-d-cama" value="${esc(S.cama)}"></div>
+    ${suCampoHora('su-d-cama','Me acosté',S.cama)}
     <div class="su-f"><span class="su-fl">Tardé en dormirme</span>${suChipsHtml('su-d-lat', SU_LAT, suCerca(SU_LAT, +S.lat || 0), v => v === 2 ? 'Al instante' : v === 60 ? '60+ min' : `${v} min`)}</div>
     <div class="su-f"><span class="su-fl">Me desperté en la noche</span>${suChipsHtml('su-d-desp', [0, 1, 2, 3], Math.min(3, +S.desp || 0), v => v === 3 ? '3+ veces' : v === 1 ? '1 vez' : `${v} veces`)}<p class="su-n" id="su-d-wnota" hidden>Contamos unos 5 a 10 min despierto por cada vez. Puedes cambiarlo en «Más detalles».</p></div>
-    <div class="su-f"><label for="su-d-lev">Me levanté</label><input type="time" id="su-d-lev" value="${esc(S.lev)}"></div>
+    ${suCampoHora('su-d-lev','Me levanté',S.lev)}
     <div class="su-f"><span class="su-fl">Calidad</span>${suChipsHtml('su-d-cal', [1, 2, 3, 4, 5], +S.cal || 0, v => SU_CAL[v - 1])}</div>
     <label class="su-tg"><span>${esHoy ? 'Hoy es día libre' : 'El día siguiente fue libre'}</span><input type="checkbox" id="su-d-libre"${S.libre ? ' checked' : ''}></label>
     <details${toqueLuz || toqueFin || +S.waso || S.nota ? ' open' : ''}><summary>Más detalles</summary>
-      <div class="su-f"><label for="su-d-luz">Apagué la luz para dormir</label><input type="time" id="su-d-luz" value="${esc(prev ? prev.luz : S.cama)}"></div>
+      ${suCampoHora('su-d-luz','Apagué la luz para dormir',prev ? prev.luz : S.cama)}
       <div class="su-f"><span class="su-fl">Minutos despierto en la noche</span>${suChipsHtml('su-d-waso', SU_WASO, suCerca(SU_WASO, +S.waso || 0), v => `${v} min`)}</div>
-      <div class="su-f"><label for="su-d-fin">Desperté del todo</label><input type="time" id="su-d-fin" value="${esc(prev ? prev.fin : S.lev)}"></div>
+      ${suCampoHora('su-d-fin','Desperté del todo',prev ? prev.fin : S.lev)}
       <div class="su-f"><label for="su-d-nota">Nota</label><textarea id="su-d-nota" maxlength="280">${esc(S.nota || '')}</textarea></div></details>
     <p class="su-pre" id="su-d-pre" aria-live="polite"></p>
     <div class="actions">${prev ? '<button type="button" class="link" id="su-d-quitar">Quitar</button>' : ''}<button type="button" class="primary" id="su-d-ok">Guardar</button></div></div>`);
   const B = $('#sheet-body'), q = s => B.querySelector(s);
+  hora12Wire(B);
   let tLuz = toqueLuz, tFin = toqueFin;
   // Al editar, un grupo de chips que no tocas guarda el valor que tenía (los chips redondean: 20 min se ve como 15).
   const T = {}; let wasoAuto = false;
@@ -28671,8 +28803,8 @@ function suDiarioSheet(k, o = {}) {
     if (g.id === 'su-d-waso') wasoAuto = false;
     if (g.id === 'su-d-desp' && !T['su-d-waso']) { marcar(q('#su-d-waso'), suWasoDe(+c.dataset.v)); wasoAuto = true; }
     pre(); }));
-  q('#su-d-cama').addEventListener('input', () => { if (!tLuz) q('#su-d-luz').value = q('#su-d-cama').value; pre(); });
-  q('#su-d-lev').addEventListener('input', () => { if (!tFin) q('#su-d-fin').value = q('#su-d-lev').value; pre(); });
+  q('#su-d-cama').addEventListener('input', () => { if (!tLuz) hora12Poner(q('#su-d-luz'), q('#su-d-cama').value); pre(); });
+  q('#su-d-lev').addEventListener('input', () => { if (!tFin) hora12Poner(q('#su-d-fin'), q('#su-d-lev').value); pre(); });
   q('#su-d-luz').addEventListener('input', () => { tLuz = true; pre(); });
   q('#su-d-fin').addEventListener('input', () => { tFin = true; pre(); });
   q('#su-d-libre').addEventListener('change', pre);
@@ -28687,19 +28819,24 @@ function suOtraSheet() {
   $('#su-o-no').onclick = closeSheet;
   $('#su-o-ok').onclick = () => { const v = $('#su-o-f').value; if (!v || v < min || v > max) { $('#su-o-f').focus(); return; } suDiarioSheet(v, { fechaCama: true }); };
 }
+function suCampoHora(id, etiqueta, valor, opcional = false) {
+  return `<div class="su-f su-hora12"><label for="${id}-h">${esc(etiqueta)}</label>${hora12Html(id, valor, etiqueta, opcional)}</div>`;
+}
 function suHorasSheet() {
   const D = suD(), P = suPlan(D);
   showSheet(`${SU_SH_CSS}<div class="su-sh"><h2>Horario de sueño</h2>
-    <div class="su-f"><label for="su-h-fin">Dejar de hacer actividades</label><input type="time" id="su-h-fin" value="${esc(D.finJornada || '')}"></div>
+    ${suCampoHora('su-h-fin','Dejar de hacer actividades',D.finJornada,true)}
     <label class="su-tg"><span>Pedir justificación al cerrar la jornada</span><input type="checkbox" role="switch" id="su-h-cierre" aria-describedby="su-h-cierre-nota"${D.cierreOn ? ' checked' : ''}></label>
     <p class="meta" id="su-h-cierre-nota" aria-live="polite"></p>
-    <div class="su-f"><label for="su-h-rutina">Inicio de la rutina nocturna</label><input type="time" id="su-h-rutina" value="${esc(D.rutinaNocturna || '')}"></div>
-    <div class="su-f"><label for="su-h-hd">Acostarse</label><input type="time" id="su-h-hd" value="${esc(P.hd)}"></div>
-    <div class="su-f"><label for="su-h-w">Despertar</label><input type="time" id="su-h-w" value="${esc(P.W)}"></div>
+    ${suCampoHora('su-h-rutina','Inicio de la rutina nocturna',D.rutinaNocturna,true)}
+    ${suCampoHora('su-h-hd','Acostarse',P.hd)}
+    ${suCampoHora('su-h-w','Despertar',P.W)}
     <p class="su-pre" id="su-h-pre" aria-live="polite"></p>
     <p class="meta">La estimación descuenta ${D.latencia} min para conciliar el sueño y supone que duermes de corrido. Los ciclos suelen durar entre 80 y 100 min.</p>
     <div class="actions"><button type="button" class="link" id="su-h-5">Ajustar a mi meta</button><button type="button" class="primary" id="su-h-ok">Guardar</button></div></div>`);
   const cierre = $('#su-h-cierre'), fin = $('#su-h-fin');
+  hora12Wire($('#sheet-body'));
+  for (const campo of [fin, $('#su-h-rutina')]) campo.parentElement.dataset.periodo = 'PM';
   const pre = () => {
     const w = $('#su-h-w').value, est = suEstimacionHorario($('#su-h-hd').value, w, D.latencia);
     const invalido = cierre.checked && (!suHM(fin.value) || fin.value === w);
@@ -28709,11 +28846,11 @@ function suHorasSheet() {
     $('#su-h-pre').textContent = est ? `${est.duracion}. ${est.ciclos}. ${est.perspectiva}` : 'Elige dos horas distintas para estimar el sueño.';
     $('#su-h-ok').disabled = !est || invalido;
   };
-  cierre.onchange = () => { if (cierre.checked && !fin.value) fin.value = '22:00'; pre(); };
+  cierre.onchange = () => { if (cierre.checked && !fin.value) hora12Poner(fin, '22:00'); pre(); };
   fin.oninput = pre;
   $('#su-h-hd').addEventListener('input', pre); $('#su-h-w').addEventListener('input', pre); pre();
-  $('#su-h-5').onclick = () => { const w = $('#su-h-w').value; if (!suHM(w)) return; $('#su-h-hd').value = suDeMin(suMin(w) - D.meta * 60 - D.latencia); pre(); };
-  $('#su-h-ok').onclick = () => { const hd = $('#su-h-hd').value, w = $('#su-h-w').value; if (!suHM(hd)) { $('#su-h-hd').focus(); return; } if (!suHM(w)) { $('#su-h-w').focus(); return; }
+  $('#su-h-5').onclick = () => { const w = $('#su-h-w').value; if (!suHM(w)) return; hora12Poner($('#su-h-hd'),suDeMin(suMin(w) - D.meta * 60 - D.latencia)); pre(); };
+  $('#su-h-ok').onclick = () => { const hd = $('#su-h-hd').value, w = $('#su-h-w').value; if (!suHM(hd)) { $('#su-h-hd-h').focus(); return; } if (!suHM(w)) { $('#su-h-w-h').focus(); return; }
     const cambio = { finJornada: fin.value, cierreOn: cierre.checked, rutinaNocturna: $('#su-h-rutina').value, despertar: w };
     if (w !== D.despertar && D.alarmaH === D.despertar) cambio.alarmaH = w;
     closeSheet(); ES.horaDormir = hd; suPoner(cambio, 'Horario de sueño guardado.'); };
@@ -28723,7 +28860,7 @@ function suSiestaSheet() {
   showSheet(`${SU_SH_CSS}<div class="su-sh"><h2>Siesta</h2>
     <button type="button" class="su-op" id="su-s-20">Siesta corta · 20 min<small>Unos 10 a 15 min dormido, con tiempo para dormirte</small></button>
     <button type="button" class="su-op" id="su-s-95">Siesta de un ciclo · 95 min<small>Un ciclo completo, con tiempo para dormirte</small></button>
-    <p class="su-n">Mejor antes de las 16:00. Entre 30 y 60 min es más fácil despertar aturdido.</p></div>`);
+    <p class="su-n">Mejor antes de las 4:00 PM. Entre 30 y 60 min es más fácil despertar aturdido.</p></div>`);
   $('#su-s-20').onclick = () => { closeSheet(); startFocus('Siesta corta', 20, '', 0, 'descanso'); };
   $('#su-s-95').onclick = () => { closeSheet(); startFocus('Siesta de un ciclo', 95, '', 0, 'descanso'); };
 }
@@ -28772,10 +28909,10 @@ if (suHost) {
   });
   suHost.addEventListener('change', e => {
     const i = e.target; if (!i) return;
-    if (i.id === 'su-calc-in') { if (suHM(i.value)) { suCalcH[suModo()] = i.value; suReloj = ''; suRender('#su-calc-in', true); } return; }
+    if (i.id === 'su-calc-in') { if (suHM(i.value)) { suCalcH[suModo()] = i.value; suReloj = ''; suRender(undefined, true); } return; }
     if (i.id === 'su-desp-in') {
       const D = suD();
-      if (D.cierreOn && i.value === D.finJornada) { i.value = D.despertar; toast('Elige una hora de despertar distinta del cierre.'); }
+      if (D.cierreOn && i.value === D.finJornada) { hora12Poner(i, D.despertar); toast('Elige una hora de despertar distinta del cierre.'); }
       else if (suHM(i.value)) suPoner({ despertar: i.value });
       return;
     }
@@ -28864,12 +29001,13 @@ IA_TOOLS.push(
   iaTool('sueno_registrar', 'Anota cómo durmió la persona una noche. Úsala solo si la persona lo pide. Si la noche ya estaba anotada, solo cambia lo que la persona dijo. Omite los campos que no dijo.', { noche: S('anoche o AAAA-MM-DD (fecha en que se acostó, últimos 30 días).'), se_acosto: S('HH:MM'), tardo_min: { type: 'integer', description: 'Minutos que tardó en dormirse. Si no lo dijo, omítelo.' }, despertares: { type: 'integer', description: 'Veces que se despertó en la noche. Si no lo dijo, omítelo.' }, se_levanto: S('HH:MM'), calidad: { type: 'integer', description: '1 muy mala a 5 muy buena; 0 si no lo dijo.' }, nota: S('Nota o vacío.') }),
 );
 Object.assign(IA_ACCION, { sueno_ver: 'Miró tu sueño', sueno_registrar: 'Anotó una noche de sueño' });
-// ---------- Android: las alarmas vuelven tras las de la Agenda (cancelarAviso('') las quita todas), al abrir y cada minuto
+// ---------- Android: renovar las alarmas al cambiar de reloj, al abrir y cada minuto
 tempNativo = (f => function () { const x = f.apply(this, arguments); try { if (OP_ANDROID) suNat(); } catch {} return x; })(tempNativo);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { try { suNat(); } catch {} try { if (view === 'sueno') suRender(); } catch {} } });
 setInterval(() => { try { if (OP_ANDROID) suNat(); } catch {} }, 60000);
 try { suNat(); } catch {}
 { const st = document.createElement('style'); st.textContent = `
+  ${HORA12_CSS}
   :root { --agc-sueno: #2c2e6e; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --agc-sueno: #6366bd; } }
   :root[data-theme="dark"] { --agc-sueno: #6366bd; }
@@ -28894,7 +29032,6 @@ try { suNat(); } catch {}
   #view-sueno .su-seg { min-height: 44px; padding: 4px; border-radius: 12px; font-size: clamp(.8rem, 3.9vw, .9rem); font-weight: 600; color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #view-sueno .su-seg.on { background: var(--bg); color: var(--text); box-shadow: 0 0 0 1.5px var(--text); }
   #view-sueno .su-cin { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; font-weight: 600; }
-  #view-sueno input[type="time"] { min-height: 44px; box-sizing: border-box; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 12px; font: inherit; font-size: 1.05rem; background: transparent; color: var(--text); max-width: 100%; }
   #view-sueno .su-rows { border-top: 1px solid var(--line); margin: 0 0 10px; }
   #view-sueno .su-row { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   #view-sueno .su-row-t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
@@ -33592,7 +33729,9 @@ function xpTardeRevisar() {
   }
   if (!nuevos.length) return;
   const L0 = +ES.xp.visto || 1, L1 = nivelDe(xpTotal()); if (L1 < L0) ES.xp.visto = L1;
-  guardar(); renderXp(); try { if (agEnVista()) renderAg(); } catch {}
+  // La revisión automática de puntos no cambia las actividades. Reconstruirlas
+  // aquí descartaba la hora en edición y cerraba el selector del teléfono.
+  guardar(); renderXp();
   nuevos = nuevos.filter(x => x.n > 0); const tot = nuevos.reduce((s, x) => s + x.n, 0);
   if (!tot) return;   // 2.22.1 (P) · nada quitado (ya restado o deshecho): sin «−0 XP» ni el nombre
   if (!raXp()) return;   // 2.26.0 (RA) · por dentro, sin aviso
@@ -35369,11 +35508,13 @@ function avLista(avisos, leidos, ahora, activo) {
 function avCentro() {
   avOcultarBanda();
   document.getElementById('av-local').hidden = true;
-  showSheet(`<div class="av-botones"><h2>Notificaciones</h2><button id="av-listo">Cerrar</button></div>
+  showSheet(`<div class="av-botones"><h2>Avisos de hoy</h2><button id="av-listo">Cerrar</button></div>
+    <button class="link" id="av-crear-desde-lista">+ Crear notificación</button>
     <div class="av-botones"><button id="av-config">Configurar</button><button id="av-prueba">Probar aviso</button></div>
     <div id="av-lista"></div>`);
   $('#sheet-body').scrollTop = 0;
   $('#av-listo').onclick = closeSheet;
+  $('#av-crear-desde-lista').onclick = () => avPersonal();
   $('#av-config').onclick = avisosSheet;
   $('#av-prueba').onclick = () => { closeSheet(); avMostrarBanda(); };
   avActualizar();
@@ -35413,11 +35554,7 @@ window.avActualizarLuego = () => {
   clearTimeout(avReloj);
   avReloj = setTimeout(avActualizar, 100);
 };
-avCampana.onclick = () => {
-  const citas = avRecordatoriosHoy(avItemsHoy(), avCfg());
-  if (citas.some(a => a.it?.tipo !== 'sueno' || a.at <= Date.now())) avCentro();
-  else avisosSheet();
-};
+avCampana.onclick = () => avPersonal();
 document.getElementById('av-cerrar').onclick = avOcultarBanda;
 document.addEventListener('visibilitychange', avActualizar);
 window.addEventListener('pageshow', avActualizar);
@@ -35438,7 +35575,7 @@ function avIndicador() {
   if (el) el.textContent = avResumen();
 }
 document.addEventListener('click', e => {
-  if (e.composedPath().some(el => el.matches?.('[data-avisos-telefono]'))) avisosSheet();
+  if (e.composedPath().some(el => el.matches?.('[data-avisos-telefono]'))) avPersonal();
 });
 window.opActualizarAvisos = () => {
   if (sheet.open && $('#av-telefono-nativo')) avisosSheet();
@@ -35540,7 +35677,7 @@ window.avCuentaCambio = () => {
   clearTimeout(avProgramarT);
   avOcultarBanda(); avCuenta.hidden = true;
   avMemoria = avAgendaAnterior = avRecibidos = null;
-  if (OP_ANDROID) window.OrgAndroid?.cancelarAviso?.('');
+  if (OP_ANDROID) { window.OrgAndroid?.cancelarAviso?.(''); avRetirarPersonalesAndroid(); }
   document.getElementById('av-local').hidden = true;
   if (!cambioPerfil) { avIndicador(); window.avActualizarLuego(); }
 };
@@ -35564,9 +35701,74 @@ function avNatIds() {
   const ids = avLeer(claveCuenta('op-avisos-nativos'));
   return Array.isArray(ids) ? ids.filter(k => typeof k === 'string') : [];
 }
-function avNatCancelar(guardar = []) {
+function avNatCancelar(guardar) {
+  // Sin lista se está desactivando el teléfono. Con lista solo cambian los automáticos.
+  if (!guardar) { avRetirarPersonalesAndroid(); guardar = []; }
   for (const id of avNatIds()) if (!guardar.includes(id)) window.OrgAndroid?.cancelarAviso?.(id);
   localStorage.setItem(claveCuenta('op-avisos-nativos'), JSON.stringify(guardar));
+}
+// Las claves de Agenda usan el canal privado de recordatorios. La misma clave
+// reemplaza el texto anterior y permite cancelar solo la ocurrencia que cambió.
+let avPersonalesAndroid = null;
+function avClavesPersonalesAndroid(clave) {
+  const ids = avLeer(clave);
+  return Array.isArray(ids) ? ids.filter(k => typeof k === 'string' && k.startsWith('agenda|personal-')) : [];
+}
+function avRetirarPersonalesAndroid() {
+  const clave = avPersonalesAndroid?.clave || claveCuenta('op-avisos-personales');
+  for (const k of avClavesPersonalesAndroid(clave)) window.OrgAndroid?.cancelarAviso?.(k);
+  avPersonalesAndroid = null;
+  localStorage.removeItem(clave);
+}
+async function avProgramarPersonalesAndroid(id) {
+  const uid = uidLocal, revision = avRevision;
+  const { avisosPersonales } = await import('./plan-avisos.mjs');
+  const cfg = avCfg();
+  if (cambioPerfil || saliendoPerfil || uid !== uidLocal || revision !== avRevision || !avPropio(cfg)) throw new Error('Cambió la cuenta.');
+  if (!OP_ANDROID || cfg.modo !== 'android' || !avTelefonoActivo()) throw new Error('Permite los avisos en Android.');
+  avSincronizarPersonales(cfg, avisosPersonales, id);
+}
+function avSincronizarPersonales(cfg, calcular, id) {
+  const lista = cfg.prefs?.personales, clave = claveCuenta('op-avisos-personales');
+  if (!Array.isArray(lista) || !lista.length) {
+    if (id) throw new Error('No se encontró el recordatorio.');
+    if (avPersonalesAndroid || localStorage.getItem(clave)) avRetirarPersonalesAndroid();
+    return;
+  }
+  const ahora = Date.now(), zona = avZona(), pausa = vacPeriodoAvisos();
+  if (typeof calcular !== 'function') throw new Error('Actualiza la app para programar los avisos del teléfono.');
+  // AvisoReceptor admite 80 alarmas en total. Dejar espacio para temporizadores,
+  // sueño y automáticos además de las citas ya programadas para hoy.
+  const cupo = Math.max(0, 80 - 24 - Object.keys(cfg.alarmasAgenda || {}).length);
+  const firma = JSON.stringify([clave, today(), zona, pausa, cupo, lista]);
+  if (!id && avPersonalesAndroid?.firma === firma) return;
+  const primeras = [], siguientes = [], dosSemanas = 14 * 86400000;
+  for (const p of lista.slice(0, 64)) {
+    let inicio = Math.max(ahora, Date.parse(p?.fecha + 'T00:00') - 1);
+    if (!Number.isFinite(inicio)) continue;
+    if (inicio + 1 >= pausa.inicio && inicio < pausa.fin) {
+      if (pausa.fin === Number.MAX_SAFE_INTEGER) continue;
+      inicio = pausa.fin - 1;
+    }
+    const [primera, ...otras] = calcular(HT(), zona, {personales:[p]}, inicio, inicio + dosSemanas);
+    if (primera) { primeras.push(primera); siguientes.push(...otras); }
+  }
+  if (id && !primeras.some(a => a.tag === 'personal-' + id)) {
+    throw new Error('Elige una hora futura fuera del período de vacaciones.');
+  }
+  if (id && primeras.length > cupo) throw new Error('No hay espacio para más alarmas en este teléfono. Quita una e inténtalo de nuevo.');
+  const porHora = (a,b) => a.previsto - b.previsto;
+  const plan = [...primeras.sort(porHora), ...siguientes.sort(porHora)].slice(0, cupo);
+  const ids = plan.map(a => 'agenda|' + a.tag + '|' + a.previsto);
+  const anteriores = avClavesPersonalesAndroid(clave);
+  // Guardar primero las claves para poder anularlas incluso tras cerrar la página.
+  guardarClavePerfil(clave, JSON.stringify(ids));
+  for (const k of anteriores) if (!ids.includes(k)) window.OrgAndroid.cancelarAviso(k);
+  avPersonalesAndroid = null;
+  plan.forEach((a,i) => {
+    window.OrgAndroid.programarAviso(ids[i], a.previsto, a.title, a.body, true);
+  });
+  avPersonalesAndroid = {clave, firma};
 }
 const avDestino = a => new URL(a.url || './', location.href).searchParams.get('v') || 'inicio';
 const avNatId = a => 'su|op|' + avDestino(a) + '|' + a.previsto + '|' + a.tag;
@@ -35589,17 +35791,24 @@ window.avReprogramar = avReprogramar;
 async function avPasada() {
   if (cambioPerfil || saliendoPerfil) return;
   const cfg = avCfg(), ciclo = ++avCiclo;
-  if (!avTelefonoActivo() || cfg.modo === 'push' || !vacAdmiteEntrega()) {
-    if (OP_ANDROID && avNatIds().length) avNatCancelar();
+  if (!avTelefonoActivo() || cfg.modo === 'push') {
+    if (OP_ANDROID && (avNatIds().length || avPersonalesAndroid || avClavesPersonalesAndroid(claveCuenta('op-avisos-personales')).length)) avNatCancelar();
     document.getElementById('av-local').hidden = true;
     return;
   }
   try {
-    const { avisos } = await import('./plan-avisos.mjs');
+    const { avisos, avisosPersonales } = await import('./plan-avisos.mjs');
     if (ciclo !== avCiclo || !avTelefonoActivo() || !avPropio(cfg) || avCfg().modo !== cfg.modo) return;
     const ahora = Date.now(), inicio = Math.max(cfg.desde || ahora, ahora - 90000);
     const nativo = cfg.modo === 'android', hasta = nativo ? ahora + 24 * 3600000 : ahora;
-    const lista = avisos(HT(), avZona(), cfg.prefs, inicio, hasta, ahora);
+    if (nativo) avSincronizarPersonales(avCfg(), avisosPersonales);
+    if (!vacAdmiteEntrega()) {
+      if (nativo && avNatIds().length) avNatCancelar([]);
+      document.getElementById('av-local').hidden = true;
+      return;
+    }
+    // Los personales se envían por Web Push o por la alarma nativa, sin una segunda banda en la app.
+    const lista = avisos(HT(), avZona(), {...cfg.prefs, personales:[]}, inicio, hasta, ahora);
     const ids = [], anteriores = avNatIds();
     // Una sola entrega si el motor local y la cita de la agenda coinciden en la misma hora.
     const citas = (nativo ? cfg.agendaNativa : cfg.app !== false)
@@ -35677,12 +35886,192 @@ function avTagCita(cita) {
   return prefijo ? prefijo + it.ref : 'ag-' + it.id;
 }
 
+// Las notificaciones creadas a mano pertenecen a la suscripción de este dispositivo.
+// El calendario y los consejos de la app se configuran aparte.
+function avPersonalesDe(c, margen = 0) {
+  const lista = c.prefs?.personales;
+  return Array.isArray(lista) ? lista.filter(a => a && typeof a.texto === 'string' && Array.isArray(a.dias)
+    && (a.dias.length || Date.parse(a.fecha + 'T' + a.hora) > Date.now() - margen)) : [];
+}
+function avSiguiente(a) {
+  const d = new Date((a.dias.length && a.fecha < today() ? today() : a.fecha) + 'T12:00');
+  for (let i = 0; i <= 7; i++) {
+    const fecha = dayKey(addDays(d,i)), ms = Date.parse(fecha + 'T' + a.hora);
+    if (ms > Date.now() && (!a.dias.length || a.dias.includes(wd(fecha)))) return ms;
+    if (!a.dias.length) break;
+  }
+  return 0;
+}
+function avCuando(a) {
+  const dia = new Date(avSiguiente(a));
+  const nombre = dayKey(dia) === today() ? 'Hoy' : dayKey(dia) === dayKey(addDays(new Date(),1)) ? 'Mañana'
+    : dia.toLocaleDateString('es', {day:'numeric', month:'short', ...(dia.getFullYear() !== new Date().getFullYear() ? {year:'numeric'} : {})});
+  const frecuencia = a.dias.length === 7 ? 'Todos los días' : a.dias.map(i => ['Lu','Ma','Mi','Ju','Vi','Sá','Do'][i]).join(' ');
+  return [nombre, fmtHora(a.hora), frecuencia].filter(Boolean).join(' · ');
+}
+async function avGuardarPersonal(original, nuevo) {
+  const c = avCfg(), uid = auth?.uid || '';
+  if (!comprobarPerfil() || saliendoPerfil) throw new Error('Vuelve a abrir la app con tu cuenta.');
+  // Mantener la ventana del envío pendiente si se programa otro aviso justo al dar la hora.
+  const lista = avPersonalesDe(c, 15*60000);
+  if (original && !lista.some(a => a.id === original.id && a.desde === original.desde))
+    throw new Error('El aviso cambió. Vuelve a abrir Notificaciones.');
+  const personales = lista.filter(a => a.id !== original?.id);
+  if (nuevo) {
+    if (personales.some(a => a.texto === nuevo.texto && a.hora === nuevo.hora &&
+        avSiguiente(a) === avSiguiente(nuevo) && a.dias.join() === nuevo.dias.join()))
+      throw new Error('Ya tienes ese aviso programado.');
+    personales.push(nuevo);
+  }
+  if (personales.length > 64) throw new Error('Quita un aviso para poder añadir otro en este teléfono.');
+  const prefs = {...c.prefs, personales};
+  if (!c.on && nuevo) for (const [k] of AVISOS) prefs[k] = false;
+  const proxima = {...c, prefs};
+  const modo = OP_ANDROID ? 'android' : 'push';
+  if (nuevo) Object.assign(proxima, {on:true, modo, pendiente:false,
+    desde:c.on ? c.desde : Date.now(), activado:c.on ? c.activado : Date.now()});
+  if (proxima.on && proxima.modo === 'push') {
+    if (!navigator.onLine) throw new Error('Conéctate a internet para guardar en este teléfono.');
+    // Supabase limita las preferencias de la suscripción a 4096 bytes con espaciado JSONB.
+    const json = JSON.stringify(prefs);
+    if (new TextEncoder().encode(json).length + (json.match(/[:,]/g) || []).length >= 4096)
+      throw new Error('No queda espacio para más avisos. Acorta el texto o elimina uno.');
+    if (!nuevo && !avTelefonoActivo()) {
+      await avDesuscribir();
+      proxima.on = false;
+    } else await avSuscribir(prefs, !!nuevo);
+  }
+  if ((auth?.uid || '') !== uid || !comprobarPerfil() || saliendoPerfil) throw new Error('La cuenta cambió.');
+  avSetCfg(proxima);
+  if (proxima.on && proxima.modo === 'android') {
+    try { await avProgramarPersonalesAndroid(nuevo?.id); }
+    catch (e) {
+      if (uid === (auth?.uid || '') && comprobarPerfil()) { avSetCfg(c); avReprogramar(); }
+      throw e;
+    }
+  }
+}
+function avPersonal(id = '', confirmacion = '') {
+  avOcultarBanda();
+  document.getElementById('av-local').hidden = true;
+  const c = avCfg(), activos = avPersonalesDe(c).sort((a,b) => avSiguiente(a) - avSiguiente(b));
+  const original = activos.find(x => x.id === id);
+  const pred = new Date(Math.ceil((Date.now() + 15*60000)/300000)*300000);
+  const dias = original?.dias || [], frecuencia = !dias.length ? 'una' : dias.length === 7 ? 'diaria' : 'dias';
+  const nativo = OP_ANDROID && typeof window.OrgAndroid?.programarAviso === 'function';
+  const bloqueado = !nativo && window.Notification?.permission === 'denied';
+  const compatible = nativo || avWeb(), entrar = !nativo && !auth;
+  const activo = avTelefonoActivo() && c.modo !== 'app' && !c.pendiente;
+  const ayuda = !compatible ? (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      ? 'En iPhone o iPad, abre la app en Safari, pulsa Compartir y elige «Añadir a pantalla de inicio». Ábrela desde ese icono.'
+      : 'Este navegador no admite notificaciones del teléfono. Abre la app en un navegador compatible.')
+    : bloqueado ? 'Las notificaciones están bloqueadas. Permítelas en los ajustes de este sitio y abre de nuevo la campana.'
+    : entrar ? 'Inicia sesión en tu teléfono para recibir avisos con la app cerrada.'
+    : nativo ? 'En este teléfono. Abre la app con frecuencia para renovar las repeticiones.'
+    : activo ? 'En este dispositivo, incluso con la app cerrada.'
+    : 'Al programar, permite las notificaciones de este dispositivo para recibirlas con la app cerrada.';
+  const hoy = today();
+  showSheet(`<section class="av-panel" id="av-personal" data-sin-hecho>
+    <div class="av-botones"><h2>Notificaciones</h2><button type="button" id="av-vuelve">${original ? '‹ Atrás' : 'Cerrar'}</button></div>
+    <div id="av-personal-estado" role="status">${esc(confirmacion)}</div>
+    <form>
+      <label>${original ? 'Editar notificación' : '¿Qué quieres recordar?'}
+        <input id="av-texto" type="text" required maxlength="120" autocomplete="off" placeholder="Ej. Llevar los apuntes" value="${esc(original?.texto || '')}">
+      </label>
+      <div class="av-cuando">
+        <label><span id="av-etiqueta-fecha">Fecha</span><input id="av-fecha" type="date" min="${hoy}" max="9999-12-31" required value="${original ? (original.fecha < hoy ? hoy : original.fecha) : dayKey(pred)}"></label>
+        <div class="av-campo">Hora${hora12Html('av-alarma', original?.hora || hhmm(pred), 'Hora del aviso')}</div>
+      </div>
+      <label class="av-repite">Repetir<select id="av-repetir">
+        <option value="una">Una vez</option><option value="diaria">Todos los días</option><option value="dias">Elegir días</option>
+      </select></label>
+      <div class="av-dias" role="group" aria-label="Días de la semana" hidden>
+        ${['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'].map((dia,i) =>
+          `<button type="button" data-av-dia="${i}" aria-label="${dia}" aria-pressed="${dias.includes(i)}">${DAY_L[i]}</button>`).join('')}
+      </div>
+      <p class="av-ayuda">${esc(ayuda)}${!vacAdmiteEntrega() ? ' Los avisos están en pausa por vacaciones.' : ''}</p>
+      ${compatible && !bloqueado && entrar
+        ? '<div class="av-botones"><button type="button" id="av-iniciar">Iniciar sesión</button><button type="button" id="av-registro">Crear cuenta</button></div>'
+        : `<button type="submit" class="primary" id="av-programar" ${!compatible || bloqueado ? 'disabled' : ''}>${original ? 'Guardar cambios' : 'Programar notificación'}</button>`}
+      ${original ? '<button type="button" class="link" id="av-eliminar">Eliminar notificación</button>' : ''}
+    </form>
+    ${!original && activos.length ? `<h3>${activo ? 'Programadas' : 'Guardadas · sin activar'} · ${activos.length}</h3>
+      ${activos.map(x => `<button type="button" class="av-fila" data-av-editar="${esc(x.id)}"><span>${esc(x.texto)}<small>${esc(avCuando(x))}</small></span>${icon('lapiz')}</button>`).join('')}` : ''}
+    <div class="av-botones">
+      <button id="av-ajustes">Ajustes</button>${activo ? '<button id="av-probar-tel">Probar en dispositivo</button>' : ''}<button id="av-historial">Avisos de hoy</button>
+    </div>
+  </section>`);
+  const panel = $('#av-personal'), form = panel.querySelector('form'), estado = $('#av-personal-estado');
+  hora12Wire(panel);
+  sheet.scrollTop = 0; $('#sheet-body').scrollTop = 0;
+  const repetir = $('#av-repetir'), botones = panel.querySelectorAll('[data-av-dia]');
+  repetir.value = frecuencia;
+  repetir.onchange = () => {
+    panel.querySelector('.av-dias').hidden = repetir.value !== 'dias';
+    $('#av-etiqueta-fecha').textContent = repetir.value === 'una' ? 'Fecha' : 'Desde';
+  };
+  repetir.onchange();
+  for (const b of botones) b.onclick = () => b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed') !== 'true'));
+  $('#av-vuelve').onclick = () => original ? avPersonal() : closeSheet();
+  $('#av-ajustes').onclick = avisosSheet;
+  $('#av-historial').onclick = avCentro;
+  $('#av-iniciar')?.addEventListener('click', () => accountForm('in', avPersonal));
+  $('#av-registro')?.addEventListener('click', () => accountForm('up', avPersonal));
+  for (const b of panel.querySelectorAll('[data-av-editar]')) b.onclick = () => avPersonal(b.dataset.avEditar);
+  const decir = (txt, error = false) => {
+    estado.textContent = txt; estado.classList.toggle('bad', error);
+    estado.scrollIntoView({block:'nearest'});
+  };
+  const ejecutar = async fn => {
+    if (panel.inert) return;
+    panel.inert = true;
+    try { await fn(); }
+    catch (e) { decir(e.name === 'NotAllowedError' ? 'Permite las notificaciones del sitio y vuelve a intentarlo.' : e.message || 'No se pudo guardar.', true); }
+    finally { panel.inert = false; }
+  };
+  const guardarAviso = nuevo => ejecutar(async () => {
+    await avGuardarPersonal(original, nuevo);
+    if (panel.isConnected && sheet.open) avPersonal('', nuevo ? '✓ ' + (original ? 'Aviso actualizado' : 'Aviso programado') + ' · ' + avCuando(nuevo) : 'Notificación eliminada.');
+  });
+  form.onsubmit = e => {
+    e.preventDefault();
+    const texto = $('#av-texto').value.trim(), fecha = $('#av-fecha').value, hora = $('#av-alarma').value;
+    const elegidos = repetir.value === 'diaria' ? ALL_DAYS : repetir.value === 'una' ? []
+      : [...botones].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => +b.dataset.avDia);
+    if (!texto) return decir('Escribe qué quieres recordar.', true);
+    if (!avHm(hora)) return decir('Elige la hora del aviso.', true);
+    if (repetir.value === 'dias' && !elegidos.length) return decir('Elige al menos un día.', true);
+    const nuevo = {id:original?.id || crypto.randomUUID(),texto,fecha,hora,dias:elegidos,desde:Date.now()};
+    const proxima = avSiguiente(nuevo);
+    if (!proxima) return decir('Elige una fecha y una hora futuras.', true);
+    if (!elegidos.length && !vacAdmiteHora(proxima)) return decir('Elige una fecha fuera del período de vacaciones.', true);
+    if (!compatible || bloqueado || entrar) return decir(ayuda, true);
+    if (nativo && !avNativo()) {
+      window.OrgAndroid.activarAvisos?.();
+      if (!avNativo()) return decir('Permite los avisos en Android y vuelve a pulsar el botón para programar.', true);
+    }
+    guardarAviso(nuevo);
+  };
+  const eliminar = $('#av-eliminar');
+  if (eliminar) eliminar.onclick = () => {
+    if (eliminar.dataset.confirmar) guardarAviso(null);
+    else { eliminar.dataset.confirmar = '1'; eliminar.textContent = 'Confirmar eliminación'; }
+  };
+  $('#av-probar-tel')?.addEventListener('click', () => ejecutar(async () => {
+    if (!vacAdmiteEntrega()) return decir('Avisos en pausa por vacaciones.');
+    if (nativo) window.OrgAndroid.programarAviso('agenda|prueba',Date.now()+1500,'Organización Personal','Tu aviso de prueba funciona.',true);
+    else await (await avServicio()).showNotification('Organización Personal', {body:'Tu aviso de prueba funciona.',icon:'icon-192.png',tag:'prueba',data:{url:'./?v=agenda'}});
+    decir('Prueba local enviada al dispositivo.');
+  }));
+}
 window.avisosSheet = avisosSheet;
-if (auth && new URL(location.href).searchParams.get('avisos') === '1') {
+window.avPersonal = avPersonal;
+if (auth && ['1','crear'].includes(new URL(location.href).searchParams.get('avisos'))) {
   const enlace = new URL(location.href);
+  const crear = enlace.searchParams.get('avisos') === 'crear';
   enlace.searchParams.delete('avisos');
   history.replaceState(history.state, '', enlace);
-  setTimeout(() => { if (!sheet.open && !cambioPerfil) avisosSheet(); },0);
+  setTimeout(() => { if (!sheet.open && !cambioPerfil) crear ? avPersonal() : avisosSheet(); },0);
 }
 function avisosSheet(confirmacion = '') {
   avOcultarBanda();
@@ -35707,6 +36096,7 @@ function avisosSheet(confirmacion = '') {
   const cuenta = !auth && !OP_ANDROID && avWeb();
   showSheet(`<section class="av-panel" data-sin-hecho>
     <h2>Notificaciones</h2>
+    <button type="button" class="outline" id="av-crear-desde-ajustes">+ Crear notificación</button>
     <label class="av-fila"><input id="av-app" type="checkbox" ${c.app !== false ? 'checked' : ''}>
       <span>Avisos de Agenda<small>Alerta y contador mientras usas la app.</small></span></label>
     <label class="av-ajuste">Cuándo avisar<select id="av-antes" ${c.app === false ? 'disabled' : ''}>
@@ -35729,7 +36119,7 @@ function avisosSheet(confirmacion = '') {
     </div>
     <p id="av-err" role="status">${typeof confirmacion === 'string' ? esc(confirmacion) : ''}</p>
     ${base.map(k => opcion(AVISOS.find(x => x[0] === k))).join('')}
-    <label class="av-ajuste">Hora del resumen<input type="time" id="av-hora" value="${esc(prefs.hora)}"></label>
+    <div>Hora del resumen${hora12Html('av-hora', prefs.hora, 'Hora del resumen')}</div>
     <label class="av-ajuste">Máximo al día<select id="av-max">${[2,3,4,5,6,7,8].map(n => `<option value="${n}" ${n === prefs.max ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <details><summary>Más tipos de avisos</summary>${AVISOS.filter(([k]) => !base.includes(k)).map(opcion).join('')}</details>
     <details><summary>Horarios y pausas</summary>
@@ -35741,6 +36131,7 @@ function avisosSheet(confirmacion = '') {
     <div class="av-pie"><button type="button" class="link" id="av-x">Cerrar</button><button class="primary" id="av-ok">Guardar</button></div>
   </section>`);
   const panel = $('#sheet-body .av-panel'), mensaje = $('#av-err');
+  hora12Wire(panel);
   sheet.scrollTop = 0; $('#sheet-body').scrollTop = 0;
   const informar = (txt, error = false) => {
     mensaje.textContent = txt; mensaje.classList.toggle('bad', error);
@@ -35757,6 +36148,7 @@ function avisosSheet(confirmacion = '') {
   };
   const aplicar = async (activar = false, salir = true) => {
     const anterior = avCfg(), elegido = activar ? modo : anterior.modo;
+    if (anterior.prefs?.personales) prefs.personales = avPersonalesDe(anterior, 15*60000);
     if (activar && modo === 'app' && anterior.on && anterior.modo === 'push') await avDesuscribir();
     prefs.hora = $('#av-hora').value || '07:30'; prefs.max = +$('#av-max').value;
     for (const b of panel.querySelectorAll('input[data-k]')) prefs[b.dataset.k] = b.checked;
@@ -35791,6 +36183,7 @@ function avisosSheet(confirmacion = '') {
     avAgendaNativa(); avReprogramar();
   });
   $('#av-centro-ir').onclick = () => ejecutar(async () => { await aplicar(false,false); avCentro(); });
+  $('#av-crear-desde-ajustes').onclick = () => ejecutar(async () => { await aplicar(false,false); avPersonal(); });
   $('#av-probar-app').onclick = () => { closeSheet(); avMostrarBanda(); };
   $('#av-x').onclick = closeSheet;
   $('#av-entrar')?.addEventListener('click', () => { closeSheet(); accountForm('in', avisosSheet); });
@@ -36070,7 +36463,7 @@ function tempNotificar(T, N) {
   });
 }
 // El aviso programado: en Android, la alarma nativa; en Chrome, Notification Triggers si existe. por: 'cambio' (empieza o cambia el fin),
-// 'paro' (Hecho, Dejarlo, Parar, pausa) o 'fin'. En Android: una alarma por clave (los pasos de una cadena conviven); cancelarAviso('') las quita todas.
+// 'paro' (Hecho, Dejarlo, Parar, pausa) o 'fin'. Cada temporizador tiene su propia clave.
 function tempNativo(por) {
   try {
     const T = tempAct(), corre = !!T && !T.pausa && +T.fin > Date.now() && !T.avisado;
@@ -36082,7 +36475,11 @@ function tempNativo(por) {
         for (const o of L) if (!nuevas.has(o.k) && +o.fin > ahora && typeof A.cancelarAviso === 'function') A.cancelarAviso(o.k);
         plan.forEach(p => A.programarAviso(p.k, p.fin, p.titulo, p.texto, son));
         tempNatGuardar([...L.filter(o => !nuevas.has(o.k) && +o.fin <= ahora && ahora - +o.fin < 6 * 3600000), ...plan.map(p => ({ k: p.k, fin: p.fin }))]);
-      } else if (typeof A.cancelarAviso === 'function') { A.cancelarAviso(''); tempNatGuardar([]); }   // '': todas
+      } else if (typeof A.cancelarAviso === 'function') {
+        // Una clave vacía también quitaría los recordatorios del teléfono.
+        for (const o of tempNatLista()) if (o.k) A.cancelarAviso(o.k);
+        tempNatGuardar([]);
+      }
       return;
     }
     if (por === 'fin') return;
@@ -37027,12 +37424,41 @@ function agcLeyendaHtml(E) {
   if (!ks.length) return '';
   return `<div class="agc-ley" role="list" aria-label="Colores por tipo">${ks.map(([k, n, l]) => `<span class="agc-ly agc-t-${k}" role="listitem" data-agc-ley="${k}"><span class="agc-l" aria-hidden="true">${l}</span>${esc(n)}</span>`).join('')}${E.some(e => e.meta) ? '<span class="agc-ly agc-ly-m" role="listitem"><span class="agc-m" aria-hidden="true">◎</span>Con meta</span>' : ''}${E.some(e => e.lock) ? '<span class="agc-ly agc-ly-f" role="listitem"><span class="agc-f" aria-hidden="true"></span>Fijo</span>' : ''}</div>`;
 }
+// El índice usa los mismos pasos e intervalos que la cuadrícula, incluso si un paso
+// de dos minutos no tiene espacio para mostrar su título y sus horas en el bloque.
+function agcDiaCompleto(U, filtrado) {
+  const filas = U.flatMap(u => u.segs.map((e, i) => ({ e, raiz:u.id, m:u.lay[i].m0 })));
+  filas.sort((a,b) => (a.m ?? Infinity) - (b.m ?? Infinity));
+  const titulo = filtrado ? 'Actividades filtradas' : 'Día completo';
+  return `<details class="agc-dia" open><summary>${titulo} <span>${filas.length}</span></summary>${filas.map(({e,raiz,m}) => {
+    const hora = m == null ? 'Sin hora' : textoIntervalo(e.h || minToHm(m), e.min);
+    const tipo = e.jornada ? `Jornada ${e.jornada.numero}/${e.jornada.total}` : e.rut || agcNombre(e.tk);
+    const nombre = e.jornada?.titulo || e.t;
+    return `<button type="button" class="agc-salto agc-t-${e.tk}${e.ok ? ' ok' : ''}" data-agc-ir="${esc(m == null ? raiz : e.id)}" aria-label="${esc(`${hora} · ${nombre} · ${tipo}${e.ok ? ' · Hecha' : ''}`)}">
+      <span class="agc-rango">${esc(hora).replace('–','–<br>')}</span>
+      <span class="agc-nom">${esc(nombre)}<small>${e.ok ? '✓ Hecha · ' : ''}${esc(tipo)}</small></span>
+      <span aria-hidden="true">›</span>
+    </button>`;
+  }).join('')}</details>`;
+}
 // El calendario: E = cosas { id, t, h, min, tk, ok, lock, rs, meta, open, chk, pill, cad, etq }, hijo = Map(id → id del anterior en la cadena).
 function agcHtml(E, hijo, o = {}) {
   // Solo la presentación de Agenda. El calendario general mantiene sus filtros.
   if (o.ctx === 'ag' || o.ctx === 'agp') E = E.map(e => e.color && e.color !== e.tk ? {...e,tk:e.color} : e);
   const P = AGC_PPM, U = agcUnidades(E, hijo), conH = U.filter(u => /^\d\d:\d\d$/.test(u.h || '')), sinH = U.filter(u => !/^\d\d:\d\d$/.test(u.h || ''));
-  for (const u of conH) { u.s = toMin(u.h); u.e = u.s + Math.max(u.dur, 26 / P); }
+  // Reservar el alto visible de todos los pasos antes de repartir las columnas.
+  // Varios pasos muy cortos pueden ocupar más píxeles que su duración real.
+  for (const u of conH) {
+    u.s = toMin(u.h); u.alto = 0;
+    for (const [i,L] of u.lay.entries()) {
+      const hueco = (L.st - u.s) * P - u.alto;
+      L.gap = hueco >= 2 ? hueco : 0;
+      u.alto += L.gap;
+      L.alto = Math.max(18, i === u.segs.length - 1 ? Math.max(u.dur * P, 26) - u.alto : u.segs[i].min * P);
+      u.alto += L.alto;
+    }
+    u.e = u.s + u.alto / P;
+  }
   const ini = Math.min(6 * 60, ...conH.map(u => Math.floor(u.s / 60) * 60)), fin = 24 * 60, alto = (fin - ini) * P;
   agcColumnas(conH);
   let horas = '';
@@ -37052,20 +37478,24 @@ function agcHtml(E, hijo, o = {}) {
   };
   const bloques = conH.map(u => {
     const rn = u.segs[0]?.rut && u.segs.every(e => e.rut === u.segs[0].rut) ? u.segs[0].rut : '';   // 2.21.3 (C) · la rutina, un bloque con su nombre
-    const top = (u.s - ini) * P, h = Math.max(u.dur * P, 26), ancho = u.cols === 1, estrecho = anchoTl / u.cols < 160; let usado = 0;
+    const top = (u.s - ini) * P, h = u.alto, ancho = u.cols === 1, estrecho = anchoTl / u.cols < 160;
     const segs = u.segs.map((e, i) => {
-      const L = u.lay[i], gp = i ? Math.max(0, (L.st - u.s) * P - usado) : 0; let r = '';
-      if (gp >= 2) { r = `<div class="agc-gap agc-t-${e.tk}" style="height:${gp}px" aria-hidden="true"></div>`; usado += gp; }
-      const hp = i === u.segs.length - 1 ? Math.max(h - usado, 18) : Math.max(e.min * P, 18); usado += hp; return r + seg(e, hp, ancho, L.m0, estrecho, u.lock); }).join('');
+      const L = u.lay[i];
+      const gap = L.gap ? `<div class="agc-gap agc-t-${e.tk}" style="height:${L.gap}px" aria-hidden="true"></div>` : '';
+      return gap + seg(e, L.alto, ancho, L.m0, estrecho, u.lock);
+    }).join('');
     return `<div class="agc-b${u.segs.length > 1 ? ' cad' : ''}${rn ? ' agc-rut' : ''}${estrecho ? ' agc-estr' : ''}"${rn ? ` data-agc-rut="${esc(rn)}"` : ''} data-agc-u="${esc(u.id)}"${u.lock ? ' data-agc-lock="1"' : ''} data-agc-s="${u.s}" data-agc-d="${u.dur}" style="top:${top}px;height:${h}px;left:${u.col / u.cols * 100}%;width:${100 / u.cols}%">${rn ? (u.segs[0]?.rid && !u.lock ? `<button type="button" class="agc-rut-n" data-rutina-editar="${esc(u.segs[0].rid)}" aria-label="Editar rutina ${esc(rn)}">${esc(rn)} · Editar</button>` : `<span class="agc-rut-n" aria-hidden="true">${esc(rn)}</span>`) : ''}${segs}${u.lock ? '' : '<span class="agc-asa" data-agc-asa aria-hidden="true" title="Arrastrar">⠿</span>'}</div>`;
   }).join('');
   const chips = sinH.map(u => { const e = u.segs[0], n = u.segs.length - 1;
     return `<button type="button" class="agc-chip agc-t-${e.tk}${e.ok ? ' ok' : ''}${e.meta ? ' meta' : ''}" data-agc-u="${esc(u.id)}"${u.lock ? ' data-agc-lock="1"' : ''} data-agc-d="${u.dur}"${e.open ? ` data-open="${esc(e.id)}"` : ''} aria-label="${esc(`${e.etq || agcNombre(e.tk)}: ${e.t}${n ? ` y ${n} más de la rutina` : ''}. Sin hora${u.lock ? '' : '. Arrástralo a una hora'}`)}"><span class="agc-l" aria-hidden="true">${agcLetra(e.tk)}</span><span class="agc-tt">${esc(e.t)}</span>${agJornadaHtml(e.jornada)}<small>${n ? `+${n} · ` : ''}${fmtMin(u.dur)}</small>${u.lock ? '' : '<span class="agc-asa agc-asa-c" data-agc-asa aria-hidden="true">⠿</span>'}</button>`; }).join('');
+  const resumen = o.ctx === 'ag' || o.ctx === 'cd';
   return `<section class="agc" data-agc-ctx="${o.ctx || 'ag'}" data-agc-ini="${ini}" aria-label="${o.ctx === 'cd' ? 'Calendario' : 'Calendario del día'}">
+    ${resumen ? agcDiaCompleto(U, o.filtrado || (o.ctx === 'cd' && cdFiltro().length > 0)) : ''}
+    <div class="agc-horario">
     ${agcLeyendaHtml(E)}
     ${sinH.length ? `<div class="agc-tray"><p class="agc-tray-k">Sin hora · ${sinH.length}${sinH.some(u => !u.lock) ? ' · arrástralo desde ⠿ a una hora' : ''}</p><div class="agc-tray-l">${chips}</div></div>` : ''}
     <div class="agc-sc"><div class="agc-tl" style="height:${alto}px">${horas}${bloques}${now}</div></div>
-    ${o.pie === false ? '' : `<p class="meta agc-ayuda">Arrastra un bloque desde ⠿ para cambiar la hora${o.rs === false ? '' : '; para cambiar el tiempo, mantén pulsado el borde de abajo y estíralo'}.</p>`}</section>`;
+    ${o.pie === false ? '' : `<p class="meta agc-ayuda">Arrastra un bloque desde ⠿ para cambiar la hora${o.rs === false ? '' : ' o estira el borde inferior para cambiar la duración'}.</p>`}</div></section>`;
 }
 
 // ---------- La Agenda en calendario.
@@ -37083,9 +37513,13 @@ function agcAgendaE(its, cadM) {
   });
   return { E, hijo };
 }
-function agcAgendaHtml(its, A, cadM, org0) {
-  const { E, hijo } = agcAgendaE(its, cadM);
-  return `<div class="ag-lista agc-vista">${org0 ? agAhoraLineaHtml() : ''}${E.length ? agcHtml(E, hijo, { ctx: 'ag', ahora: nowMin() }) : '<p class="empty">Nada en la agenda de hoy todavía.</p>'}</div>`;
+function agcAgendaHtml(its, cadM, org0, pestHtml, pest, extras) {
+  const adicionales = new Set(extras);
+  const { E, hijo } = agcAgendaE(its.filter(it => !adicionales.has(it)), cadM);
+  E.push(...its.filter(it => adicionales.has(it)));
+  const filtrado = pest !== 'todo';
+  const vacio = filtrado ? '<p class="meta">Elige un filtro o <button class="link" data-ag-ver-todo>Mostrar todo</button></p>' : '<p class="empty">Nada en la agenda de hoy todavía.</p>';
+  return `<div class="ag-lista agc-vista">${pestHtml}${E.length ? agcHtml(E, hijo, { ctx: 'ag', ahora: nowMin(), filtrado }) : vacio}${org0 && !filtrado ? agAhoraLineaHtml() : ''}</div>`;
 }
 function agcBtEditar(it, c) {
   const b = btGet(it.ref); if (!b) return;
@@ -37128,7 +37562,11 @@ const agcCfgAg = {
 };
 function agcAgWire() {
   agW.querySelectorAll('[data-agc-vista]').forEach(b => b.onclick = () => { const v = b.dataset.agcVista; if (v === agcVista()) return; agcVistaPoner(v); agcScroll.ag = null; renderAg(); });
-  const S = agW.querySelector('.agc'); if (S) agcWire(S, agcCfgAg);
+  const S = agW.querySelector('.agc');
+  if (S) {
+    S.addEventListener('click', e => cdXClick(e.target));
+    agcWire(S, { ...cdCfg, repintar:agcCfgAg.repintar });
+  }
 }
 
 // ---------- Arrastrar: bloques (mantener pulsado), el borde de abajo (tiempo máximo) y los chips de «Sin hora».
@@ -37136,6 +37574,17 @@ function agcWire(S, cfg) {
   if (!S || S.dataset.agcW) return; S.dataset.agcW = '1';
   const sc = S.querySelector('.agc-sc'), tl = S.querySelector('.agc-tl'), ini = +S.dataset.agcIni || 0, P = AGC_PPM, key = S.dataset.agcCtx || 'ag';
   if (!sc || !tl) return;
+  S.querySelector('.agc-dia')?.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-agc-ir]'); if (!b) return;
+    const id = CSS.escape(b.dataset.agcIr);
+    const destino = S.querySelector(`[data-agc-it="${id}"], .agc-chip[data-agc-u="${id}"]`);
+    if (!destino) return;
+    destino.scrollIntoView({block:'center', inline:'nearest'});
+    const foco = destino.querySelector('[data-open]') || destino;
+    if (!foco.matches('button,[tabindex]')) foco.tabIndex = -1;
+    foco.focus({preventScroll:true});
+    agcScroll[key] = sc.scrollTop;
+  });
   if (agcScroll[key] === null || agcScroll[key] === undefined) {
     const n = S.querySelector('.agc-now'), b = S.querySelector('.agc-b');
     const y = n ? parseFloat(n.style.top) : b ? parseFloat(b.style.top) : (7 * 60 - ini) * P;
@@ -37325,6 +37774,23 @@ window.agCal = { vista: () => agcVista(), poner: v => { agcVistaPoner(['cal','un
   .agc-ver-w { margin: 0 0 8px; } .agc-ver { min-height: 44px; width: 100%; }
   .agc-vista .ag-ahora { margin-bottom: 4px; }
   .agc { margin: 0; }
+  .agc-dia { min-width:0; margin-bottom:12px; }
+  .agc-dia summary { cursor:pointer; padding:12px 0; min-height:44px; font-size:.94rem; font-weight:650; }
+  .agc-dia summary span { margin-left:6px; padding:2px 7px; background:var(--soft); border-radius:12px; font-size:.8rem; }
+  .agc-salto { display:grid; grid-template-columns:6.25em minmax(0,1fr) auto; gap:9px; align-items:center; text-align:left; padding:6px 8px; width:100%; min-height:44px; margin-bottom:3px; border-left:3px solid var(--c); border-radius:8px; color:var(--text); background:color-mix(in srgb,var(--c) calc(var(--agc-mix)*.6),var(--bg)); font-size:.89rem; line-height:1.28; }
+  .agc-salto:is(:focus-visible,:hover) { background:color-mix(in srgb,var(--c) var(--agc-mix),var(--bg)); }
+  .agc-rango { font-size:.91em; font-weight:650; font-variant-numeric:tabular-nums; }
+  .agc-nom { overflow-wrap:anywhere; font-weight:550; }
+  .agc-nom small { display:block; font-size:.85em; font-weight:450; color:color-mix(in srgb,var(--text) 75%,var(--bg)); }
+  .agc-salto.ok .agc-nom small { font-weight:600; }
+  .agc-s:focus-within, .agc-chip:focus { outline:2px solid var(--text); outline-offset:-2px; opacity:1; }
+  .agc-horario { min-width:0; }
+  .agc .ag-jornada { font-size:.78rem; min-width:0; flex:none; }
+  .agc .ag-avance, .agc-s.n .ag-jornada, .agc-s.xs .ag-jornada { display:none; }
+  .agc-t-desc { --c:var(--agc-desc); } .agc-t-meta { --c:var(--agc-meta); } .agc-t-proy { --c:var(--agc-proy); }
+  @media(min-width:900px) {
+    .agc[data-agc-ctx=ag]:has(.agc-dia[open]) { display:grid; grid-template-columns:minmax(265px,33%) minmax(0,1fr); align-items:start; gap:18px; }
+  }
   .agc-t-habito { --c: var(--agc-habito); } .agc-t-tarea { --c: var(--agc-tarea); } .agc-t-ini { --c: var(--agc-ini); } .agc-t-prio { --c: var(--agc-prio); } .agc-t-estudio { --c: var(--agc-estudio); }
   .agc-t-esp { --c: var(--agc-esp); } .agc-t-bt { --c: var(--agc-bt); } .agc-t-ev { --c: var(--agc-ev); } .agc-t-libre { --c: var(--agc-libre); } .agc-t-cons { --c: var(--agc-cons); } .agc-t-sueno { --c: var(--agc-sueno, #2c2e6e); }
   .agc-t-rutina { --c:var(--agc-rutina); }
@@ -38098,7 +38564,9 @@ function cdFiltrosHtml(R) {
   return `<div class="cd-fil" role="group" aria-label="Filtrar el calendario"><button type="button" class="cd-fc cd-fc-todo" data-cd-f="" aria-pressed="${!F.size}" aria-label="Todo: ${R.E.length}">Todo<small aria-hidden="true">${R.E.length}</small></button>${ks.map(([k, n, l]) => `<button type="button" class="cd-fc agc-t-${k}" data-cd-f="${k}" aria-pressed="${F.has(k)}" aria-label="${esc(CD_FNOM[k] || n)}: ${cnt.get(k) || 0}"><span class="cd-fd" aria-hidden="true"></span>${esc(CD_FNOM[k] || n)}<small aria-hidden="true">${cnt.get(k) || 0}</small></button>`).join('')}</div>`;
 }
 // ---------- Toques: chips, «Ver todo», casilla y hoja
-const cdXE = id => (cdUlt.E || []).find(e => e.id === id) || cdArmar(cdDia()).E.find(e => e.id === id) || null;
+const cdXE = id => view === 'agenda' ? cdExtras(today(), agItems()).find(e => e.id === id)
+  : (cdUlt.E || []).find(e => e.id === id) || cdArmar(cdDia()).E.find(e => e.id === id) || null;
+function cdXRefrescar() { if (view === 'agenda') renderAg(); else cdRender(true); }
 function cdXClick(t) {
   const f = t.closest?.('[data-cd-f]');
   if (f) {
@@ -38161,7 +38629,7 @@ function cdXSheet(id) {
   const b = $('#sheet-body'); if (!b) return;
   b.querySelector('#cd-xs-ok')?.addEventListener('click', () => { closeSheet(); cdXMarcar(id); });
   b.querySelector('#cd-xs-des')?.addEventListener('click', () => { closeSheet(); cdXMarcar(id); });
-  b.querySelector('#cd-xs-volver')?.addEventListener('click', () => { cxPosPoner(d, k, { h: null, min: null }); closeSheet(); cdRender(true); toast(e.cx.hp ? 'Vuelve a su hora.' : 'Vuelve a «Sin hora».'); });
+  b.querySelector('#cd-xs-volver')?.addEventListener('click', () => { cxPosPoner(d, k, { h: null, min: null }); closeSheet(); cdXRefrescar(); toast(e.cx.hp ? 'Vuelve a su hora.' : 'Vuelve a «Sin hora».'); });
 }
 // ---------- Arrastrar y estirar lo demás: su propia hora (como su editor) o, sin hora propia, solo ese día.
 function cdXMover(id, hh) {
@@ -38170,17 +38638,17 @@ function cdXMover(id, hh) {
   const { k, kind, ref, own } = e.cx, cuando = d === t ? 'hoy' : 'ese día', nom = e.t;
   try {
     if (own === 'tarea') { const x = HT().tareas.items.find(y => y.id === ref); if (!x) return; const antes = x.hora || ''; x.hora = hh; x.mod = Date.now(); save();
-      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = HT().tareas.items.find(z => z.id === ref); if (y) { y.hora = antes; y.mod = Date.now(); save(); } cdRender(true); }); return; }
+      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = HT().tareas.items.find(z => z.id === ref); if (y) { y.hora = antes; y.mod = Date.now(); save(); } cdXRefrescar(); }); return; }
     if (own === 'ini') { const x = ini4Semana().items[iniIdx(ref)]; if (!x) return; const antes = x.hora || ''; x.hora = hh; guardar();
-      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = ini4Semana().items[iniIdx(ref)]; if (y) { y.hora = antes; guardar(); } cdRender(true); }); return; }
+      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = ini4Semana().items[iniIdx(ref)]; if (y) { y.hora = antes; guardar(); } cdXRefrescar(); }); return; }
     if (own === 'est') { const Es = window.est, b = Es?.bloque?.(ref); if (!b) return; const antes = b.h || ''; Es.moverBloque(ref, d, hh);
-      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { try { Es.moverBloque(ref, d, antes); } catch {} cdRender(true); }); return; }
+      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { try { Es.moverBloque(ref, d, antes); } catch {} cdXRefrescar(); }); return; }
     if (own === 'proy') { const p = (ES.proyectos || []).find(y => y.id === ref); if (!p || p.cuando !== d) return; const antes = p.hora || ''; p.hora = hh; guardar();
-      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = (ES.proyectos || []).find(z => z.id === ref); if (y) { y.hora = antes; guardar(); } cdRender(true); }); return; }
+      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = (ES.proyectos || []).find(z => z.id === ref); if (y) { y.hora = antes; guardar(); } cdXRefrescar(); }); return; }
     if (own === 'bt') { const b = btGet(ref); if (!b) return; const antes = b.h; btEditar(ref, { h: hh }); guardar();
-      agAviso(`El bloque pasa a las ${fmtHora(hh)}.`, () => { try { btEditar(ref, { h: antes }); } catch {} guardar(); cdRender(true); }); return; }
+      agAviso(`El bloque pasa a las ${fmtHora(hh)}.`, () => { try { btEditar(ref, { h: antes }); } catch {} guardar(); cdXRefrescar(); }); return; }
     if (own === '') { const antes = cxPosRaw(d, k); cxPosPoner(d, k, { h: hh });
-      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}, solo ${cuando}.`, () => { cxPosVolver(d, k, antes); cdRender(true); }); }
+      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}, solo ${cuando}.`, () => { cxPosVolver(d, k, antes); cdXRefrescar(); }); }
   } catch (er) { toast(er?.message || 'No se pudo mover.'); }
 }
 function cdXDurar(id, m) {
@@ -38189,13 +38657,13 @@ function cdXDurar(id, m) {
   const { k, ref, own } = e.cx, mm = Math.max(5, Math.min(720, Math.round(m))), nom = e.t;
   try {
     if (own === 'tarea') { const x = HT().tareas.items.find(y => y.id === ref); if (!x) return; const antes = x.min; x.min = mm; x.mod = Date.now(); save();
-      agAviso(`«${nom}»: ${fmtMin(mm)}.`, () => { const y = HT().tareas.items.find(z => z.id === ref); if (y) { if (antes === undefined) delete y.min; else y.min = antes; y.mod = Date.now(); save(); } cdRender(true); }); return; }
+      agAviso(`«${nom}»: ${fmtMin(mm)}.`, () => { const y = HT().tareas.items.find(z => z.id === ref); if (y) { if (antes === undefined) delete y.min; else y.min = antes; y.mod = Date.now(); save(); } cdXRefrescar(); }); return; }
     if (own === 'ini') { const x = ini4Semana().items[iniIdx(ref)]; if (!x) return; const antes = x.min; x.min = mm; guardar();
-      agAviso(`«${nom}»: ${fmtMin(mm)}.`, () => { const y = ini4Semana().items[iniIdx(ref)]; if (y) { y.min = antes; guardar(); } cdRender(true); }); return; }
+      agAviso(`«${nom}»: ${fmtMin(mm)}.`, () => { const y = ini4Semana().items[iniIdx(ref)]; if (y) { y.min = antes; guardar(); } cdXRefrescar(); }); return; }
     if (own === 'bt') { const b = btGet(ref); if (!b) return; const antes = b.min; btEditar(ref, { min: Math.max(15, mm) }); guardar();
-      agAviso(`El bloque dura ${fmtMin(Math.max(15, mm))}.`, () => { try { btEditar(ref, { min: antes }); } catch {} guardar(); cdRender(true); }); return; }
+      agAviso(`El bloque dura ${fmtMin(Math.max(15, mm))}.`, () => { try { btEditar(ref, { min: antes }); } catch {} guardar(); cdXRefrescar(); }); return; }
     if (own === '') { const antes = cxPosRaw(d, k); cxPosPoner(d, k, { min: mm });
-      agAviso(`«${nom}»: ${fmtMin(mm)}, solo ${d === t ? 'hoy' : 'ese día'}.`, () => { cxPosVolver(d, k, antes); cdRender(true); }); }
+      agAviso(`«${nom}»: ${fmtMin(mm)}, solo ${d === t ? 'hoy' : 'ese día'}.`, () => { cxPosVolver(d, k, antes); cdXRefrescar(); }); }
   } catch (er) { toast(er?.message || 'No se pudo cambiar.'); }
 }
 try { Object.assign(window.cdApi || (window.cdApi = {}), { filtro: () => cdFiltro(), filtroPoner: L => { cdFiltroPoner(Array.isArray(L) ? L : []); cdRender(true); }, extras: d => cdExtras(d || cdDia(), d && d !== today() ? null : null).map(e => ({ id: e.id, t: e.t, h: e.h, min: e.min, tk: e.tk, ok: e.ok, lock: e.lock, chk: e.chk, own: e.cx.own })), mas: () => JSON.parse(JSON.stringify(cxDatos())), cxNorm: x => cxNorm(x), cxFusion: (a, b) => cxFusion(a, b) }); } catch {}   // 2.23.0 (F) · para las pruebas
@@ -39624,7 +40092,7 @@ function tdAccion(k, b) {
     case 'rutina-nueva': openForm(null, { rutina: true }); return;
     case 'ruta-nueva': window.est?.nuevaRuta(); return;
     case 'meta-nueva': mtHabForm(); return;
-    case 'avisos': avisosSheet(); return;
+    case 'avisos': avPersonal(); return;
     case 'revision': revisionSemanal(); return;
     case 'ajustes': settings(); return;
     case 'cx-notion': cxAbrirNotion(); return;
@@ -41263,8 +41731,7 @@ function erNatQuitar(r) {
     tempReg().then(async reg => { if (!reg?.getNotifications) return; const conTrig = 'showTrigger' in Notification.prototype; for (const n of await reg.getNotifications(conTrig ? { tag: 'er-bloque', includeTriggered: true } : { tag: 'er-bloque' })) n.close(); }).catch(() => {});
   } catch {}
 }
-// La Agenda y el Temporizador quitan TODAS las alarmas de Android al parar las suyas (cancelarAviso('')) y ponen enseguida las propias:
-// la del bloque vuelve también (misma clave y mismo fin: no se duplica).
+// Sincronizar la alarma del bloque con los demás relojes (misma clave y mismo fin).
 tempNativo = (f => function () { const x = f.apply(this, arguments); try { if (OP_ANDROID) erNativo(); } catch {} return x; })(tempNativo);
 // Al revés: si empieza otro reloj, el bloque queda en pausa; y sobre el mismo bloque no se arranca un segundo reloj.
 tempEmpezar = (f => function (it0) {

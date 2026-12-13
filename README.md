@@ -26,12 +26,15 @@ Copia las carpetas que necesites de [`.agents/skills`](.agents/skills) al mismo 
 | [conectar-cuentas-sin-interrupciones](.agents/skills/conectar-cuentas-sin-interrupciones/SKILL.md) | Aislar perfiles y evitar permisos y notificaciones repetidos. |
 | [auditar-y-publicar-apps](.agents/skills/auditar-y-publicar-apps/SKILL.md) | Probar una actualización y comparar lo publicado con la compilación. |
 
-## Avisos desde la versión 2.35
+## Notificaciones del teléfono en la versión 2.36.4
 
-Abre la campana de Inicio o ve a Ajustes → Notificaciones. Elige los tipos de aviso, la hora del resumen y el máximo diario. Actívalos en cada dispositivo y usa «Probar aviso» para comprobar la presentación local.
+Abre la campana en el dispositivo que recibirá los avisos. Escribe el recordatorio, elige fecha y hora con AM o PM y pulsa «Programar notificación». Puedes elegir una sola vez, todos los días o varios días de la semana. Toca una fila de «Programadas» para cambiarla o eliminarla. «Probar en dispositivo» comprueba la presentación local. Los avisos personales respetan las vacaciones y tienen su propia hora, independiente del límite de avisos automáticos.
+
+En la campana, abre «Ajustes» para elegir las notificaciones automáticas, la hora del resumen y el máximo diario. «Avisos de hoy» conserva las alertas de la agenda dentro de la app.
 
 - Con la sesión iniciada, un navegador compatible y permiso de notificaciones, Web Push puede entregar avisos con la app cerrada. La entrega depende de la conexión, el navegador y las restricciones del sistema.
-- Sin cuenta o sin Web Push, la app calcula recordatorios mientras está visible. En la aplicación Android, el puente nativo programa las próximas 24 horas cuando abres la app o cambias tus horarios.
+- Las preferencias web se guardan por suscripción y cuenta, con un límite de 4096 bytes por suscripción. En iPhone o iPad abre la app desde la pantalla de inicio. Sin cuenta o sin Web Push siguen disponibles los avisos internos de la agenda.
+- En la aplicación Android, el puente nativo programa las próximas 24 horas de avisos automáticos. Para las notificaciones personales reserva la siguiente aparición y hasta dos semanas de repeticiones según la capacidad disponible. Abre la app con frecuencia para renovarlas.
 - El módulo compartido `plan-avisos.mjs` calcula los horarios y las pausas. El servicio de la versión actual usa `supabase/functions/avisos` y la migración `20261212180000_avisos.sql`. Para otra instalación, adapta la URL del trabajo al proyecto. Despliega la función con su dependencia de la raíz y aplica la migración. La función valida el secreto privado de Cron en cada petición. El primer trabajo genera el par VAPID. Solo la clave pública es legible por el cliente autenticado. La tarea anterior de GitHub y `push.sql` son para suscripciones antiguas.
 - Para verificar el cálculo y la interfaz, ejecuta `node --test tests/plan-avisos.test.mjs` y `python tests/avisos-ui.py`. En el directorio de la función, `deno test --allow-env --lock=deno.lock envio_test.ts` prueba el cifrado y respuestas simuladas del proveedor sin enviar mensajes.
 
