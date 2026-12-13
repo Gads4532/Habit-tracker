@@ -101,6 +101,7 @@ def entrar(p, uid, alta=False, importar=None):
         p.locator('#acceso-crear' if alta else '#acceso-entrar').click()
     else:
         p.goto(APP + '?v=inicio')
+        p.locator('#ini-perfil > summary').click()
         p.locator('#ini-entrar').click()
         expect(p.locator('#a-importar')).to_be_visible()
         expect(p.locator('#a-importar')).not_to_be_checked()
@@ -121,6 +122,7 @@ def entrar(p, uid, alta=False, importar=None):
 
 def salir(p, invitado=False):
     p.goto(APP + '?v=inicio')
+    p.locator('#ini-perfil > summary').click()
     with p.expect_event('domcontentloaded', timeout=30000):
         p.locator('#ini-salir').click()
     p.wait_for_function('!auth')

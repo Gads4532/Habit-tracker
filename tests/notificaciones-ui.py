@@ -182,6 +182,23 @@ def comprobar_push(browser):
     expect(p.locator('#av-app')).to_be_checked()
     p.locator('#av-probar-app').click()
     expect(p.locator('#av-banda')).to_contain_text('Aviso de prueba')
+    p.locator('#av-cerrar').click()
+    # La campana puede adelantarse a la apertura del nuevo día, sin aplicar el plan.
+    p.evaluate("""() => {
+      const e = state.enfoque;
+      e.agendaHoy.organizado = 0;
+      e.agendaPlan = {fecha:today(), organizado:0, movidos:1, items:[
+        {id:'lectura-movida', tipo:'libre', t:'Leer una página', h:'11:15', min:10},
+        {id:'otra-musica', tipo:'habito', ref:'h2', t:'Música', h:'12:00', min:10}
+      ]};
+      window.avActualizarLuego();
+    }""")
+    p.clock.fast_forward(150)
+    p.locator('#av-campana').click()
+    expect(p.locator('#av-lista .av-fila').filter(has_text='Leer una página')).to_have_count(1)
+    expect(p.locator('#av-lista .av-fila').filter(has_text='Música')).to_have_count(2)
+    assert p.evaluate("""state.enfoque.agendaPlan?.movidos === 1 &&
+      !state.enfoque.agendaHoy.items.some(it => it.id === 'lectura-movida')""")
     assert not errores, errores
     print('Push simulado, lectura de una sola cita y prueba sin cuenta', flush=True)
     p.close()

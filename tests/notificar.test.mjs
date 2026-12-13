@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { avisos } from '../.github/scripts/notificar.mjs';
+import { avisos } from '../plan-avisos.mjs';
 
 const lunes = '2026-12-14', martes = '2026-12-15';
 const ms = (d, hm) => Date.parse(d + 'T' + hm + ':00-04:00');
@@ -148,6 +148,43 @@ test('La hora puntual sigue respetando los eventos, las vacaciones y el tope dia
   assert.deepEqual(dia(st, lunes, { max: 2 }), [['h-a', ms(lunes, '16:00')], ['h-a', ms(lunes, '17:00')]]);
   st.enfoque.vacaciones = { act: { desde: lunes, hasta: martes } };
   assert.deepEqual(dia(st), []);
+});
+
+test('El horario confirmado de una tarea recurrente y una jornada solo afecta a esa fecha', () => {
+  const items = [
+    { id: 't', tipo: 'tarea', ref: 'a', h: '09:30', min: 35, horaHoy: 1, minMan: 1 },
+    { id: 'e', tipo: 'estudio', ref: 'sesion', h: '10:10', min: 45, horaHoy: 1, minMan: 1 },
+    { id: 'c', tipo: 'cons', ref: 'constante', h: '11:40', min: 20, horaHoy: 1, minMan: 1 },
+  ];
+  const plan = { fecha: lunes, organizado: 1, items };
+  const st = {
+    tareas: { items: [{ id: 'a', titulo: 'Preparar la clase', repite: 'dia', hora: '08:00' }] },
+    enfoque: {
+      agendaPlanes: { [lunes]: plan },
+      constantes: [{ id: 'constante', t: 'Revisar apuntes', h: '18:30', min: 15 }],
+      estudio: { rutas: [{
+        id: 'r', nombre: 'Dibujo', fecha: '2026-12-19',
+        plan: [{ id: 'sesion', d: lunes, h: '13:00', min: 25 }],
+        turnos: { [lunes]: { horas: ['14:00'] }, [martes]: { horas: ['15:00'] } },
+      }] },
+    },
+  };
+  const previsto = [
+    ['ag-t', ms(lunes, '09:20')], ['est-sesion', ms(lunes, '10:10')], ['cons-constante', ms(lunes, '11:40')],
+  ];
+  const opciones = { constantes: true };
+  assert.deepEqual(dia(st, lunes, opciones), previsto);
+  st.tareas.items[0].hecha = true;
+  st.tareas.items.push({ id: 'siguiente', origen: 'a', repite: 'dia', fecha: lunes, hora: '08:00' });
+  assert.deepEqual(dia(st, lunes, opciones), previsto);
+  st.enfoque.agendaHoy = plan;
+  delete st.enfoque.agendaPlanes[lunes];
+  assert.deepEqual(dia(st, lunes, opciones), previsto);
+  const avisosHoy = avisos(st, 'America/Caracas', { ...prefs, ...opciones }, ms(lunes, '00:00'), ms(lunes, '23:59'));
+  assert.match(avisosHoy.find(x => x.tag === 'cons-constante').body, /20 min/);
+  assert.deepEqual(dia(st, martes, opciones), [
+    ['est-sesion', ms(martes, '15:00')], ['cons-constante', ms(martes, '18:30')],
+  ]);
 });
 
 test('La pausa por tres avisos ignorados usa la hora de cada agenda guardada', () => {

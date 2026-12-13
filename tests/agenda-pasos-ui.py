@@ -119,7 +119,7 @@ def probar(browser, ancho):
     assert p.evaluate("state.enfoque.agendaHoy.items.some(x=>x.h==='16:30' && x.t==='Ordenar mis apuntes')")
     p.reload()
     p.locator(".ag-menu summary").click()
-    p.locator("#ag-org").click()
+    p.locator("#ag-reorganizar").click()
     plan_hora = p.locator('[data-tl]').filter(visible=True).first
     plan_hora.fill("")
     plan_hora.dispatch_event("change")

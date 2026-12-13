@@ -87,6 +87,7 @@ def comprobar(browser, ancho, app=APP, android=False):
             tocar(previa.locator('[data-edit]'))
             acceso = previa.locator('[data-abrir=finanzas]')
         else:
+            tocar(previa.locator('#ini-directorio > summary' if vista == 'inicio' else '#rp-mas > summary'))
             acceso = previa.locator('[data-ir=finanzas]')
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         previas = len(solicitudes)

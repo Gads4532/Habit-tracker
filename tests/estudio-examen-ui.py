@@ -22,7 +22,7 @@ def probar(browser, ancho):
     p.reload()
     if not p.locator('#ag-org').is_visible():
         p.locator('.ag-menu summary').click()
-    p.locator('#ag-org').click()
+    p.locator('#ag-org:visible, #ag-reorganizar:visible').click()
     p.locator('[data-turno]').first.fill('2')
     p.locator('[data-turno]').first.press('Tab')
     p.locator('#op-ok').click()

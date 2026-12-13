@@ -27,7 +27,7 @@ def probar(browser, sabado):
         p.reload()
         if not p.locator('#ag-org').is_visible():
             p.locator('.ag-menu summary').click()
-        p.locator('#ag-org').click()
+        p.locator('#ag-org:visible, #ag-reorganizar:visible').click()
         p.locator('#op-ok').click()
         ruta=p.locator('.ag-it.ag-est').filter(has_text='Estudio para Cálculo II').first
         expect(ruta).to_be_visible()
