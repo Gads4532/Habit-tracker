@@ -25,7 +25,7 @@ def probar(browser, ancho):
     p.locator("#aa-cons").click()
     expect(p.locator("#cf-h")).to_be_focused()
     tipo.select_option("estudio")
-    p.locator("#ae-libre").evaluate("e => e.open=true")
+    expect(p.locator("#ae-libre")).to_be_visible()
     p.locator("#ae-t").fill("Repasar integrales")
     p.locator("#ae-ok").click()
     expect(p.locator("#ae-h")).to_be_focused()

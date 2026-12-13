@@ -86,6 +86,10 @@ def probar(browser, ancho):
         }"""), (ancho, control)
 
     def accesos(confirmado=False):
+        boton = p.locator('[aria-controls="ag-util-semana"]')
+        if boton.is_visible() and boton.get_attribute('aria-expanded') == 'false':
+            tocar(boton)
+            expect(boton).to_have_attribute('aria-expanded', 'true')
         expect(manana).to_be_visible()
         expect(manana).to_be_in_viewport()
         expect(manana).to_contain_text('Editar mañana' if confirmado else 'Agendar mañana')
@@ -114,6 +118,7 @@ def probar(browser, ancho):
         return inicios.nth(indice), finales.nth(indice)
 
     def abrir_viernes():
+        accesos(confirmado=True)
         tocar(calendario)
         tocar(mes.locator(f'[data-ac-fecha="{VIERNES}"]'))
         expect(revision).to_have_attribute('data-fecha', VIERNES)
@@ -166,6 +171,8 @@ def probar(browser, ancho):
 
     # Desde Agenda, cambiar una sola fila conserva la hora de la tarea.
     p.goto(APP + 'agenda')
+    expect(p.locator('[aria-controls="ag-util-semana"]')).to_have_attribute('aria-expanded', 'false')
+    expect(manana).to_be_hidden()
     accesos()
     tocar(manana)
     revisar(MANANA)

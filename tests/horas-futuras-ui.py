@@ -37,6 +37,9 @@ def comprobar(browser):
         save();
     }""", LUNES)
     p.reload()
+    semana = p.locator('[aria-controls="ag-util-semana"][aria-expanded="false"]')
+    if semana.is_visible():
+        semana.click()
     p.locator("#as-manana").click()
     revision = p.locator("#ac-revisar")
     objetivos = {}

@@ -18,6 +18,28 @@ def comprobar_vertical(tablero, ancho):
     assert tablero.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
 
+def comprobar_cabecera(p):
+    cabecera = p.locator('.ag-cabecera')
+    expect(cabecera).to_be_in_viewport(ratio=1)
+    assert cabecera.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    # Hoy da acceso a la agenda real y encabeza la misma fila que las cuatro herramientas.
+    hoy = cabecera.locator('.ag-accesos button').first
+    expect(hoy).to_have_accessible_name('Hoy')
+    expect(hoy).to_have_attribute('aria-pressed', 'true')
+    cajas = [hoy.bounding_box()]
+    for nombre in ['semana', 'sueno', 'metas', 'opciones']:
+        boton = cabecera.locator(f'[aria-controls="ag-util-{nombre}"]')
+        expect(boton).to_be_visible()
+        expect(boton).to_have_attribute('aria-expanded', 'false')
+        expect(p.locator(f'#ag-util-{nombre}')).to_be_hidden()
+        cajas.append(boton.bounding_box())
+    assert max(b['y'] for b in cajas) < min(b['y'] + b['height'] for b in cajas), cajas
+    caja = cabecera.bounding_box()
+    agenda = p.locator('.ag-top')
+    expect(agenda).to_be_in_viewport()
+    assert caja['height'] < 100 and caja['y'] + caja['height'] <= agenda.bounding_box()['y'] + 1, caja
+
+
 def probar(browser, ancho):
     p = browser.new_page(viewport={'width': ancho, 'height': 820},
                          is_mobile=ancho < 600, has_touch=ancho < 600,
@@ -55,17 +77,16 @@ def probar(browser, ancho):
     expect(p.locator('#ag-usar-plan')).to_have_count(0)
     lista = p.locator('.ag-lista')
     tablero = lista.locator('.ag-tablero')
+    comprobar_cabecera(p)
     comprobar_vertical(tablero, ancho)
     fila = lista.locator('[data-id=turno1]')
     for nombre, ids in [('Mañana',[0,1]),('Tarde',[2,3]),('Noche',[4,5]),('Sin hora',[6])]:
         grupo = lista.get_by_role('region',name=nombre,exact=True)
         for i in ids:
             expect(grupo.locator(f'[data-id=turno{i}]')).to_be_visible()
-    p.get_by_role('button',name='Ver actividades ↓',exact=True).click()
+    p.get_by_role('button', name='Día agendado. Abrir la agenda de hoy', exact=True).click()
     expect(tablero).to_be_focused()
-    herramientas = p.get_by_role('group',name='Herramientas de la agenda')
-    expect(herramientas).to_be_visible()
-    expect(herramientas.get_by_role('button',name='Ver actividades ↓')).to_be_visible()
+    expect(tablero).to_be_in_viewport()
     p.locator('.ag-menu summary').click()
     dias = p.locator('.ag-menu').get_by_role('button',name='Agendar otros días')
     expect(p.locator('#ag-util-dias')).to_be_hidden()
@@ -73,7 +94,15 @@ def probar(browser, ancho):
     expect(p.locator('#ag-dias [data-agp]').first).to_be_visible()
     p.locator('[data-ag-cerrar-dias]').click()
     expect(p.locator('#ag-util-dias')).to_be_hidden()
-    expect(p.locator('.su-noche').first).to_be_visible()
+    sueno = p.locator('[aria-controls="ag-util-sueno"]')
+    sueno.click()
+    expect(p.locator('#ag-util-sueno .su-noche')).to_be_visible()
+    hoy = p.locator('.ag-accesos').get_by_role('button', name='Hoy', exact=True)
+    expect(hoy).to_have_attribute('aria-pressed', 'false')
+    hoy.click()
+    expect(hoy).to_have_attribute('aria-pressed', 'true')
+    expect(p.locator('#ag-util-sueno')).to_be_hidden()
+    expect(tablero).to_be_in_viewport()
     inicio = fila.locator('[name=inicio]')
     for hora in [inicio, fila.locator('[name=fin]'), lista.locator('[data-id=turno3] time').first]:
         assert hora.evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 20')
@@ -184,9 +213,12 @@ def probar(browser, ancho):
     noche = lista.get_by_role('region',name='Noche')
     expect(noche.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('21:10')
     expect(noche.locator('[data-id=ag-uni] [name=fin]')).to_have_value('21:35')
+    p.locator('[aria-controls="ag-util-metas"]').click()
     p.locator('#ag-cs-add').click()
     expect(p.get_by_role('heading',name='Nueva meta de consistencia')).to_be_visible()
     p.keyboard.press('Escape')
+    p.locator('[aria-controls="ag-util-opciones"]').click()
+    expect(p.locator('#ag-util-metas')).to_be_hidden()
     p.get_by_role('button',name='Notificaciones',exact=True).click()
     expect(p.locator('#av-on')).to_be_visible()
     p.locator('#av-ok').click()

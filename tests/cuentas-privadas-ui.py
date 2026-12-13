@@ -153,6 +153,63 @@ def crear_habito(p, uid=None):
     solo_su_habito(p, uid)
 
 
+def probar_recarga(browser):
+    nube = Nube()
+    p = abrir(browser, nube, 390)
+    entrar(p, ANA)
+    dialogos = []
+
+    def registrar(dialogo):
+        dialogos.append(dialogo.type)
+        dialogo.accept()
+
+    p.on('dialog', registrar)
+    # La creación real activa la protección de salida del navegador si la app la solicita.
+    p.route('**/rest/v1/estados', lambda r: r.fulfill(status=503, json={})
+            if r.request.method == 'POST' else r.fallback())
+    p.locator('#add').click()
+    p.locator('#hb-edit-nombre').fill(HABITO[ANA])
+    p.locator('#form button[type=submit]').click()
+    p.wait_for_function('pending && !writing')
+    assert p.evaluate("""([uid, nombre]) => Object.keys(localStorage).filter(k =>
+        localStorage.getItem(k).includes(nombre)).every(k => k.endsWith(':'+uid)) &&
+        JSON.parse(localStorage.getItem('habit-tracker-v1:'+uid)).habits[0].nombre === nombre
+    """, [ANA, HABITO[ANA]])
+    p.unroute('**/rest/v1/estados')
+    p.reload()
+    assert not dialogos, dialogos
+    sincronizada(p, ANA)
+    solo_su_habito(p, ANA)
+    assert nube.filas[ANA]['data']['habits'][0]['nombre'] == HABITO[ANA]
+
+    # Si el guardado local falla, la sincronización en curso no tapa el aviso interno.
+    # Al salir se reintenta la copia local y se recupera incluso sin respuesta del envío.
+    p.locator('#add').click()
+    p.keyboard.press('Escape')
+    p.evaluate("""() => {
+        cloudRef.set = () => new Promise(() => {});
+        const escribir = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(k, valor) {
+            if (k === KEY) throw new DOMException('Cuota temporal', 'QuotaExceededError');
+            escribir.call(this, k, valor);
+        };
+        state.tareas.items.push({id:'pendiente',titulo:'Revisar el cuaderno',lista:'inbox'});
+        save();
+        Storage.prototype.setItem = escribir;
+    }""")
+    assert p.evaluate('writing && errorGuardarLocal')
+    expect(p.locator('#sync.bad')).to_contain_text('No se guardó en este dispositivo')
+    p.reload()
+    assert not dialogos, dialogos
+    sincronizada(p, ANA)
+    assert p.evaluate("state.tareas.items.filter(t => t.id === 'pendiente').length") == 1
+    assert [t['titulo'] for t in nube.filas[ANA]['data']['tareas']['items']
+            if t['id'] == 'pendiente'] == ['Revisar el cuaderno']
+    assert not nube.errores, nube.errores
+    p.context.close()
+    print('Recarga sin diálogos, reintento local y sincronización pendiente', flush=True)
+
+
 def probar(browser):
     nube = Nube()
     movil = abrir(browser, nube, 390)
@@ -204,6 +261,7 @@ if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which('chromium'))
         try:
+            probar_recarga(browser)
             probar(browser)
         finally:
             browser.close()

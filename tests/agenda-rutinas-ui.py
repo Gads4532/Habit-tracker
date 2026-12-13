@@ -70,6 +70,7 @@ def probar(browser, ancho):
     editor.get_by_role('button',name='Guardar para este día').click()
     expect(p.locator('.agd-fut')).to_contain_text('Domingo')
     p.reload()
+    p.locator('[aria-controls="ag-util-opciones"]').click()
     p.get_by_role('button',name='Editar hora de hábitos').click()
     editor.get_by_label('Día de la agenda').fill('2026-12-09')
     selector.select_option('h3')

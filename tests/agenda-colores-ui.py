@@ -49,7 +49,7 @@ def preparar(p):
     p.reload()
     p.locator('#ag-add').click()
     p.locator('#aa-tipos').select_option('estudio')
-    p.locator('#ae-libre').evaluate('el => el.open = true')
+    expect(p.locator("#ae-libre")).to_be_visible()
     p.locator('#ae-t').fill('Repasar integrales')
     p.locator('#ae-h').fill('14:10')
     p.locator('#ae-fin').fill('14:55')
