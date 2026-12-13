@@ -58,6 +58,13 @@ def verificar(browser, ancho, modo):
         window.OrgAndroid = {avisosPermitidos:()=>true,programarAviso:(id,t)=>alarmas.set(id,t),
           cancelarAviso:id=>alarmas.delete(id),avisoDado:()=>false};''')
     p.goto(APP)
+    p.locator('[data-tdn=prioridades]').click()
+    expect(p.locator('#av-campana')).to_be_in_viewport(ratio=1)
+    assert p.locator('#av-campana').evaluate("""b => {
+        const area = id => document.getElementById(id).getBoundingClientRect();
+        return area('abrir-finanzas').right <= b.getBoundingClientRect().left &&
+               b.getBoundingClientRect().right <= area('open-ajustes').left;
+    }""")
     p.locator('[data-tdn=inicio]').click()
     p.locator('#av-campana').click()
     expect(p.locator('#av-on')).to_be_visible()
@@ -66,12 +73,16 @@ def verificar(browser, ancho, modo):
         assert p.evaluate('pedir') == 0
     p.locator('#av-max').select_option('5')
     p.locator('.av-panel [data-k=habitos]').uncheck()
+    if modo == 'android':
+        p.locator('#av-agenda-nativa').check()
     p.locator('#av-on').click()
     expect(p.locator('#av-test')).to_be_visible()
     p.locator('#av-test').click()
     expect(p.locator('#av-err')).to_contain_text('aviso' if modo!='push' else 'Prueba')
     if modo == 'android':
         p.wait_for_function("[...alarmas.keys()].some(k=>k.startsWith('su|op|') && k.endsWith('resumen'))")
+        # La agenda exacta no programa el sueño. El plan de avisos debe mantenerlo.
+        assert p.evaluate("[...alarmas.keys()].filter(k=>k.endsWith('|dormir')).length === 1")
         assert p.evaluate("alarmas.has('su|op|inicio|test')")
         p.locator('#av-off').click()
         expect(p.locator('#av-on')).to_be_visible()
@@ -100,7 +111,7 @@ def verificar(browser, ancho, modo):
         p.clock.set_fixed_time('2026-12-12T11:30:01Z')
         p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(p.locator('#av-local')).to_be_visible()
-        p.locator('#av-cerrar').click()
+        p.locator('#av-cerrar-local').click()
         p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(p.locator('#av-local')).to_be_hidden()
         p.locator('#ini-foco [data-foco=add]').click()

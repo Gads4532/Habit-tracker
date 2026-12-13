@@ -92,8 +92,8 @@ def verificar(browser, width):
     acciones.clear()
     # Simulate a token expiring while the app was closed. Mutating it on the live page
     # would let its pending sync start a renewal and then cancel the response on unload.
-    page.add_init_script('{ const c = JSON.parse(localStorage.getItem("habit-gtasks")); '
-                         'if (c) localStorage.setItem("habit-gtasks", JSON.stringify({...c, exp: 1, token: ""})); }')
+    page.add_init_script('{ const c = JSON.parse(localStorage.getItem("habit-gtasks:u")); '
+                         'if (c) localStorage.setItem("habit-gtasks:u", JSON.stringify({...c, exp: 1, token: ""})); }')
     page.reload()
     page.wait_for_function("gCfg().token === 'nuevo'", timeout=15000)
     assert acciones.count("refresh") == 1 and "connect" not in acciones, acciones

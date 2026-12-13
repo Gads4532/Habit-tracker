@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin internet.
 // La página se pide a la red primero (así llegan las versiones nuevas) y, sin red, sale de la caché.
-const CACHE = 'habitos-v2.35.0';
+const CACHE = 'habitos-v2.36.0';
 const CORE = ['./', './index.html', './plan-avisos.mjs', './vendor/anthropic-sdk-0.134.0.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
@@ -51,11 +51,12 @@ self.addEventListener('message', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  // Billuyo y otras aplicaciones del mismo dominio conservan sus propias cachés.
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('habitos-v') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();
@@ -70,7 +71,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() || '' }; }
   // Cada aviso trae un botón para apagar su tipo con un toque (la app lo aplica al abrirse).
-  const op = { body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag, data: { url: d.url || './', tag: d.tag || '' } };
+  const op = { body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag, data: { url: d.url || './', tag: d.tag || '', previsto: +d.previsto || Date.now() } };
   if (d.apagar) op.actions = [{ action: 'apagar', title: String(d.apagar).slice(0, 40) }];
   // Cada tipo se repite cada día con su tag (h-leer, resumen…): el de hoy reemplaza al de ayer en la bandeja, pero vuelve a
   // sonar y vibrar (sin renotify, Android lo cambia en silencio). renotify exige tag.
@@ -121,6 +122,7 @@ self.addEventListener('notificationclick', e => {
   const data = e.notification.data || {}, u = new URL(data.url || './', self.registration.scope);
   // La app anota qué aviso abriste (n=…) para saber cuáles sirven; con «Apagar», apaga ese tipo (off=1).
   if (data.tag) u.searchParams.set('n', data.tag);
+  if (data.tag && data.previsto) u.searchParams.set('previsto', data.previsto);
   if (e.action === 'apagar') u.searchParams.set('off', '1');
   const url = u.href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {

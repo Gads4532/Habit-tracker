@@ -13,6 +13,16 @@ const estado = () => ({
 });
 const horas = lista => lista.map(x => [x.tag, x.previsto]);
 
+test('Android conserva el aviso de sueño futuro y el servidor descarta el que ya venció', () => {
+  const st = estado(), ahora = instante('07:30'), hasta = ahora + 24 * 3600000;
+  st.enfoque.horaDormir = '22:30';
+  st.enfoque.sueno = {avisoOn: true, avisoMin: 30};
+  const parametros = [st, 'America/Caracas', {...prefs, noche:true}, ahora, hasta];
+  const dormir = lista => horas(lista.filter(a => a.tag === 'dormir'));
+  assert.deepEqual(dormir(avisos(...parametros, ahora)), [['dormir', instante('22:00')]]);
+  assert.deepEqual(dormir(avisos(...parametros)), []);
+});
+
 test('avisa una sola vez, en la franja correcta y con el destino de cada aviso', () => {
   const st = estado();
   st.habits.push({ id: 'h1', nombre: 'Leer', horas: ['07:00', '13:00'] });

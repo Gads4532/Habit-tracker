@@ -45,7 +45,12 @@ def comprobar(browser, ancho):
       renderTitle();
     }""")
     expect(titulo).to_have_text("Tu día no está agendado")
-    p.evaluate("() => { state.enfoque.agendaPlan.organizado = Date.now(); renderTitle(); }")
+    # Al cambiar de fecha otro proceso puede haber trasladado la propuesta a hoy.
+    # Simula la recepción de un plan ya confirmado, sin mutar el objeto anterior.
+    p.evaluate("""() => {
+      state.enfoque.agendaPlan = {fecha:today(), items:[], organizado:Date.now()};
+      renderTitle();
+    }""")
     expect(titulo).to_have_text("Día agendado")
     assert not errores, errores
     print(ancho, len(vistas), "apartados y ambos estados", flush=True)

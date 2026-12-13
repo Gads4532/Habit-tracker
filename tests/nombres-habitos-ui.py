@@ -29,21 +29,27 @@ def probar(browser, ancho):
     p.locator('[data-senal="Después del café"]').click()
     esperado = "Leer 5 páginas"
     expect(vista).to_have_text("Nombre automático · " + esperado)
+    expect(vista.locator("mark")).to_have_text("5 páginas")
+    expect(p.locator("#hb-detalle-vista")).to_have_text("Después del café")
     guardar.click()
     expect(p.locator("#form-dialog")).to_be_hidden()
     assert p.evaluate("state.habits.at(-1).nombre") == esperado
     titulo = p.locator("#list .name strong").filter(has_text=esperado)
     expect(titulo).to_have_css("font-weight", "700")
+    expect(titulo.locator("mark")).to_have_text("5 páginas")
     p.reload()
     p.get_by_role("button", name="Editar " + esperado, exact=True).click()
     expect(campo).to_have_value("Leer 5 páginas")
     p.locator("#hb-edit-detalles > summary").click()
     p.locator('[name=lugar]').fill("en el sofá")
     expect(vista).to_have_text("Nombre automático · " + esperado)
+    expect(p.locator("#hb-detalle-vista")).to_have_text("Después del café · En el sofá")
     p.locator("#hb-nombre-modo").click()
     campo.fill("Mi lectura")
     guardar.click()
     assert p.evaluate("state.habits.at(-1).nombre") == "Mi lectura"
+    manual = p.locator("#list .title").filter(has_text="Mi lectura")
+    expect(manual.locator(".hb-claves")).to_have_text("Después del café · En el sofá")
     p.get_by_role("button", name="Editar Mi lectura", exact=True).click()
     expect(campo).to_have_value("Mi lectura")
     expect(vista).to_be_hidden()
@@ -55,7 +61,7 @@ def probar(browser, ancho):
     rutina = p.evaluate("state.habits.at(-1).id")
     p.locator(f'[data-hv="{rutina}"] .check').click()
     p.locator(f'[data-act=add-in][data-id="{rutina}"]').click()
-    campo.fill("Meditar")
+    campo.fill("Meditación")
     p.locator("#hb-medicion > summary").click()
     p.locator("#hb-medicion label").filter(has_text="Cronómetro").click()
     p.locator("[name=meta]").fill("5")
@@ -63,6 +69,9 @@ def probar(browser, ancho):
     guardar.click()
     assert p.evaluate("state.habits.at(-1).nombre") == "Meditar 5 minutos"
     p.goto("https://app.test/?v=agenda")
+    p.locator(f'.ag-lista .ag-rut[data-rut="{rutina}"] .t').first.click()
+    expect(p.locator(".ag-lista .ag-sub .hb-nombre mark")).to_have_text("5 minutos")
+    expect(p.locator(".ag-lista .hb-claves").filter(has_text="Después del café")).to_be_visible()
     p.locator("#ag-hb-ir").click()
     expect(p.locator("#view-hoy")).to_be_visible()
     # El acceso de la agenda vuelve a la misma rutina y conserva el nombre.
@@ -76,6 +85,33 @@ def probar(browser, ancho):
     expect(vista).to_contain_text("Abrir el cuaderno")
     guardar.click()
     assert p.evaluate("state.habits.at(-1).nombre") == "Abrir el cuaderno"
+    p.locator("#add").click()
+    campo.fill("Resolver")
+    p.locator("#hb-medicion > summary").click()
+    p.locator('label').filter(has=p.locator('input[name=modo][value=veces]')).click()
+    p.locator("#hb-meta").fill("2")
+    p.locator("#hb-unidad").fill("documentos de ejercicios")
+    expect(vista).to_contain_text("Resolver 2 documentos de ejercicios al día")
+    expect(vista.locator("mark")).to_have_text("2 documentos de ejercicios")
+    # Una cantidad previa en la acción se actualiza al cambiar la meta.
+    campo.fill("Resolver 3 ejercicios")
+    expect(vista).to_have_text("Nombre automático · Resolver 2 documentos de ejercicios al día")
+    campo.fill("Resolver 3 documentos de ejercicios al día")
+    p.locator("#hb-meta").fill("1")
+    expect(vista).to_have_text("Nombre automático · Resolver 1 documento de ejercicios al día")
+    p.locator("#hb-meta").fill("2")
+    expect(vista).to_have_text("Nombre automático · Resolver 2 documentos de ejercicios al día")
+    p.locator('[data-dato="minima"]').click()
+    expect(p.locator("[name=minima]")).to_be_focused()
+    expect(p.locator("[name=minima]")).to_have_value("Leer el primer enunciado")
+    guardar.click()
+    p.goto(APP)
+    fila = p.locator("#list .habit").filter(has_text="Resolver 2 documentos")
+    fila.locator(".check").click()
+    expect(fila).to_contain_text("1 de 2 documentos de ejercicios")
+    fila.get_by_role("button", name="Editar Resolver 2 documentos de ejercicios al día").click()
+    expect(p.locator("#hb-unidad")).to_have_value("documentos de ejercicios")
+    p.locator("#cancel").click()
     # La cantidad cero es una regla válida y el título manual conserva su redacción.
     p.locator("#add").click()
     campo.fill("Tomar café")
@@ -104,6 +140,14 @@ def probar(browser, ancho):
     p.reload()
     assert p.evaluate("state.habits.at(-1).horas") == ["10:00"]
     assert p.evaluate("state.habits.at(-1).duracionesHora") == {"10:00": 45}
+    expect(p.locator("#list .title").filter(has_text="Caminar")).to_contain_text("10:00 AM–10:45 AM")
+    assert p.evaluate("""() => {
+        const viejos = [{nombre:'Meditación (mínimo 5 min)'}, {nombre:'Repaso del temario'},
+                        {nombre:'Estudio de inglés', accionNombre:''}];
+        hbActualizarNombres(viejos);
+        hbActualizarNombres(viejos);
+        return viejos.map(h => h.nombre);
+    }""") == ["Meditar al menos 5 minutos", "Repasar el temario", "Estudio de inglés"]
     assert not errores, errores
     ctx.close()
 
