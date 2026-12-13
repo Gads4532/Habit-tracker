@@ -71,6 +71,12 @@ def probar(browser, ancho):
     plan = p.locator('#as-plan')
     progreso = plan.locator('#as-progreso')
 
+    def mostrar_semana(hechos):
+        boton = p.locator('[aria-controls="ag-util-semana"][aria-expanded="false"]')
+        if boton.is_visible():
+            expect(boton).to_contain_text(f'{hechos}/7')
+            pulsar(boton)
+
     def comprobar_periodo(dias, hechos):
         expect(plan).to_be_visible()
         expect(progreso).to_contain_text(f'{hechos}/{len(dias)}')
@@ -79,6 +85,7 @@ def probar(browser, ancho):
         assert p.locator('#sheet-body').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), ancho
 
     def abrir(dias, hechos):
+        mostrar_semana(hechos)
         expect(aviso).to_be_visible()
         pulsar(aviso.locator('[data-ag-semana]'))
         comprobar_periodo(dias, hechos)
@@ -123,6 +130,7 @@ def probar(browser, ancho):
     expect(plan).to_contain_text(titulo)
     pulsar(plan.locator('#as-confirmar'))
     p.reload()
+    mostrar_semana(7)
     expect(aviso).to_have_count(0)
     pulsar(mas_dias)
     comprobar_periodo(SEMANA, 7)
@@ -148,6 +156,7 @@ def probar(browser, ancho):
     assert not p.evaluate("state.tareas.items.some(x => x.fecha === '2027-01-01')")
     p.clock.set_fixed_time('2026-12-28T04:01:00Z')
     p.reload()
+    mostrar_semana(1)
     expect(aviso).to_have_count(0)
     pulsar(mas_dias)
     semana = CAMBIO_ANO[1:] + ['2027-01-04']

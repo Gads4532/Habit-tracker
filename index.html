@@ -788,7 +788,12 @@
   #ag-cartel-dia:has(+ #ag-fechas:not(:empty)) { margin:0 0 10px; padding:10px 12px; }
   #ag-cartel-dia:has(+ #ag-fechas:not(:empty)) .ag-alerta-t { font-size:1rem; }
   #ag-cartel-dia:has(+ #ag-fechas:not(:empty)) .ag-alerta-b { min-height:44px; font-size:1rem; }
-  .ag-alerta.agendada { padding-block: 10px; background: color-mix(in srgb, var(--green) 8%, var(--bg)); border-color: var(--green); }
+  .ag-alerta.agendada { margin-bottom:10px; background:color-mix(in srgb,var(--green) 8%,var(--bg)); border-color:var(--green); }
+  #ag-cartel-dia.agendada, #ag-cartel-dia.agendada:has(+ #ag-fechas:not(:empty)) {padding:0;}
+  .agendada #ag-abrir-hoy { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:8px 14px; border-radius:16px; text-align:left; }
+  #ag-abrir-hoy svg:last-child { margin-left:auto; }
+  #ag-abrir-hoy:focus-visible { outline:2px solid var(--text); outline-offset:3px; }
+  #ag-abrir-hoy:is(:hover,:active) { background:color-mix(in srgb,var(--green) 8%,transparent); }
   .ag-alerta.agendada .ag-alerta-t { color: var(--text); font-size: 1rem; }
   .ag-alerta.agendada .ag-alerta-t svg { color: var(--green); width: 22px; height: 22px; }
   .ag-alerta.agendada :is(.ag-pendiente, p, .ag-alerta-b), .ag-alerta:not(.agendada) .ag-confirmada { display: none; }
@@ -878,13 +883,15 @@
   <section class="ag-alerta" id="ag-cartel-dia" aria-label="Plan de hoy" hidden>
     <div class="ag-alerta-t" role="status">
       <span class="ag-pendiente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/></svg></span>
-      <svg class="ag-confirmada" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
       <span id="ag-cartel-titulo"></span>
+      <button type="button" id="ag-abrir-hoy" class="ag-confirmada" aria-label="Día agendado. Abrir la agenda de hoy">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
     </div>
-
     <button type="button" class="ag-alerta-b" id="ag-org">Agendar mi día · 2 min</button>
   </section>
-  <div id="ag-fechas"></div>
+  <div id="ag-fechas" slot="fechas"></div>
   <div id="view-inicio" hidden></div>
   <button type="button" class="link" id="vac-inicio">Modo vacaciones</button>
   <div id="view-rapido" hidden></div>   <!-- 2.25.1 (S) -->
@@ -1216,7 +1223,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.36.2';
+const APP_VERSION = '2.36.3';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2501,10 +2508,17 @@ function nubeCombinada() {
   setTimeout(() => window.xpArranque?.(), 0);   // 2.19 (X) · Novato y lo que quedó sin hacer, ya con la nube combinada
 }
 const SYNC_TEXT = { ok: '· Guardado en la nube', saving: '· Guardando en la nube…', local: '· Solo en este teléfono', error: '· Pendiente de subir; se reintenta solo', wait: '· Conectando…', notable: '· Falta preparar la base de datos' };
+let estadoSync = 'local';
+function pintarAvisoGuardado() {
+  const hora = estadoSync === 'ok' && savedAt ? ' ' + new Date(savedAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : '';
+  $('#sync').textContent = errorGuardarLocal
+    ? '· No se guardó en este dispositivo. Comprueba el espacio disponible.'
+    : SYNC_TEXT[estadoSync] + hora;
+  $('#sync').classList.toggle('bad', errorGuardarLocal || estadoSync === 'error' || estadoSync === 'notable');
+}
 const setSync = st => {
-  const hora = st === 'ok' && savedAt ? ' ' + new Date(savedAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : '';
-  $('#sync').textContent = SYNC_TEXT[st] + hora;
-  $('#sync').classList.toggle('bad', st === 'error' || st === 'notable');
+  estadoSync = st;
+  pintarAvisoGuardado();
   $('#nocloud').hidden = !!(window.claude?.use || auth);
   try { if (view === 'inicio') window.pintarCuentaInicio?.(); } catch {}   // 2.19.1 · la tarjeta de la cuenta del Inicio
 };
@@ -2531,7 +2545,9 @@ async function pushCloud() {
 // Lo que no pudo subirse se reintenta al volver la conexión y al volver a la app.
 addEventListener('online', () => { if (pending) pushCloud(); else window.nubePull?.(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && pending) pushCloud(); });
-addEventListener('beforeunload', e => { if (!cambioPerfil && (pending || writing || errorGuardarLocal)) { e.preventDefault(); e.returnValue = ''; } });
+// save() guarda primero en la clave del perfil y la nube combina esa copia al abrir.
+// Reintentar solo un fallo local evita pisar cambios de otra pestaña al salir.
+addEventListener('pagehide', () => { if (errorGuardarLocal && !cambioPerfil) nocheGuardarLocal(false); });
 
 // ---------- Cuenta: registro e inicio de sesión con Supabase (correo y contraseña).
 // La clave de abajo es la pública («anon»): solo permite lo que las reglas de la base de datos dejan.
@@ -15418,14 +15434,34 @@ function agElegirHora(titulo, hora, aplicar, accion = 'Añadir a la agenda', min
 }
 function agTipoSelector(tipo) {
   const tipos = [['tarea','Tarea'],['estudio','Estudio'],['ini','Iniciativa'],['libre','Otra cosa'],['cons','Constante']];
-  return `<div class="aa-tipo"><label for="aa-tipos">Tipo</label><select id="aa-tipos">${tipos.map(([k,n]) => `<option value="${k}"${k === tipo ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`;
+  return `<div class="aa-tipo"><label for="aa-tipos">Qué quieres añadir</label><select id="aa-tipos">${tipos.map(([k,n]) => `<option value="${k}"${k === tipo ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`;
 }
 const agAltaEstilo = `<style>
   #sheet-body:has(#aa-tipos) { padding-inline:clamp(16px,4vw,28px); }
   #sheet-body:has(#aa-tipos) h2 { margin:0; font-size:1.35rem; }
   .aa-cab,.aa-tipo,#aa-tareas-sync { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   .aa-cab { margin-bottom:12px; } .aa-cab button,.aa-tipo select,#aa-mas,.aa-opts summary,#aa-nueva summary {min-height:44px;}
-  .aa-tipo {margin-bottom:14px;} .aa-tipo label {margin:0;} .aa-tipo select {width:auto;max-width:70%;}
+  .aa-tipo {margin-bottom:14px;} .aa-tipo label {margin:0;color:var(--text);font-weight:550;line-height:1.25;}
+  .aa-tipo select {width:auto;max-width:54%;padding:6px 28px 6px 10px;border:1px solid var(--line);border-radius:10px;background-color:var(--soft);color:var(--text);font-weight:600;}
+  .aa-cab button {flex:none;color:var(--text);}
+  #sheet-body:has(#aa-tipos) .aa-cab h2 {min-width:0;font-size:1.2rem;line-height:1.18;}
+  .aa-cab:has(#aa-volver) h2 {text-align:center;}
+  #ae-libre {background:var(--soft);padding:12px;border-radius:14px;margin-bottom:12px;}
+  #ae-libre h3 {margin:0 0 8px;font-size:1rem;color:var(--text);text-transform:none;letter-spacing:normal;}
+  #ae-libre .field {margin:0;}
+  #ae-libre #ae-t {box-sizing:border-box;width:100%;min-height:44px;}
+  #ae-libre #ae-err:empty, #ae-herr:empty {display:none;}
+  #ae-libre #ae-ok {width:100%;min-height:44px;margin-top:8px;}
+  #ae-libre .ea-hora {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px;margin-top:8px;}
+  #ae-libre .ea-hora label {display:grid;gap:4px;margin:0;min-width:0;color:var(--text);font-size:.9rem;}
+  #ae-libre .ea-hora input {width:100%;box-sizing:border-box;min-width:0;max-width:none;min-height:44px;font-size:1.08rem;font-weight:600;}
+  @media(max-width:379px) {
+    .aa-cab {gap:6px;}
+    #sheet-body:has(#aa-tipos) .aa-cab h2 {font-size:1.05rem;}
+    #ae-libre .ea-hora {grid-template-columns:1fr;}
+    #ae-libre .ea-hora label {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;}
+    #ae-libre .ea-hora input {width:8em;}
+  }
   #aa-nueva > summary {color:var(--text);font-weight:600;justify-content:center;background:var(--soft);border-radius:14px;margin-bottom:12px;}
   #aa-nueva[open] > summary::after {content:'⌃';margin-left:10px}
   #aa-nueva .field:has(#at-h) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;align-items:end;}
@@ -15486,10 +15522,9 @@ function agAddSheet(tipo = 'tarea') {
   if (tipo === 'cons') cuerpo = `<p class="note">Se repite: entra sola en tu agenda los días que elijas.</p>${consFormHtml(null)}<div class="actions" style="margin-top:0"><button class="primary" id="aa-cons">Crear</button></div>`;   // 2.21.6 (C)
   showSheet(agAltaCab(tipo) + cuerpo + (['tarea','ini','libre'].includes(tipo) ? '<details class="aa-opts"><summary>Relevancia</summary>' + relChipsHtml('aa-rel', 0) + '</details>' : ''));
   const b = $('#sheet-body'); activarFranjas(b);
-  $('#aa-tipos').onchange = e => agAddSheet(e.target.value);
   $('#aa-close').onclick = closeSheet;
   const relAa = x => { const v = relChipsLeer(b, 'aa-rel'); if (v && x) relSet(relKeyIt(x), v); };   // 2.21.7 (R)
-  const poner = (t, ref, txt, h, min, extra = {}) => { const A = agenda(); const nuevo = { id: crypto.randomUUID(), tipo: t, ref, t: txt, h: h || '', min: min || AG_MIN[t], hecho: false, alta: Date.now(), ...extra }; A.items.push(nuevo); relAa(nuevo); if (agQuitado(A, agQuitClave(nuevo))) agQuitMarcar(A, agQuitClave(nuevo), false); { const g = agPestGuardada(); if (g && g !== 'todo') agPestIncluir(agPestDe(nuevo)); } guardar(); renderE(); renderAg(); agCompleta(); closeSheet(); toast('En la agenda.'); };
+  const poner = (t, ref, txt, h, min, extra = {}) => { const A = agenda(); const nuevo = { id: crypto.randomUUID(), tipo: t, ref, t: txt, h: h || '', min: min || AG_MIN[t], hecho: false, alta: Date.now(), ...extra }; A.items.push(nuevo); relAa(nuevo); if (agQuitado(A, agQuitClave(nuevo))) agQuitMarcar(A, agQuitClave(nuevo), false); { const g = agPestGuardada(); if (g && g !== 'todo') agPestIncluir(agPestDe(nuevo)); } guardar(); if ($('[data-qa-origen]')) qaBorrador(true); renderE(); renderAg(); agCompleta(); closeSheet(); toast('En la agenda.'); };
   b.querySelectorAll('[data-ha]').forEach(x => x.onclick = () => { const h = s.habits.find(y => y.id === x.dataset.ha); poner('habito', h.id, h.nombre, (h.horas || [])[0], hbMinHabitual(h)); });
   if (tipo === 'tarea') {
     agActualizarTareas();
@@ -15532,10 +15567,20 @@ function agAddSheet(tipo = 'tarea') {
       poner('ini', k, r.t, hIni, r.min, { obj: r.obj || '', iden: r.iden || '' }); }, 'Añadir a la agenda',r.min || AG_MIN.ini); }); });
   $('#aa-crear')?.addEventListener('click', () => {
     if (tipo === 'habito') { const d = habFormLeer(b, 'ah'); if (!d) return; const crear = () => { const h = agCrearHabito(d); poner('habito', h.id, h.nombre, d.hora, AG_MIN.habito); }; if (window.enfNoEstrenar?.(crear, d.nombre)) return; crear(); }
-    else { const d = tarFormLeer(b, 'at', true, true); if (!d || !b.querySelector('#at-h').reportValidity()) return; const x = agCrearTarea({ titulo: d.titulo, hora: d.hora, min: d.min, exito: d.exito, iden: d.iden || '', cat: d.cat }); btcTras(d.bt, { tipo: 'tarea', ref: x.id }); poner('tarea', x.id, x.titulo, d.hora, d.min, { exito: d.exito, iden: d.iden || '' }); }
+    else {
+      const d = tarFormLeer(b, 'at', true, true);
+      if (!d || !b.querySelector('#at-h').reportValidity() || qaAltaFutura('tarea', d)) return;
+      const x = agCrearTarea({ titulo: d.titulo, hora: d.hora, min: d.min, exito: d.exito, iden: d.iden || '', cat: d.cat });
+      btcTras(d.bt, { tipo: 'tarea', ref: x.id });
+      poner('tarea', x.id, x.titulo, d.hora, d.min, { exito: d.exito, iden: d.iden || '' });
+    }
   });
-  if (tipo === 'cons') { b.querySelector('#cf-h').required = true; consFormWire(b); $('#aa-cons').onclick = () => { const d = consFormLeer(b); if (!d || !b.querySelector('#cf-h').reportValidity()) return; const c = consCrear(d); closeSheet(); if (c) consAvisoCreada(c); }; }   // 2.21.6 (C)
-  $('#aa-ok')?.addEventListener('click', () => { const d = tarFormLeer(b, 'al', true); if (!d) return; poner('libre', '', d.titulo, d.hora, d.min, { exito: d.exito, iden: d.iden || '', ...(d.cat ? { cat: d.cat } : {}) }); });
+  if (tipo === 'cons') { b.querySelector('#cf-h').required = true; consFormWire(b); $('#aa-cons').onclick = () => { const d = consFormLeer(b); if (!d || !b.querySelector('#cf-h').reportValidity()) return; const c = consCrear(d); if (c && $('[data-qa-origen]')) qaBorrador(true); closeSheet(); if (c) consAvisoCreada(c); }; }   // 2.21.6 (C)
+  $('#aa-ok')?.addEventListener('click', () => {
+    const d = tarFormLeer(b, 'al', true);
+    if (!d || qaAltaFutura('libre', d)) return;
+    poner('libre', '', d.titulo, d.hora, d.min, { exito: d.exito, iden: d.iden || '', ...(d.cat ? { cat: d.cat } : {}) });
+  });
 }
 // Ficha de un ítem: qué, SMART (con los campos para completar lo que falta), empezar, hecha, hora, objetivo, quitar.
 function agItemSheet(it0, abrir = false) {
@@ -15857,27 +15902,59 @@ agStyle.textContent += `
   .ag-tarjeta-arrastre strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .ag-tarjeta-arrastre small {display:block;font-variant-numeric:tabular-nums;}
   .ag-tablero .arr {opacity:.45;}
+  .ag-cabecera { margin:0 0 10px; }
+  .ag-accesos { display:grid; grid-template-columns:.85fr 1.15fr 1fr 1fr 1.2fr; gap:4px; padding:4px; border-radius:14px; background:var(--soft); }
+  .ag-accesos button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:5px 0; min-height:48px; font-size:.84rem; font-weight:550; line-height:1.2; border-radius:11px; }
+  .ag-accesos button:is(:hover,:focus-visible) { background:var(--bg); }
+  .ag-accesos button:is([aria-expanded=true],[aria-pressed=true]) { background:var(--text); color:var(--bg); }
+  .ag-accesos svg { width:18px; height:18px; }
+  .ag-accesos [data-ag-cuenta] { font-size:.8rem; font-weight:750; line-height:18px; font-variant-numeric:tabular-nums; }
+  .ag-cabecera > [data-ag-panel] { margin-top:10px; }
+  .ag-cabecera .ag-mas { margin-top:6px; }
+  @media(max-width:380px) { .ag-accesos { gap:2px; padding:3px; } .ag-accesos button { font-size:.77rem; } }
   .ag-utiles {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-block:12px;}
-  @media(min-width:640px) { .ag-utiles {grid-template-columns:repeat(3,minmax(0,1fr));} }
+  .ag-utiles button:last-child:nth-child(odd) {grid-column:1/-1;}
+  @media(min-width:440px) {
+    #ag-util-opciones .ag-utiles {grid-template-columns:repeat(3,minmax(0,1fr));}
+    #ag-util-opciones .ag-utiles button:last-child {grid-column:auto;}
+  }
+  @media(min-width:540px) {
+    .ag-accesos { grid-template-columns:.85fr 1.3fr 1fr 1fr 1.15fr; }
+    .ag-accesos button { flex-direction:row; gap:5px; min-height:44px; }
+  }
   [data-ag-panel] button.link, #ag-mp button {min-height:44px;}
   #ag-cs .row .t div, #ag-objs .row .t div {white-space:normal;overflow-wrap:anywhere;}
   .ag-plan-diario {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px;align-items:start;margin:12px 0;}
   .ag-plan-diario > section {margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;min-width:0;}
   .ag-plan-diario .ag-cs-acciones {display:flex;flex-wrap:wrap;gap:8px;}
+  #ag-cs-hoy {margin:0 0 8px; border-block:1px solid var(--line); font-size:.9rem;}
+  #ag-cs-hoy :is(header,.ag-cs-fila) {display:flex;align-items:center;gap:4px;}
+  #ag-cs-hoy h3 {margin:0 auto 0 0;letter-spacing:normal;font-size:.92rem;text-transform:none;color:var(--text);}
+  #ag-cs-hoy button, #ag-cs-hoy summary {min-height:44px;min-width:44px;cursor:pointer;}
+  #ag-cs-hoy svg {width:17px;height:17px;}
+  #ag-cs-hoy [data-cs-hoy-add] {font-size:1.35rem;background:var(--soft);border-radius:11px;min-height:40px;margin-block:3px;}
+  #ag-cs-hoy [data-cs-hoy-anotar] {display:flex;flex:1;align-items:center;gap:8px;text-align:left;overflow-wrap:anywhere;line-height:1.3;padding:6px 0;}
+  #ag-cs-hoy .ag-cs-estado {margin-left:auto;white-space:nowrap;flex:none;font-size:.83rem;font-weight:600;}
+  #ag-cs-hoy .ag-cs-fila {border-top:1px solid var(--line);}
+  #ag-cs-hoy .ag-cs-ok {color:var(--green);}
+  #ag-cs-hoy summary {line-height:44px;}
   .ag-plan-diario :is(button,select) {min-height:44px;max-width:100%;}
   .ag-utiles button {min-height:44px;padding:5px 6px;border:0;border-radius:10px;font-size:.90rem;background:var(--soft);color:var(--text);line-height:1.25;white-space:normal;}
   .ag-plan-diario > section > h3:first-child {margin-top:0;}
   .ag-plan-diario .su-noche .meta {color:color-mix(in srgb,var(--text) 72%,var(--bg));margin:6px 0;}
   .ag-plan-diario .su-noche .link {margin-right:12px;color:var(--text);text-decoration:underline;text-underline-offset:3px;}
   .ag-su-horas {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0;font-size:.86rem;}
-  .ag-su-horas strong {display:block;font-variant-numeric:tabular-nums;font-size:1.19rem;letter-spacing:-.02em;}
+  .ag-su-horas > * {display:flex;flex-direction:column;justify-content:space-between;align-items:start;text-align:start;padding:7px;gap:3px;min-width:0;border-radius:10px;}
+  .ag-su-horas > button {background:var(--soft);color:var(--text);}
+  .ag-su-horas > button:hover {box-shadow:inset 0 0 0 1px var(--muted);}
+  .ag-su-horas strong {display:block;font-variant-numeric:tabular-nums;font-size:clamp(1.05rem,5vw,1.22rem);letter-spacing:-.02em;}
   .ag-utiles [aria-expanded=true] {background:var(--text);color:var(--bg);}
-  .ag-utiles ~ .ag-mas {margin-top:8px;}
-  .ag-ver-tablero {min-height:44px;}
   .ag-destino {min-height:44px;margin:0;padding:10px 12px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;}
   .ag-franja.ag-soltar {outline:2px solid var(--accent);outline-offset:3px;}
   .ag-hora-fila {display:flex;flex-wrap:wrap;gap:6px;align-items:end;grid-column:3/-1;min-width:0;}
   .ag-hora-fila > .link {min-height:44px;}
+  .ag-hora-fila [data-reparto] {flex-basis:100%;margin:4px 0 8px;line-height:1.35;white-space:normal;}
+  .ag-hora-fila [data-reparto]:empty {display:none;}
   .ag-hora-fila label {display:grid;min-width:0;max-width:100%;font-size:.875rem;color:var(--text);gap:2px;}
   .ag-hora-fila input {box-sizing:border-box;width:8em;max-width:100%;min-height:44px;font:inherit;color:var(--text);}
   .ag-hora-fila input, .ag-hora-fija time {font-size:1.25rem;font-weight:650;font-variant-numeric:tabular-nums;}
@@ -16015,13 +16092,29 @@ function agActualizarCartel() {
   const cartel = document.getElementById('ag-cartel-dia');
   const titulo = agendado ? 'Día agendado' : 'Tu día no está agendado';
   const rotulo = document.getElementById('ag-cartel-titulo');
-  if (rotulo.textContent !== titulo) rotulo.textContent = titulo;
+  if (rotulo.textContent !== titulo) {
+    const abrir = document.getElementById('ag-abrir-hoy');
+    rotulo.textContent = titulo;
+    if (agendado) abrir.lastElementChild.before(rotulo);
+    else abrir.before(rotulo);
+  }
   cartel.classList.toggle('agendada', agendado);
   cartel.hidden = vacActiva();
 }
 window.agAlertaHtml = () => agDiaAgendado() ? '' : document.getElementById('ag-cartel-dia').outerHTML;
 window.agActualizarCartel = agActualizarCartel;
 document.getElementById('ag-org').onclick = () => orgPropuestaSheet(today());
+document.getElementById('ag-abrir-hoy').onclick = () => {
+  if (view !== 'agenda') irA('agenda');
+  if (agdVer()) agdIr(null);
+  agMostrarPanel('');
+  const destino = agW.querySelector('#ag-tablero-hoy, .ag-una, .agc') || agW.querySelector('.ag-lista, .ag-top');
+  if (destino) {
+    destino.tabIndex = -1;
+    destino.scrollIntoView({block:'start'});
+    destino.focus({preventScroll:true});
+  }
+};
 function agFranja(hora) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora || '')) return 'Sin hora';
   return hora < '12:00' ? 'Mañana' : hora < '19:00' ? 'Tarde' : 'Noche';
@@ -16045,27 +16138,37 @@ function agFranjasRutinas(items,fila,dia = agdVer() || today()) {
   return agFranjasHtml(visibles,it=>{
     const g=grupos.lead.get(it.id);
     if (!g) return fila(it,indices.get(it));
-    const horas=g.ms.filter(x=>x.h);
-    const desde=horas.length && Math.min(...horas.map(x=>toMin(x.h)));
-    const hasta=horas.length && Math.max(...horas.map(x=>toMin(x.h)+agMinDe(x)));
-    const rango=horas.length ? textoIntervalo(minToHm(desde),hasta-desde) : 'Sin hora';
+    const tramo = agTramoRutina(g.r, g.ms, dia);
+    const rango = tramo.h ? textoIntervalo(tramo.h, tramo.min) : 'Sin hora';
     return `<details class="ag-rut-dia"><summary ${agColorFila(it,g.r)}><strong>${nombreConDuracionHtml(g.n,g.ms.reduce((m,it) => m + agMinDe(it),0))}</strong><small>Rutina · ${g.ms.length} pasos</small><b class="ag-rut-horas">${esc(rango)}</b></summary>${dia >= today() ? `<button type="button" class="link" data-rutina-editar="${esc(g.r)}" data-rutina-dia="${dia}">Editar rutina e intervalo</button>` : ''}<ol>${g.ms.map(x=>`<li>${fila(x,indices.get(x))}</li>`).join('')}</ol></details>`;
   },it=>grupos.lead.get(it.id)?.ms[0]?.h || it.h);
 }
-function agHorarioFila(it, nombre = agTituloEst(it), editarHabito = true) {
-  const h = it.h || '', fin = horaFinBloque(h, agMinDe(it));
-  const editar = editarHabito && it.tipo === 'habito' ? hbBotonDia(agFuente(it)) : '';
+// El intervalo de la fila abarca todos los pasos pendientes y los huecos reservados.
+function agTramoRutina(rid, pasos, dia = today()) {
+  const intervalo = state.calMas?.dias?.[dia]?.['rutina:' + rid];
+  const h = pasos[0]?.h || '', min = pasos.reduce((s,it) => s + agMinDe(it),0);
+  if (!h) return { h, min };
+  const desde = toMin(h);
+  let hasta = desde + min;
+  for (const it of pasos) if (it.h) hasta = Math.max(hasta, toMin(it.h) + agMinDe(it));
+  if (intervalo?.h && intervalo.min) hasta = Math.max(hasta, toMin(intervalo.h) + intervalo.min);
+  return { h, min:hasta - desde };
+}
+function agHorarioFila(it, nombre = agTituloEst(it), tramo = null) {
+  const h = it.h || '', min = tramo ? tramo.min : agMinDe(it), fin = horaFinBloque(h, min);
+  const editar = !tramo && it.tipo === 'habito' ? hbBotonDia(agFuente(it)) : '';
   if (agHecho(it) || ['evento','plan','bt','examen'].includes(it.tipo))
     return '<span class="ag-hora-fija">' + (h ? `<span>Inicio <time>${esc(fmtHora(h))}</time></span><span>Fin <time>${esc(fmtHora(fin))}</time></span>` : 'Sin hora') + '</span>' + editar;
-  return `<form class="ag-hora-fila" data-horario="${esc(it.id)}">
+  return `<form class="ag-hora-fila" data-horario="${esc(it.id)}" data-min="${min}">
     <label>Inicio<input name="inicio" type="time" required value="${esc(h)}" aria-label="Inicio de ${esc(nombre)}"></label>
     <label>Fin<input name="fin" type="time" required value="${fin}" aria-label="Fin de ${esc(nombre)}"></label>
+    ${tramo ? '<small data-reparto role="status"></small>' : ''}
     <button class="link" type="button" data-mover-franja>Mover</button>${editar}<button class="primary" type="submit" hidden>Guardar</button><button class="link" type="reset" hidden>Cancelar</button></form>`;
 }
 function agCambiarHorario(it, hora, min) {
   if (min !== agMinDe(it)) agAsignarDuracion(it, min, today());
   if (it.h !== hora) {
-    if (it.tipo === 'habito') it.horaHoy = 1;
+    if (it.tipo === 'habito') { it.horaHoy = 1; delete it.cad; }
     agAsignarHora(it, hora, today());
   }
 }
@@ -16073,7 +16176,8 @@ function agHorarioWire() {
   for (const form of agW.querySelectorAll('[data-horario]')) {
     const it = agPorId(form.dataset.horario);
     if (!it) continue;
-    const {inicio, fin} = form.elements, dia = today(), horaOriginal = it.h || '', minOriginal = agMinDe(it);
+    const row = form.closest('.ag-sub,.ag-it');
+    const {inicio, fin} = form.elements, dia = today(), horaOriginal = inicio.defaultValue, minOriginal = Number(form.dataset.min);
     enlazarFin(inicio, fin, minOriginal);
     const mover = form.querySelector('[data-mover-franja]'), cancelar = form.querySelector('[type=reset]'), confirmar = form.querySelector('[type=submit]');
     mover.onclick = () => agMoverPorFranja(form);
@@ -16083,17 +16187,34 @@ function agHorarioWire() {
       if (detalles) detalles.hidden = editando;
       cancelar.hidden = confirmar.hidden = !editando;
     };
-    form.oninput = () => acciones(inicio.value !== inicio.defaultValue || fin.value !== fin.defaultValue);
-    form.onreset = () => { acciones(false); inicio.focus(); };
+    const reparto = form.querySelector('[data-reparto]');
+    form.oninput = () => {
+      const editando = inicio.value !== inicio.defaultValue || fin.value !== fin.defaultValue;
+      acciones(editando);
+      if (!reparto) return;
+      const plan = editando && inicio.value && fin.value
+        ? rutinaEnIntervalo(agPendientesFila(row),inicio.value,duracionIntervalo(inicio.value,fin.value)) : {};
+      reparto.textContent = plan.error || plan.nota || '';
+      fin.setCustomValidity(plan.error || '');
+    };
+    form.onreset = () => { acciones(false); if (reparto) reparto.textContent = ''; inicio.focus(); };
     form.onkeydown = e => { if (e.key === 'Escape' && !cancelar.hidden) { e.preventDefault(); form.reset(); } };
     form.onsubmit = ev => {
       ev.preventDefault();
       const actual = agPorId(form.dataset.horario);
-      if (today() !== dia || !actual || agHecho(actual) || (actual.h || '') !== horaOriginal || agMinDe(actual) !== minOriginal) {
+      const pasos = row.dataset.rut ? agPendientesFila(row) : [];
+      const tramo = row.dataset.rut ? agTramoRutina(row.dataset.rut, pasos) : actual;
+      if (today() !== dia || !actual || agHecho(actual) || (tramo.h || '') !== horaOriginal || agMinDe(tramo) !== minOriginal) {
         renderAg(); toast('La agenda cambió. Revisa el horario actualizado.'); return;
       }
       if (!validarFin(inicio.value, fin)) return;
-      agCambiarHorario(actual, inicio.value, duracionIntervalo(inicio.value, fin.value));
+      const min = duracionIntervalo(inicio.value, fin.value);
+      if (row.dataset.rut) {
+        if (!agHorarioGrupo(row,pasos,inicio.value,min)) return;
+      } else if (actual.tipo === 'habito' && rutinaDiaConHorario(actual.ref,dia)) {
+        const res = rutinaDiaAjustar(actual.ref,dia,{h:inicio.value,min});
+        if (!res?.ok) { toast(res?.error || 'Revisa la rutina.'); return; }
+      } else agCambiarHorario(actual, inicio.value, min);
       guardar(); renderE(); renderAg();
     };
   }
@@ -16236,8 +16357,12 @@ function agHoraHabito(dia, ref = '', ambito = 'dia', volver = null) {
       hbGuardarGeneral(x,cambios);
       if (cambiaInicio || cambiaFin) agHorarioHabitual(x,inicio.value,min);
     } else {
+      if ((cambiaInicio || cambiaFin) && rutinaDiaConHorario(x.id,dia)) {
+        if (!inicio.value) { inicio.setCustomValidity('Elige una hora para este paso de la rutina.'); inicio.reportValidity(); return; }
+        const res = rutinaDiaAjustar(x.id,dia,{h:inicio.value,min});
+        if (!res?.ok) { toast(res?.error || 'Revisa la rutina.'); return; }
+      } else if (!fila || cambiaInicio || cambiaFin) agHorarioDia(x,dia,inicio.value,min,cambiaInicio,cambiaFin);
       hbGuardarDia(x,dia,cambios);
-      if (!fila || cambiaInicio || cambiaFin) agHorarioDia(x,dia,inicio.value,min,cambiaInicio,cambiaFin);
     }
     terminar(general ? 'Datos habituales guardados.' : 'Cambios guardados para ' + fmtFecha(dia) + '.');
   };
@@ -16515,10 +16640,12 @@ function renderAg() {
   const A = agenda(), items = agItems();
   const jornadas = new Set((window.est?.bloquesDe() || []).map(b => b.id));
   const its = iniV ? items.filter(ivEs) : items.filter(it => it.tipo !== 'estudio' || !agJornada(it) || jornadas.has(it.ref)), sinEv = its.filter(it => it.tipo !== 'evento').filter(it => it.tipo !== 'bt'), U0 = agUniCuenta(sinEv), hechas = U0.h, org0 = agDiaAgendado(items), now = nowMin();
-  if (!iniV && vista === 'una') { agUnaHoy(its); return; }
+  const panelAbierto = agW.querySelector('[data-ag-panel]:not([hidden]) [data-ag-panel]:not([hidden])')?.id
+    || agW.querySelector('[data-ag-panel]:not([hidden])')?.id;
+  if (!iniV && vista === 'una') { agUnaHoy(its); agCabeceraWire(panelAbierto); return; }
   const pest = its.length && !iniV ? agPestActual(its) : 'todo', vis = pest === 'todo' ? its : its.filter(it => pest.includes(agPestDe(it))), pestHtml = iniV ? '' : agPestHtml(its, pest);   // 2.19 (P)
   const cadM = agCadenaMapa(A), ordV = agOrdenDia(vis, cadM), conH = ordV.filter(i => /^\d\d:\d\d$/.test(i.h || '')), sinH = ordV.filter(i => !/^\d\d:\d\d$/.test(i.h || ''));   // 2.20.2 · 2.21 (M) · 2.21.2 (H) · por hora; el número, donde la hora no
-  const ayer = dayKey(addDays(new Date(), -1)), hayAyer = !!(ES.agendaHist?.[ayer] || []).length, P = iniV ? null : planManana(), tarde = !iniV && now >= 18 * 60;
+  const ayer = dayKey(addDays(new Date(), -1)), hayAyer = !!(ES.agendaHist?.[ayer] || []).length;
   const pTodo = pest === 'todo', movN = it => it.tipo === 'tarea' ? +((HT().tareas?.items || []).find(y => y && y.id === it.ref)?.movida) || 0 : +it.movida || 0;   // 2.21 (A)
   const agcOn = !iniV && vista === 'cal';
   const fila = it => { const jornada = agJornada(it), ok = agHecho(it), tardeIt = !ok && it.h && toMin(it.h) + (it.min || 30) < now, fo = !!it.foco, mv = movN(it), ab = agAbre === it.id;   // 2.21.3 (C) · en reposo, lo mínimo
@@ -16543,36 +16670,17 @@ function renderAg() {
   const filasDia = ordenManual ? vistaOrdenada(claveVisual, ordV.filter(visE), claveFila) : agRutPorHora(ordV.filter(visE), RG);
   const horaFila = it => esLead(it) ? agRutHoraEf(RG.lead.get(it.id)) : it.h;
   if (!iniV && !agcOn) filasDia.sort((a,b) => (horaFila(a) || '24:00').localeCompare(horaFila(b) || '24:00'));
-  const resumenSemana = iniV ? '' : agbBrechaHtml();
-  const panelAbierto = agW.querySelector('[data-ag-panel]:not([hidden])')?.id;
-  const objs = objetivosActivos();
-  const mananaCard = P ? `<button class="row" id="ag-man" style="border-top:1px solid var(--line)"><span class="dot" style="--c:var(--green)"></span><span class="t"><div>Mañana ya está organizado</div><small>${agVisibles(P.items).length} ${agVisibles(P.items).length === 1 ? 'cosa' : 'cosas'}${P.rana?.t ? ` · tu prioridad 1: ${esc(P.rana.t)}` : ''}${(P.items || []).some(i => i.foco) ? ' · con bloque protegido' : ''} · toca para verlo o cambiarlo</small></span><span class="tag">›</span></button>`
-    : tarde ? `<button class="row" id="ag-man" style="border-top:1px solid var(--line)"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>Deja mañana organizado · 2 min</div><small>Al despertar ya sabrás qué hacer y a qué hora: decidirlo la víspera, en frío, ayuda a cumplirlo.</small></span><span class="tag">›</span></button>` : '';
   const filasRuta = agcOn ? its.filter(it => agJornada(it)) : [];
   const bloquesCalendario = agcOn ? its.filter(it => !agJornada(it)) : [];   // 2.21 (K) · 2.22.0 (N) · Iniciativas, siempre en lista
-  agW.innerHTML = `${iniV ? '' : `<div class="ag-utiles" role="group" aria-label="Herramientas de la agenda">
-      <button type="button" class="link ag-ver-tablero">Ver actividades ↓</button>
-      ${agBotonHoraHabito()}
-      <button type="button" class="link" data-mp-lista>Metas profundas</button>
-      ${[['ag-util-smart','Objetivos SMART'],['ag-util-mananas','Mañanas protegidas']].map(([id,n]) =>
-        `<button type="button" class="link" aria-controls="${id}" aria-expanded="${panelAbierto === id}">${n}</button>`).join('')}
-      <button type="button" class="link" data-avisos-telefono>Notificaciones</button></div>
-      <div id="ag-util-dias" data-ag-panel ${panelAbierto === 'ag-util-dias' ? '' : 'hidden'}><button type="button" class="link" data-ag-cerrar-dias>Cerrar</button>${mananaCard}${agpHtml()}</div>
-
-      <div id="ag-util-smart" data-ag-panel ${panelAbierto === 'ag-util-smart' ? '' : 'hidden'}><section style="margin-top:20px" id="ag-objs"><h3>Objetivos SMART</h3>
-      ${objs.length ? `<div class="rows">${objs.map(o => { const d = objDias(o), pct = objPct(o); return `<button class="row ag-obj" data-obj="${esc(o.id)}"><span class="dot" style="--c:${d !== null && d < 0 ? 'var(--red)' : 'var(--accent)'}"></span><span class="t"><div>${esc(o.t)}</div><small>${o.actual} de ${o.meta} ${esc(o.unidad)}${agbRitmoCorto(o) ? ' · ' + esc(agbRitmoCorto(o)) : ''}${d !== null ? ` · ${d < 0 ? 'vencido' : d === 0 ? 'vence hoy' : `${d} días`}` : ''}</small></span><span class="tag">${pct} %</span></button>`; }).join('')}</div>` : '<p class="empty">Aún no tienes objetivos SMART.</p>'}
-      <p class="more"><button class="outline" id="ag-obj-add">+ Objetivo SMART</button>${ES.objetivos.some(o => o.hecho) ? ` · ${ES.objetivos.filter(o => o.hecho).length} cumplidos` : ''}</p>${window.mtAgendaHtml?.() || ''}</section></div>
-      <div id="ag-util-mananas" data-ag-panel ${panelAbierto === 'ag-util-mananas' ? '' : 'hidden'}>${agbMananasHtml()}</div>
-      <div class="ag-plan-diario">${suEstaNocheHtml(true)}${window.csAgendaHtml?.() || ''}</div>`}
-    ${resumenSemana ? `<details class="ag-mas ag-resumen-semana"${agMasAbierto() ? ' open' : ''}><summary>Resumen de la semana</summary>
-    ${resumenSemana}</details>` : ''}
+  agW.innerHTML = `${iniV ? '' : agCabeceraHtml()}
     <div class="ag-top">${(p => iniV ? p : agdHoyNavHtml(p))(`<p class="paso">${esc(cap(fechaLarga(today())))}${A.anoche ? ' · organizada anoche' : ''}</p>`)}${agcSegHtml(!iniV)}
     ${iniV ? '' : agdMadrugadaHtml()}${org0 || iniV ? '' : `<section class="ag-plan-hoy" aria-label="Acciones del plan"><button class="primary" id="ag-usar-plan">Usar el plan de hoy</button>${hayAyer ? '<button class="link" id="ag-copy">Copiar ayer</button>' : ''}</section>`}${iniV ? '' : estSesAgHtml()}
     ${its.length ? `<div class="ag-av"><div class="ag-av-m"><div class="meter"><span>${iniV ? 'Iniciativas de hoy' : org0 ? 'Día organizado' : 'Agenda de hoy'}</span><b class="${U0.n && hechas === U0.n ? 'green' : ''}">${hechas} de ${U0.n} hechas${raXp() ? ` · ${xpHoy()} XP hoy` : ''}</b></div><div class="meter-bar"><i style="width:${U0.n ? hechas / U0.n * 100 : 0}%"></i></div></div>
-      ${iniV ? '' : '<button class="link" id="ag-mover-lista">Mover actividades</button>'}<button class="link" id="ag-add" aria-label="Añadir a la agenda">+ Añadir</button>${agMenuHtml(org0, its, hayAyer)}</div>${pest === 'todo' || pest.length === 1 ? cadDiaHtml(pest === 'todo' ? pest : pest[0]) : ''}`
+      <button class="link" id="ag-add" aria-label="Añadir a la agenda">+ Añadir</button>${iniV ? '' : agEditarHorasBoton()}${agMenuHtml(org0, its, hayAyer)}</div>${pest === 'todo' || pest.length === 1 ? cadDiaHtml(pest === 'todo' ? pest : pest[0]) : ''}`
     : `${org0 ? '<p class="note ag-libre">Tu agenda de hoy está libre. Tus hábitos siguen en Hábitos.</p><div class="actions ag-libre-a" style="justify-content:flex-start;margin:0 0 6px"><button class="link" id="ag-libre-org">Organizar mi día</button><button class="link" data-goview="hoy">Ver mis hábitos</button><button class="link" id="ag-add">Añadir una cosa</button></div>' : '<div class="actions" style="justify-content:flex-start;margin:0 0 6px"><button class="link" id="ag-add">Añadir una cosa</button></div>'}${agMenuHtml(org0, its, hayAyer, true)}`}</div>
-    ${agcOn ? (filasRuta.length ? `<div class="ag-lista">${filasRuta.map(fila).join('')}</div>` : '') + (bloquesCalendario.length || !filasRuta.length ? agcAgendaHtml(bloquesCalendario, A, cadM, org0) : '') : `<div class="ag-lista">${!iniV && its.length ? agEditarHorasBoton() : ''}${pestHtml}${!iniV && Array.isArray(pest) && !pest.length ? '<p class="meta">Elige al menos un filtro para ver actividades. <button class="link" data-ag-ver-todo>Mostrar todo</button></p>' : ''}
-    ${!iniV ? (org0 && its.length ? nowL() : '') + `<div class="ag-tablero" id="ag-tablero-hoy" tabindex="-1" role="region" aria-label="Actividades de hoy">${agFranjasHtml(filasDia, filaE, horaFila, true)}</div>` : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
+    ${iniV ? '' : agConsHoyHtml()}
+    ${agcOn ? (filasRuta.length ? `<div class="ag-lista">${filasRuta.map(fila).join('')}</div>` : '') + (bloquesCalendario.length || !filasRuta.length ? agcAgendaHtml(bloquesCalendario, A, cadM, org0) : '') : `<div class="ag-lista">${pestHtml}${!iniV && Array.isArray(pest) && !pest.length ? '<p class="meta">Elige al menos un filtro para ver actividades. <button class="link" data-ag-ver-todo>Mostrar todo</button></p>' : ''}
+    ${!iniV ? `<div class="ag-tablero" id="ag-tablero-hoy" tabindex="-1" role="region" aria-label="Actividades de hoy">${agFranjasHtml(filasDia, filaE, horaFila, true)}</div>${org0 && its.length ? nowL() : ''}` : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
     ${sinH.filter(visE).some(pendE) ? `<h3 style="margin-top:${filas.length ? 20 : 0}px">Sin hora</h3><div class="rows ag-rows-s">${sinH.filter(visE).filter(pendE).map(filaE).join('')}</div>${!agHorasOcultas() && agNotaHora() ? '<p class="meta">Toca «Poner hora»: con hora se cumple más.</p>' : ''}` : ''}
     ${agHechasHtml(ordV.filter(visE).filter(it => !pendE(it)), filaE, true)}`}
     ${ordV.length > 0 && !agLs('ag-desliza') ? '<p class="meta ag-desliza" id="ag-desliza">Desliza a la derecha para completar o a la izquierda para mover. <button class="link" id="ag-desliza-ok">Entendido</button></p>' : ''}
@@ -16586,35 +16694,17 @@ function renderAg() {
   });
   { const og = agW.querySelector('#ag-reorganizar'); if (og) og.onclick = () => orgPropuestaSheet(); }
   agW.querySelector('#ag-libre-org')?.addEventListener('click', () => orgPropuestaSheet());   // 2.21.4 (S)   // 2.20.1 · con la Agenda vacía y organizada no hay botón · 2.21 (A) · «Tu día propuesto»
-  agW.querySelector('#ag-su-ciclos')?.addEventListener('change', e => suPonerHD(e.target.value));
-  agW.querySelector('[data-su-acc="horas"]')?.addEventListener('click', suHorasSheet);
-  agW.querySelector('.ag-resumen-semana')?.addEventListener('toggle', e => agMasPoner(e.target.open));   // 2.19.1 · se recuerda abierto o cerrado
+  if (!iniV) agCabeceraWire(panelAbierto);
   agW.querySelectorAll('[data-ag-categoria]').forEach(b=>b.onclick=()=>{ const it=agPorId(b.dataset.agCategoria); if(it) agCategoriaEditar(it); });
-  const tablero = agW.querySelector('.ag-tablero');
-  agW.querySelector('.ag-ver-tablero')?.addEventListener('click', () => {
-    const destino = tablero || agW.querySelector('.agc, .ag-lista, .ag-top');
-    if (!destino) return;
-    destino.tabIndex = -1;
-    destino.scrollIntoView({block:'start'});
-    destino.focus({preventScroll:true});
-  });
-  agW.querySelector('[data-ag-cerrar-dias]')?.addEventListener('click', () => agMostrarPanel(''));
-  for (const boton of agW.querySelectorAll('.ag-utiles [aria-controls]')) {
-    boton.onclick = () => agMostrarPanel(boton.getAttribute('aria-expanded') === 'true' ? '' : boton.getAttribute('aria-controls'));
-  }
   agW.querySelector('[data-ag-ver-todo]')?.addEventListener('click', () => agW.querySelector('[data-ag-pest="todo"]')?.click());
   agHorarioWire();
   for (const b of agW.querySelectorAll('[data-editar-paso]')) b.onclick = () => { const h = HT().habits.find(x => x.id === b.dataset.editarPaso); if (h) openForm(h); };
   agW.querySelectorAll('[data-ag-pest]').forEach(b => b.onclick = () => { const k = b.dataset.agPest; agPestPoner(k === 'todo' ? k : pest === 'todo' ? [k] : pest.includes(k) ? pest.filter(x => x !== k) : [...pest, k]); renderAg();   // 2.19 (P)
     const p = agW.querySelector('.ag-pest'); if (p && p.getBoundingClientRect().top <= 1) p.scrollIntoView({ block: 'start' }); agW.querySelector(`[data-ag-pest="${k}"]`)?.focus({ preventScroll: true }); });
-  agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(today()));
   agW.querySelector('.ag-editar-horas')?.addEventListener('click', () => agPanelHoras(today(), its));
   agW.querySelector('#ag-mover-lista')?.addEventListener('click', agMoverLista);
   agW.querySelector('#ag-add').onclick = () => agAddSheet('tarea');
   agW.querySelector('#ag-copy')?.addEventListener('click', agCopiarAyer);
-  agW.querySelector('#ag-man')?.addEventListener('click', () => acRevisar(diaManana()));
-  agW.querySelector('#ag-obj-add')?.addEventListener('click', () => objetivoForm());
-  agW.querySelector('#ag-metas')?.addEventListener('click', () => irA('metas'));   // 2.18 (M)
   agW.querySelectorAll('[data-chk]').forEach(b => b.onclick = () => { const it = agItems().find(x => x.id === b.dataset.chk); if (!it) return; const enSub = !!b.closest('.ag-sub'); if (b.closest('.ag-lista') && !enSub && marcaBloq('ag', it.id)) return; if (it.tipo === 'estudio' && !agHecho(it) && exPedirEj(it)) return; const cierra = agRutCerrarSi(it); if (enSub && !agHecho(it)) agCeleSubPoner(it, cierra); agMarcarYa(it, null, true); if (enSub && !cierra) marcaUlt.ag = { id: '', t: 0 }; });   // 2.17.1 (U) · con ejercicios, pregunta cuántos (como la ficha) · 2.21 (A) · con «Deshacer»
   agW.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => {
     const it = agItems().find(x => x.id === b.dataset.open);
@@ -16627,9 +16717,7 @@ function renderAg() {
   try { const pe = agW.querySelector('.ag-pest'); if (pe && pe.offsetHeight > 64) pe.classList.add('ag-pest-alta'); } catch {}   // 2.21.3 (C) v2 · pestañas en varias líneas: no se quedan fijas tapando la lista
   agW.querySelectorAll('[data-exp]').forEach(b => { b.onclick = e => { e.stopPropagation(); agAbrirFila(b.dataset.exp); };   // 2.21.3 (C) · la fila se abre ahí mismo
     if (b.getAttribute('role') === 'button') b.onkeydown = e => { if (e.target === b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); b.click(); } }; });
-  agW.querySelectorAll('[data-obj]').forEach(b => b.onclick = () => objetivoSheet(ES.objetivos.find(o => o.id === b.dataset.obj)));
-  agbMananasWire();
-  agpWire(); agdWireHoy(); agW.querySelector('#ag-rk')?.addEventListener('click', agReordenar);   // 2.24.0 (H)   // 2.17 (O)
+  agdWireHoy(); agW.querySelector('#ag-rk')?.addEventListener('click', agReordenar);   // 2.24.0 (H)   // 2.17 (O)
   agNumerar();   // 2.21.7 (R)
   agAWire(pTodo);   // 2.21 (A) · tarjeta, «Más ▾», «⋯», deslizar y mantener pulsada
   agcAgWire();   // 2.21 (K) · «Lista | Calendario» y el calendario
@@ -16881,7 +16969,7 @@ function agdRender(d) {
   if (agdDicho !== d) { agdDicho = d; const r = agdResumen(d); agdDecir(d > today() ? agmDecir(d) : `${cap(agdLbl(d))}. ${agmPasDecir(d)}${r ? ` ${r}.` : ''}`); }
   const propuesta = d > today() && !asListo(d) && !vacActiva()
     ? acPreparar(d,asFilas(d),true) : null;
-  agW.innerHTML = d > today() ? agmFuturoHtml(d,propuesta) : agdPasadoHtml(d);
+  agW.innerHTML = '<slot name="fechas"></slot>' + (d > today() ? agmFuturoHtml(d,propuesta) : agdPasadoHtml(d));
   if (propuesta) acEnlazarGuardado(agW.querySelector('.agd-fut'),propuesta,true);
   agdWire(agW);
   agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(d));
@@ -18330,13 +18418,88 @@ function agHojaCortaWire(it, cur, ok) {
 function agMenuHtml(org0, its, hayAyer, vacio = false) {
   const it = (id, t, a = '') => `<button type="button" class="ag-menu-i" ${id ? `id="${id}"` : ''} ${a}>${t}</button>`;
   return `<details class="ag-menu"><summary aria-label="Más opciones de la agenda">Más ▾</summary><div class="ag-menu-l">
-    ${org0 ? it('ag-reorganizar', 'Reorganizar el día') : ''}${its.length > 1 ? it('ag-rk', 'Reordenar el día') : ''}${hayAyer && org0 ? it('ag-copy2', 'Copiar la de ayer') : ''}
+    ${its.length ? it('ag-mover-lista','Mover actividades') : ''}${org0 ? it('ag-reorganizar', 'Reorganizar el día') : ''}${its.length > 1 ? it('ag-rk', 'Reordenar el día') : ''}${hayAyer && org0 ? it('ag-copy2', 'Copiar la de ayer') : ''}
     ${it('ag-horas', agHorasOcultas() ? 'Mostrar horas' : 'Ocultar horas', `aria-pressed="${agHorasOcultas()}"`)}${it('', 'Agendar otros días', 'data-ag-ir="ag-dias"')}${it('', 'Días anteriores', 'data-agd-antes')}${it('', 'Mover lo pendiente a…', 'data-agm-hoy')}${it('', 'Acciones constantes', 'data-ag-cons')}${it('', 'Objetivos SMART', 'data-ag-ir="ag-objs"')}${it('', 'Metas', 'data-ag-metas')}${it('', 'Mañanas protegidas', 'data-ag-ir="ag-mp-sec"')}${it('', 'La brecha', 'data-ag-ir="ag-gap"')}
   </div></details>`;
 }
+function agCabeceraHtml() {
+  const resumenSemana = agbBrechaHtml(), objs = objetivosActivos();
+  const P = planManana(), tarde = nowMin() >= 18 * 60;
+  const mananaCard = P ? `<button class="row" id="ag-man" style="border-top:1px solid var(--line)"><span class="dot" style="--c:var(--green)"></span><span class="t"><div>Mañana ya está organizado</div><small>${agVisibles(P.items).length} ${agVisibles(P.items).length === 1 ? 'cosa' : 'cosas'}${P.rana?.t ? ` · tu prioridad 1: ${esc(P.rana.t)}` : ''}${(P.items || []).some(i => i.foco) ? ' · con bloque protegido' : ''} · toca para verlo o cambiarlo</small></span><span class="tag">›</span></button>`
+    : tarde ? `<button class="row" id="ag-man" style="border-top:1px solid var(--line)"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>Deja mañana organizado · 2 min</div><small>Al despertar ya sabrás qué hacer y a qué hora: decidirlo la víspera, en frío, ayuda a cumplirlo.</small></span><span class="tag">›</span></button>` : '';
+  const opciones = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>';
+  const controles = [
+    ['semana','Semana',`<span data-ag-cuenta>${asCartel.dataset.listos || 0}/7</span>`],
+    ['sueno','Sueño',icon('luna')], ['metas','Metas',icon('estrella')], ['opciones','Opciones',opciones]
+  ];
+  return `<header class="ag-cabecera">
+    <div class="ag-accesos" role="group" aria-label="Herramientas de la agenda">
+      <button type="button" data-ag-hoy aria-pressed="true">${icon('sol')}Hoy</button>
+      ${controles.map(([id,nombre,marca]) => `<button type="button" aria-controls="ag-util-${id}" aria-expanded="false">${marca}${nombre}</button>`).join('')}
+    </div>
+    <div id="ag-util-semana" data-ag-panel hidden>
+      <slot name="fechas"></slot>
+      ${resumenSemana ? `<details class="ag-mas ag-resumen-semana"${agMasAbierto() ? ' open' : ''}><summary>Resumen de la semana</summary>${resumenSemana}</details>` : ''}
+    </div>
+    <div id="ag-util-sueno" data-ag-panel hidden><div class="ag-plan-diario">${suEstaNocheHtml(true)}</div></div>
+    <div id="ag-util-metas" data-ag-panel hidden>
+      <div class="ag-utiles">
+        <button type="button" class="link" data-mp-lista>Metas profundas</button>
+        <button type="button" aria-controls="ag-util-smart" aria-expanded="false">Objetivos SMART</button>
+      </div>
+      <div id="ag-util-smart" data-ag-panel hidden><section id="ag-objs"><h3>Objetivos SMART</h3>
+      ${objs.length ? `<div class="rows">${objs.map(o => { const d = objDias(o), pct = objPct(o); return `<button class="row ag-obj" data-obj="${esc(o.id)}"><span class="dot" style="--c:${d !== null && d < 0 ? 'var(--red)' : 'var(--accent)'}"></span><span class="t"><div>${esc(o.t)}</div><small>${o.actual} de ${o.meta} ${esc(o.unidad)}${agbRitmoCorto(o) ? ' · ' + esc(agbRitmoCorto(o)) : ''}${d !== null ? ` · ${d < 0 ? 'vencido' : d === 0 ? 'vence hoy' : `${d} días`}` : ''}</small></span><span class="tag">${pct} %</span></button>`; }).join('')}</div>` : '<p class="empty">Aún no tienes objetivos SMART.</p>'}
+      <p class="more"><button class="outline" id="ag-obj-add">+ Objetivo SMART</button>${ES.objetivos.some(o => o.hecho) ? ` · ${ES.objetivos.filter(o => o.hecho).length} cumplidos` : ''}</p>${window.mtAgendaHtml?.() || ''}</section></div>
+      <div class="ag-plan-diario">${window.csAgendaHtml?.() || ''}</div>
+    </div>
+    <div id="ag-util-opciones" data-ag-panel hidden>
+      <div class="ag-utiles">
+        ${agBotonHoraHabito()}
+        <button type="button" aria-controls="ag-util-mananas" aria-expanded="false">Mañanas protegidas</button>
+        <button type="button" class="link" data-avisos-telefono>Notificaciones</button>
+      </div>
+      <div id="ag-util-mananas" data-ag-panel hidden>${agbMananasHtml()}</div>
+    </div>
+    <div id="ag-util-dias" data-ag-panel hidden><button type="button" class="link" data-ag-cerrar-dias>Cerrar</button>${mananaCard}${agpHtml()}</div>
+  </header>`;
+}
+const agControlPanel = '.ag-accesos [aria-controls], .ag-utiles [aria-controls]';
 function agMostrarPanel(id) {
-  for (const panel of agW.querySelectorAll('[data-ag-panel]')) panel.hidden = panel.id !== id;
-  for (const boton of agW.querySelectorAll('.ag-utiles [aria-controls]')) boton.setAttribute('aria-expanded', String(boton.getAttribute('aria-controls') === id));
+  const destino = id ? agR.getElementById(id) : null;
+  agW.querySelector('[data-ag-hoy]')?.setAttribute('aria-pressed', String(!destino));
+  const consistencia = agW.querySelector('#ag-cs-hoy');
+  if (consistencia) consistencia.hidden = !!destino;
+  for (const panel of agW.querySelectorAll('[data-ag-panel]')) panel.hidden = !panel.contains(destino);
+  for (const boton of agW.querySelectorAll(agControlPanel)) {
+    boton.setAttribute('aria-expanded', String(!agR.getElementById(boton.getAttribute('aria-controls')).hidden));
+  }
+}
+function agCabeceraWire(panelAbierto) {
+  if (panelAbierto) agMostrarPanel(panelAbierto);
+  const hoy = agW.querySelector('[data-ag-hoy]');
+  hoy.onclick = () => {
+    agMostrarPanel('');
+    hoy.closest('.ag-cabecera').scrollIntoView({block:'start'});
+  };
+  for (const boton of agW.querySelectorAll(agControlPanel)) {
+    boton.onclick = () => agMostrarPanel(boton.getAttribute('aria-expanded') === 'true'
+      ? boton.closest('[data-ag-panel]')?.id : boton.getAttribute('aria-controls'));
+  }
+  agW.querySelector('[data-ag-cerrar-dias]').onclick = () => agMostrarPanel('');
+  agW.querySelector('#ag-su-ciclos').onchange = e => suPonerHD(e.target.value);
+  agW.querySelector('[data-su-acc="horas"]').onclick = suHorasSheet;
+  for (const b of agW.querySelectorAll('[data-su-hora]')) b.onclick = () => {
+    suHorasSheet();
+    $('#su-h-' + b.dataset.suHora)?.focus();
+  };
+  agW.querySelector('.ag-resumen-semana')?.addEventListener('toggle', e => agMasPoner(e.target.open));
+  agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(today()));
+  agW.querySelector('#ag-man')?.addEventListener('click', () => acRevisar(diaManana()));
+  agW.querySelector('#ag-obj-add')?.addEventListener('click', () => objetivoForm());
+  agW.querySelector('#ag-metas')?.addEventListener('click', () => irA('metas'));   // 2.18 (M)
+  agW.querySelectorAll('[data-obj]').forEach(b => b.onclick = () => objetivoSheet(ES.objetivos.find(o => o.id === b.dataset.obj)));
+  agbMananasWire();
+  agpWire();
 }
 function agIrA(id) {
   const el = agW.querySelector('#' + id), panel = el?.closest('[data-ag-panel]');
@@ -18470,12 +18633,74 @@ function agPendientesFila(row) {
   const grupo = row.dataset.rut ? agRutGrupos(agRutItems(row.dataset.rut)).de.get(row.dataset.id)?.ms || [] : [agPorId(row.dataset.sub || row.dataset.id)];
   return grupo.filter(it => it && !agHecho(it) && !agSaltado(it) && !['bt','evento','plan','examen'].includes(it.tipo));
 }
-function agHorarioGrupo(pendientes, hora) {
+function agMinFila(row, pendientes) {
+  return row.dataset.rut ? agTramoRutina(row.dataset.rut, pendientes).min : agMinDe(pendientes[0]);
+}
+// Acortar quita primero los huecos. Si no basta, reparte los minutos
+// proporcionalmente, reservando al menos uno para cada paso de esta fecha.
+function rutinaEnIntervalo(pasos, hora, min) {
+  if (min < pasos.length) return { error:`Reserva al menos ${pasos.length} min, uno por paso.` };
+  if (toMin(hora) + min >= 1440) return { error:'La rutina debe terminar antes de medianoche.' };
+  if (min > 720) return { error:'La rutina puede durar hasta 12 horas.' };
+  const total = pasos.reduce((s,it) => s + agMinDe(it),0);
+  let peso = total, quedan = min, margen = Math.max(0,min-total), cursor = 0;
+  const filas = pasos.map((it,i) => {
+    const dur = agMinDe(it), otros = pasos.length - i - 1;
+    const m = min >= total ? dur : Math.max(1,Math.min(quedan-otros,Math.round(dur*quedan/peso)));
+    const origen = it.h && pasos[0].h ? toMin(it.h) - toMin(pasos[0].h) : 0;
+    const hueco = Math.min(margen,Math.max(0,origen-cursor));
+    const h = horaFinBloque(hora,cursor+hueco);
+    cursor += hueco+m; margen -= hueco; peso -= dur; quedan -= m;
+    return { ...it, h, min:m };
+  });
+  const nota = min < total ? `Solo para este día, los pasos durarán ${filas.map(f => f.min).join(' · ')} min, en orden.` :
+    cursor < min ? `Quedan ${min-cursor} min libres al final.` : '';
+  return { filas, nota };
+}
+function agHorarioGrupo(row, pendientes, hora, min = agMinFila(row,pendientes)) {
+  const rid = row.dataset.rut, dia = today();
+  if (!pendientes.length) return false;
+  if (rid && hora) {
+    const datos = rutinaDiaDatos(rid,dia);
+    if (!datos?.filas.length) { toast('La rutina cambió. Vuelve a abrirla.'); return false; }
+    // Los pasos hechos conservan su hora. Al mover los demás conservamos
+    // sus duraciones y los descansos entre ellos, también al arrastrar.
+    const reparto = rutinaEnIntervalo(pendientes,hora,min);
+    if (reparto.error) { toast(reparto.error); return false; }
+    const inicio = pendientes[0].ref === datos.filas[0].id ? hora : datos.inicio;
+    const por = new Map(reparto.filas.map(it => [it.ref,it]));
+    const filas = datos.filas.map(f => {
+      const it = por.get(f.id);
+      return it ? { ...f, min:it.min, h:it.h } : f;
+    });
+    const calculo = rutinaDiaCalcular(inicio, filas);
+    if (!calculo.ok || calculo.filas.find(f=>f.id===pendientes[0].ref)?.h !== hora) {
+      toast(calculo.error || 'Elige una hora posterior a los pasos ya completados.'); return false;
+    }
+    const res = rutinaDiaGuardar(rid,dia,inicio,horaFinBloque(hora,min),filas);
+    if (!res.ok) { toast(res.error); return false; }
+    return true;
+  }
+  if (rid && !hora && rutinaDiaConHorario(pendientes[0].ref,dia)) {
+    // Al llevarla a «Sin hora» no debe reaparecer el intervalo anterior.
+    const posiciones = cdDatos().dias[dia] || {};
+    for (const it of pendientes) {
+      const pos = posiciones['hab:' + it.ref];
+      if (pos?.h) { delete pos.h; pos.m = Math.max(Date.now(),pos.m + 1); }
+    }
+    cxPosVolver(dia,'rutina:' + rid,null);
+  }
+  if (row.dataset.sub && rutinaDiaConHorario(pendientes[0].ref,dia)) {
+    const res = rutinaDiaAjustar(pendientes[0].ref,dia,{h:hora});
+    if (!res?.ok) { toast(res?.error || 'Revisa la rutina.'); return false; }
+    return true;
+  }
   let minuto = hora ? toMin(hora) : 0;
   for (const it of pendientes) {
     agCambiarHorario(it, hora ? minToHm(minuto % 1440) : '', agMinDe(it));
     minuto += agMinDe(it);
   }
+  return true;
 }
 function agMoverPorFranja(form) {
   const row = form.closest('.ag-sub,.ag-it'), dia = today(), actual = agFranja(form.elements.inicio.defaultValue);
@@ -18498,7 +18723,8 @@ function agMoverPorFranja(form) {
   editor.onsubmit = e => {
     e.preventDefault();
     if (dia === today() && agFranja(hora.value) === franja) {
-      agHorarioGrupo(agPendientesFila(row),hora.value); guardar();
+      if (!agHorarioGrupo(row,agPendientesFila(row),hora.value)) return;
+      guardar();
     }
     closeSheet(); renderE(); renderAg();
     agW.querySelector(`.ag-tablero [aria-label="${franja}"]`)?.scrollIntoView({block:'nearest'});
@@ -18519,8 +18745,8 @@ function agSoltarFranja(row, seccion, destino) {
   const pendientes = agPendientesFila(row);
   if (!pendientes.length) { toast('La hora de esta actividad es fija.'); return; }
   const vecinos = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row);
-  const hora = agHoraDelHueco(seccion,vecinos,destino,pendientes.reduce((n,it) => n + agMinDe(it),0));
-  agHorarioGrupo(pendientes,hora);
+  const hora = agHoraDelHueco(seccion,vecinos,destino,agMinFila(row,pendientes));
+  if (!agHorarioGrupo(row,pendientes,hora)) return;
   const filaId = r => r.dataset.rut ? 'rut:' + r.dataset.rut : r.dataset.id;
   const ids = [...seccion.querySelectorAll('.ag-it')].filter(r => r !== row).map(filaId);
   ids.splice(destino,0,filaId(row));
@@ -18566,7 +18792,7 @@ function enlazarOrdenVisual(cont, selector, id, grupo, guardarOrden, soltarFranj
     const tablero = cont.closest('.ag-tablero');
     const pendientes = cruza ? agPendientesFila(r) : [];
     if (cruza && !pendientes.length) { toast('La hora de esta actividad es fija.'); return false; }
-    const duracion = pendientes.reduce((n,it) => n + agMinDe(it),0);
+    const duracion = cruza ? agMinFila(r,pendientes) : 0;
     const flotante = document.createElement('div'), etiqueta = document.createElement('small');
     if (tablero) {
       flotante.className = 'ag-tarjeta-arrastre';
@@ -18856,12 +19082,13 @@ function agRutGoHtml(r) {
     return `<button type="button" class="ag-rut-go" data-cad="rutina:${esc(r)}">▶ Empezar la rutina${n > 1 ? ` · ${n} hábitos` : ''}</button>`;
   } catch { return ''; }
 }
-// La fila de la rutina: en reposo, nombre, «Rutina · 2 de 4», la casilla (vacía, a medias o llena) y la hora del primero; abierta, sus hábitos.
+// La fila muestra el intervalo de los pasos pendientes. Al abrirla se edita cada uno.
 function agRutFilaHtml(g, cadM, its, now, pTodo) {
   const ms = g.ms, n = ms.length, hc = ms.filter(x => agHecho(x)).length, ok = hc === n, L = ms[0], k = 'rut:' + g.r, ab = agAbre === k;
   // (v2) La hora de la fila es la del primero que falta (si el primero ya está hecho, la del siguiente), y va en ámbar si alguno que falta
   //      ya pasó su hora (2.19.8: ese resta XP; la fila cerrada lo dice igual que lo decía cada fila en 2.21.2).
   const P = agRutPrimPend(g) || L, tardeDe = x => !agHecho(x) && !agSaltado(x) && /^\d\d:\d\d$/.test(x.h || '') && toMin(x.h) + (x.min || 30) < now, tarde = ms.some(tardeDe);
+  const tramo = agTramoRutina(g.r,ok ? ms : ms.filter(x => !agHecho(x) && !agSaltado(x)));
   const corre = ms.find(x => !agHecho(x) && tempDe(x.id));
   const visuales = hbVisuales(g.r), indice = new Map(visuales.map((h, i) => [h.id, i]));
   const sub = it => {
@@ -18874,7 +19101,7 @@ function agRutFilaHtml(g, cadM, its, now, pTodo) {
   };
   return `<div ${agColorFila(L,g.r)} class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}">${agRkHtml(L,its)}<button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
       <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${nombreConDuracionHtml(g.n,ms.reduce((m,it) => m + agMinDe(it),0))}</div><small>${agOrigen(L,'Rutina',true)} · ${hc} de ${n}</small></div>${ab ? '' : agContexto(ms)}<div class="ag-fila-controles">${!ab && !ok && (corre || agRutPrimPend(g)) ? agPildoraHtml(corre || P, false, false) : ''}
-      ${asaVisual(g.n)}<button type="button" class="link" data-rutina-editar="${esc(g.r)}" data-rutina-dia="${today()}" aria-label="Editar rutina ${esc(g.n)}">Editar rutina</button>${view === 'iniciativas' || agcVista() === 'cal' ? agTagHtml(P, P === L ? cadM : null, tarde) : agHorarioFila(P, g.n, false)}</div>${ab ? `<div class="ag-ex ag-rut-ex"><div class="ag-subs" role="group" aria-label="Hábitos de ${esc(g.n)}">${ms.slice().sort((a,b) => indice.get(a.ref) - indice.get(b.ref)).map(sub).join('')}</div>${ok ? '' : agRutGoHtml(g.r)}</div>` : ''}</div>`;
+      ${asaVisual(g.n)}<button type="button" class="link" data-rutina-editar="${esc(g.r)}" data-rutina-dia="${today()}" aria-label="Editar rutina ${esc(g.n)}">Editar rutina</button>${view === 'iniciativas' || agcVista() === 'cal' ? agTagHtml(P, P === L ? cadM : null, tarde) : agHorarioFila(P, g.n, tramo)}</div>${ab ? `<div class="ag-ex ag-rut-ex"><div class="ag-subs" role="group" aria-label="Hábitos de ${esc(g.n)}">${ms.slice().sort((a,b) => indice.get(a.ref) - indice.get(b.ref)).map(sub).join('')}</div>${ok ? '' : agRutGoHtml(g.r)}</div>` : ''}</div>`;
 }
 // (v2) El primero de la rutina que falta (ni hecho ni «hoy no»); null si no falta ninguno. Su hora es la de la fila.
 // La fila de una rutina cuyo primero ya está hecho se coloca a la hora del siguiente que falta (lo demás no se mueve).
@@ -19195,7 +19422,20 @@ window.agFoco = { ahora: () => agFocoAhora(), siguiente: () => agFocoSiguiente()
   .ag-ahora-b button { flex: 0 1 auto; min-width: 44px; min-height: 44px; border-radius: 999px; font-weight: 600; padding: 0 12px; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ag-ahora-d { margin: 6px 0 0 18px; font-size: .86rem; color: var(--muted); overflow-wrap: anywhere; }
   .ag-ahora-add { min-height: 44px; padding: 0 6px; }
-  .ag-av { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 6px; } .ag-av-m { flex: 1; min-width: 0; }
+  .ag-av {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;margin:0 0 6px;}
+  .ag-av-m {flex:1 0 100%;min-width:0;}
+  .ag-av-m .meter {flex-wrap:wrap;gap:2px 8px;}
+  .ag-av > .link {min-height:44px;color:var(--text);font-size:.92rem;}
+  .ag-av #ag-add {background:var(--text);color:var(--bg);padding:6px 12px;border-radius:12px;font-weight:650;}
+  .ag-av .ag-editar-horas {margin:0;padding-inline:9px;}
+  .ag-lista .ag-pest {gap:5px;}
+  .ag-lista .ag-pest .chip {padding-inline:9px;font-size:.86rem;}
+  .ag-lista .ag-pest .chip small {margin-left:2px;}
+  @media(max-width:359px) {
+    .ag-lista .ag-pest .chip {padding-inline:6px;font-size:.81rem;}
+    .ag-av .ag-editar-horas {padding-inline:6px;}
+  }
+  .ag-av .ag-menu-l {max-width:calc(100vw - 42px);}
   .ag-menu { position: relative; flex: none; }
   .ag-menu > summary { list-style: none; cursor: pointer; min-height: 44px; min-width: 44px; display: flex; align-items: center; padding: 0 4px 0 8px; font-weight: 600; font-size: .92rem; color: var(--text); }
   .ag-menu > summary::-webkit-details-marker { display: none; }
@@ -28231,9 +28471,14 @@ function suEstaNocheHtml(enAgenda = false) {
   if (enAgenda) {
     const opciones = suVentanas('A', P.W, D);
     return `<section class="su-card su-noche" aria-label="Ciclos de sueño"><h3>Ciclos de sueño</h3>
-      <div class="ag-su-horas"><span>Dormir <strong>${esc(suH(P.hd))}</strong></span><span>Despertar <strong>${esc(suH(P.W))}</strong></span></div>
+      <div class="ag-su-horas">
+        <button type="button" data-su-hora="fin">Dejar actividades<strong>${D.finJornada ? horaO(D.finJornada) : 'Elegir hora'}</strong></button>
+        <button type="button" data-su-hora="hd">Acostarse<strong>${horaO(P.hd)}</strong></button>
+        ${D.ocultar ? '' : `<span>Dormir (aprox.)<strong>${P.sueno > 0 ? horaO(suDeMin(suMin(P.hd) + D.latencia)) : '—'}</strong></span>`}
+        <button type="button" data-su-hora="w">Despertar<strong>${horaO(P.W)}</strong></button>
+      </div>
       ${est && !D.ocultar ? `<p class="meta">${est.ciclos} · ${est.duracion}</p>` : ''}
-      <label>Planificar hora de dormir por ciclos<select id="ag-su-ciclos"><option value="">Elegir horario</option>${opciones.map(r => `<option value="${r.centro}"${P.hd === r.centro ? ' selected' : ''}>${r.n} ciclos · ${suDur(r.sueno)} · ${esc(suH(r.centro))}</option>`).join('')}</select></label>
+      <label>Elegir cuándo acostarse por ciclos<select id="ag-su-ciclos"><option value="">Elegir horario</option>${opciones.map(r => `<option value="${r.centro}"${P.hd === r.centro ? ' selected' : ''}>${r.n} ciclos · ${suDur(r.sueno)} · ${esc(suH(r.centro))}</option>`).join('')}</select></label>
       ${D.cierreOn ? `<p class="meta">Cierre con justificación · ${horaO(D.finJornada)}</p>` : ''}
       <button type="button" class="link" data-su-acc="horas">Editar horario</button>
       <button type="button" class="link" data-historial-nocturno>Registros tardíos</button></section>`;
@@ -28445,11 +28690,11 @@ function suOtraSheet() {
 function suHorasSheet() {
   const D = suD(), P = suPlan(D);
   showSheet(`${SU_SH_CSS}<div class="su-sh"><h2>Horario de sueño</h2>
-    <div class="su-f"><label for="su-h-fin">Fin de la jornada</label><input type="time" id="su-h-fin" value="${esc(D.finJornada || '')}"></div>
+    <div class="su-f"><label for="su-h-fin">Dejar de hacer actividades</label><input type="time" id="su-h-fin" value="${esc(D.finJornada || '')}"></div>
     <label class="su-tg"><span>Pedir justificación al cerrar la jornada</span><input type="checkbox" role="switch" id="su-h-cierre" aria-describedby="su-h-cierre-nota"${D.cierreOn ? ' checked' : ''}></label>
     <p class="meta" id="su-h-cierre-nota" aria-live="polite"></p>
     <div class="su-f"><label for="su-h-rutina">Inicio de la rutina nocturna</label><input type="time" id="su-h-rutina" value="${esc(D.rutinaNocturna || '')}"></div>
-    <div class="su-f"><label for="su-h-hd">A dormir</label><input type="time" id="su-h-hd" value="${esc(P.hd)}"></div>
+    <div class="su-f"><label for="su-h-hd">Acostarse</label><input type="time" id="su-h-hd" value="${esc(P.hd)}"></div>
     <div class="su-f"><label for="su-h-w">Despertar</label><input type="time" id="su-h-w" value="${esc(P.W)}"></div>
     <p class="su-pre" id="su-h-pre" aria-live="polite"></p>
     <p class="meta">La estimación descuenta ${D.latencia} min para conciliar el sueño y supone que duermes de corrido. Los ciclos suelen durar entre 80 y 100 min.</p>
@@ -28857,38 +29102,139 @@ function qaParse(texto, o = {}) {
 
 // ---------- B2 · La hoja «Añadir».
 var qaEst = { over: {}, txt: '', ed: '', tipo0: '' };
-const QA_TIPO = { libre: 'Otra cosa', tarea: 'Tarea', habito: 'Hábito nuevo' };
+const QA_TIPO = { libre: 'Otra cosa', tarea: 'Tarea', habito: 'Hábito nuevo', estudio: 'Estudio' };
+// Solo en esta pestaña. Atrás y Cerrar conservan lo escrito, sin crear una actividad.
+const qaClave = tipo => claveCuenta('qa-borrador-' + (tipo || 'agenda'));
+function qaRecuperar(tipo, texto) {
+  const clave = qaClave(tipo);
+  if (!texto) try {
+    const b = JSON.parse(sessionStorage.getItem(clave));
+    if (typeof b?.txt === 'string' && b.txt.trim() && b.over && typeof b.over === 'object') {
+      if (b.over.fecha < today()) delete b.over.fecha;
+      return { clave, tipo0:tipo, txt:b.txt, over:b.over, ed:b.ed || '' };
+    }
+  } catch {}
+  return { clave, tipo0:tipo, txt:String(texto || ''), over:tipo ? {tipo} : {}, ed:'' };
+}
+function qaBorrador(descartar = false) {
+  const {clave,tipo0,txt,over,ed} = qaEst;
+  if (clave !== qaClave(tipo0)) return;
+  try {
+    if (descartar || !txt.trim()) sessionStorage.removeItem(clave);
+    else sessionStorage.setItem(clave, JSON.stringify({txt,over,ed}));
+  } catch {}
+}
 function qaRutDe(h) { const rid = h ? hbRutDe(h) : ''; return rid ? HT().habits.find(x => x && x.id === rid) || null : null; }
 function qaDiaTxt(f) { const t = today(); return f === t ? 'Hoy' : f === agpDia(t, 1) ? 'Mañana' : f === agpDia(t, 2) ? 'Pasado mañana' : cap(agpFecha(f)); }
 function qaDiasTxt(ds) { const d = [...(ds || [])].sort().join(''); return d === '0123456' ? 'cada día' : d === '01234' ? 'de lunes a viernes' : d === '56' ? 'fines de semana' : (ds || []).map(i => ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'][i]).join(', '); }
 function qaLeer() { return qaParse(qaEst.txt, { over: qaEst.over }); }
+const qaMinutos = r => r.min || (r.tipo === 'estudio' ? 30 : AG_MIN[r.tipo] || 25);
+function qaVolver() {
+  const boton = sheet.open && $('#aa-volver');
+  if (!boton) return false;
+  boton.click();
+  return true;
+}
+sheet.addEventListener('cancel', e => { if (e.cancelable && qaVolver()) e.preventDefault(); });
+function qaAltaFutura(tipo, d) {
+  const fecha = $('#sheet-body .aa-cab')?.dataset.qaFecha;
+  if (!fecha) return false;
+  qaGuardar({tipo, fecha, t:d.titulo, h:d.hora, min:d.min, cat:d.cat, exito:d.exito, iden:d.iden, bt:d.bt});
+  return true;
+}
+// Al abrir una ficha más completa se conservan el borrador y la ruta para volver al «+».
+function qaEnlazarAlta(tipo, flujo) {
+  const {rapido, datos:r, anteriores} = flujo;
+  const b = $('#sheet-body'), cab = b.querySelector('.aa-cab');
+  if (!cab) return;
+  b.querySelector('#aa-tipos').onchange = e => {
+    anteriores.push(tipo);
+    agAddSheet(e.target.value,flujo);
+  };
+  if (rapido) {
+    cab.dataset.qaOrigen = '1';
+    if (r.fecha > today() && (tipo === 'libre' || tipo === 'tarea')) {
+      cab.dataset.qaFecha = r.fecha;
+      b.querySelector(tipo === 'tarea' ? '#aa-crear' : '#aa-ok').textContent = 'Añadir · ' + qaDiaTxt(r.fecha);
+    }
+    if (QA_TIPO[tipo]) qaEst.over.tipo = tipo;
+    qaBorrador();
+  }
+  if (rapido || anteriores.length) {
+    const volver = document.createElement('button');
+    volver.type = 'button'; volver.id = 'aa-volver'; volver.className = 'link';
+    volver.textContent = '‹ Atrás'; volver.setAttribute('aria-label','Atrás');
+    volver.onclick = () => anteriores.length ? agAddSheet(anteriores.pop(),flujo) : qaSheet({tipo:qaEst.tipo0,volver:true});
+    cab.prepend(volver);
+  }
+  b.scrollTop = sheet.scrollTop = 0;
+  const prefijo = {estudio:'ae', tarea:'at', libre:'al', cons:'cf'}[tipo];
+  if (!prefijo) return;
+  const titulo = b.querySelector(`#${prefijo}-n,#${prefijo}-t`);
+  const inicio = b.querySelector('#' + prefijo + '-h'), fin = b.querySelector('#' + prefijo + '-fin');
+  if (!titulo || !inicio || !fin) return;
+  if (r.t) {
+    titulo.value = r.t;
+    const mas = titulo.closest('details');
+    if (mas) mas.open = true;
+  }
+  if (r.h) {
+    inicio.value = r.h;
+    inicio.dispatchEvent(new Event('input',{bubbles:true}));
+    if (r.min) {
+      fin.value = horaFinBloque(r.h,r.min);
+      fin.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  }
+  const conservar = e => {
+    if (e.target === titulo) {
+      r.t = titulo.value;
+      if (rapido) qaEst.txt = titulo.value;
+    }
+    if (e.target === inicio || e.target === fin) {
+      r.h = inicio.value;
+      const m = duracionIntervalo(inicio.value,fin.value);
+      if (inicio.value && fin.value && m > 0 && m <= 720) r.min = m;
+      if (rapido) qaEst.ed = 'hora';
+    }
+    if (rapido) {
+      Object.assign(qaEst.over, { h:r.h, min:r.min, fecha:r.fecha });
+      qaBorrador();
+    }
+  };
+  for (const campo of [titulo,inicio,fin]) for (const ev of ['input','change']) campo.addEventListener(ev,conservar);
+}
 // La vista previa: cada parte es un chip que se toca para cambiar.
 function qaPrevHtml(r) {
   if (!r.t) {   // con la señal ya dicha, la vista previa explica qué falta (y «Añadir» no se queda mudo)
     const sn = r.senal ? r.senal.toLowerCase() : r.tras ? r.tras.nombre : '';
     return sn ? `<p class="qa-l qa-vacio">Escribe qué hacer después de ${esc(sn)}. Por ejemplo: «después de ${esc(sn)}, leer 10 min».</p>` : '<p class="qa-l qa-vacio">Escribe qué y, si quieres, cuándo.</p>';
   }
-  const c = (k, txt) => `<button type="button" class="qa-c" data-qc="${k}">${esc(txt)}</button>`, sep = '<span class="qa-s"> · </span>';
+  const c = (k, txt) => `<button type="button" class="qa-c" data-qc="${k}" ${k === 'dias' ? '' : `aria-controls="qa-ed" aria-expanded="${k === qaEst.ed}"`}>${esc(txt)}</button>`, sep = '<span class="qa-s"> · </span>';
   let linea = '', mas = [];
   if (r.tipo === 'habito') {
     const rut = r.tras ? qaRutDe(r.tras) : null;
     linea = c('tipo', rut ? `Hábito nuevo en ${rut.nombre}` : 'Hábito nuevo') + (r.tras ? sep + c('tras', `después de ${r.tras.nombre}`) : '') + (r.tras ? '' : sep + c('dias', qaDiasTxt(r.dias)) + (r.h ? sep + c('hora', fmtHora(r.h)) : '')) + (r.min ? sep + c('min', fmtMin(r.min)) : '');
     if (!r.tras) { if (!r.h) mas.push(c('hora', '+ hora')); mas.push(c('tras', '+ después de un hábito')); }
   } else {
-    linea = c('tipo', QA_TIPO[r.tipo]) + sep + c('dia', qaDiaTxt(r.fecha)) + (r.h ? ' ' + c('hora', fmtHora(r.h)) : '') + (r.min ? sep + c('min', fmtMin(r.min)) : '') + (r.cat && window.cat?.nombre?.(r.cat) ? sep + `<span class="qa-cat">${esc(window.cat.nombre(r.cat))}</span>` : '');
-    if (!r.h) mas.push(c('hora', '+ hora')); if (!r.min) mas.push(c('min', '+ duración'));
+    linea = c('tipo', QA_TIPO[r.tipo]) + sep + c('dia', qaDiaTxt(r.fecha)) + (r.tipo !== 'estudio' && r.cat && window.cat?.nombre?.(r.cat) ? sep + `<span class="qa-cat">${esc(window.cat.nombre(r.cat))}</span>` : '');
+    mas.push(c('hora', r.h ? fmtHora(r.h) : '+ hora'), c('min', r.min ? fmtMin(r.min) : '+ duración'));
   }
   const nota = r.tras && r.tipo === 'habito' ? `<p class="meta qa-nota">Va justo después de «${esc(r.tras.nombre)}», sin hora propia: solo el primero de la rutina la lleva.</p>`
     : r.senal ? `<p class="meta qa-nota">Señal: «Después de ${esc(r.senal.toLowerCase())}».</p>` : '';
   const cands = r.cands.length > 1 ? `<p class="meta qa-nota">Hay varios con ese nombre. ¿Después de cuál?</p><div class="chips">${r.cands.map(h => { const ru = qaRutDe(h); return `<button type="button" class="chip${r.tras && r.tras.id === h.id ? ' on' : ''}" data-qtras="${esc(h.id)}">${esc(h.nombre)}${ru ? ` · ${esc(ru.nombre)}` : ''}</button>`; }).join('')}</div>` : '';
-  return `<p class="qa-t">${esc(r.t)}</p><p class="qa-l">${linea}</p>${nota}${cands}${mas.length ? `<div class="qa-mas">${mas.join('')}</div>` : ''}`;
+  const titulo = r.t === qaEst.txt.trim() ? '' : `<p class="qa-t">${esc(r.t)}</p>`;
+  return `${titulo}<p class="qa-l">${linea}</p>${nota}${cands}${mas.length ? `<div class="qa-mas">${mas.join('')}</div>` : ''}`;
 }
 // El editor de un chip (hora, día, «después de»), debajo de la vista previa.
 function qaEdHtml(r) {
   const k = qaEst.ed; if (!k) return '';
-  if (k === 'hora') return `<div class="qa-ed-b"><input type="time" id="qa-h" value="${esc(r.h || '')}" aria-label="Hora de inicio">${campoFin('qa-fin',r.h,r.min || AG_MIN[r.tipo] || 25)}<div class="chips">${FRANJAS.map(([n, h]) => `<button type="button" class="chip${r.h === h ? ' on' : ''}" data-qh="${h}">${n} ${fmtHora(h)}</button>`).join('')}<button type="button" class="chip" data-qh="">Sin hora</button></div></div>`;
+  if (k === 'hora') return `<div class="qa-ed-b">
+    <div class="qa-horas"><label>Hora de inicio<input type="time" id="qa-h" value="${esc(r.h || '')}"></label>
+      ${campoFin('qa-fin',r.h,qaMinutos(r))}</div>
+    <div class="chips">${FRANJAS.map(([n,h]) => `<button type="button" class="chip${r.h === h ? ' on' : ''}" data-qh="${h}">${n} ${fmtHora(h)}</button>`).join('')}<button type="button" class="chip" data-qh="">Sin hora</button></div></div>`;
   if (k === 'min') return `<div class="qa-ed-b"><p class="meta" style="margin:0">Tiempo máximo</p><div class="chips">${[5, 10, 15, 25, 45, 60].map(m => `<button type="button" class="chip${r.min === m ? ' on' : ''}" data-qm="${m}">${m} min</button>`).join('')}</div><input type="number" id="qa-m" inputmode="numeric" min="1" max="720" step="1" placeholder="Otro: minutos" aria-label="Tiempo máximo en minutos" style="max-width:160px"></div>`;   // 2.21 (G)
-  if (k === 'tipo') return `<div class="qa-seleccion">${[['tarea','Tarea'],['habito','Hábito'],['libre','Otra cosa']].map(([v,n]) => `<button type="button" aria-pressed="${v===r.tipo}" data-qa-elegir="${v}">${n}</button>`).join('')}</div>`;
+  if (k === 'tipo') return `<div class="qa-seleccion">${[['tarea','Tarea'],['habito','Hábito'],['estudio','Estudio'],['libre','Otra cosa']].map(([v,n]) => `<button type="button" aria-pressed="${v===r.tipo}" data-qa-elegir="${v}">${n}</button>`).join('')}</div>`;
   if (k === 'dia') return `<div class="qa-ed-b"><div class="qa-seleccion"><button data-qa-dia="0">Hoy</button><button data-qa-dia="1">Mañana</button></div><input type="date" id="qa-f" min="${today()}" max="${agpDia(today(), 365)}" value="${esc(r.fecha)}" aria-label="Día"></div>`;
   if (k === 'tras') {
     const hs = HT().habits.filter(h => h && !h.rutina && mpVigente(h, r.fecha));
@@ -28896,32 +29242,56 @@ function qaEdHtml(r) {
   }
   return '';
 }
-function qaPintar() {
+function qaPintar(repintarEditor = true) {
   const b = $('#sheet-body'), pv = b?.querySelector('#qa-prev'); if (!pv) return;
   const r = qaLeer(); pv.innerHTML = qaPrevHtml(r);
-  const ed = b.querySelector('#qa-ed'); if (ed) ed.innerHTML = qaEdHtml(r);
+  const ed = b.querySelector('#qa-ed');
+  if (repintarEditor) ed.innerHTML = qaEdHtml(r);
+  if (repintarEditor && qaEst.ed === 'min') ed.querySelector('#qa-m').value = r.min || '';
+  if (qaEst.ed === 'hora') {
+    ed.querySelector('#qa-fin').disabled = !r.h;
+    for (const c of ed.querySelectorAll('[data-qh]')) c.classList.toggle('on', c.dataset.qh === r.h);
+  }
+  b.querySelector('#qa-in').toggleAttribute('data-hecho-sucio', !!r.t);
+  b.querySelector('#qa-descartar').hidden = !qaEst.txt.trim();
   const ok = b.querySelector('#qa-ok'); if (ok) ok.disabled = !r.t;
+  qaBorrador();
 }
 function qaSheet(o = {}) {
   const tipo = o.tipo || (view === 'tareas' ? 'tarea' : view === 'hoy' ? 'habito' : '');
-  qaEst = { over: tipo ? { tipo } : {}, txt: String(o.texto || ''), ed: '', tipo0: tipo };
-  showSheet(`<h2>Añadir</h2>
+  if (!o.volver || qaEst.clave !== qaClave(tipo)) qaEst = qaRecuperar(tipo, o.texto);
+  showSheet(`<div class="qa-cab"><h2>Añadir</h2><button type="button" class="link" id="qa-x" aria-label="Atrás">‹ Atrás</button></div>
+    <div class="qa-tipos-b" id="qa-tipos" role="group" aria-label="Qué quieres añadir">
+      ${[['tarea','Tarea'],['estudio','Estudio'],['habito','Hábito'],['ini','Iniciativa'],['libre','Otra cosa'],['cons','Constante']].map(([k,n]) =>
+        `<button type="button" data-qa-tipo="${k}">${n}</button>`).join('')}
+    </div>
     <input id="qa-in" class="qa-in" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" maxlength="160" placeholder="Ej. Leer 20 min hoy a las 7" aria-label="Qué y cuándo" value="${esc(qaEst.txt)}">
     <div id="qa-prev" class="qa-prev" aria-live="polite"></div>
     <div id="qa-ed" class="qa-ed"></div>
     <button class="primary qa-ok" id="qa-ok">Añadir</button>
-    <details class="qa-tipos" id="qa-tipos"><summary>Más formas de añadir</summary>
-      <div class="qa-tipos-b"><button type="button" class="outline" data-qa-tipo="habito">Hábito</button><button type="button" class="outline" data-qa-tipo="tarea">Tarea</button><button type="button" class="outline" data-qa-tipo="ini">Iniciativa</button><button type="button" class="outline" data-qa-tipo="libre">Otra cosa</button><button type="button" class="outline" data-qa-tipo="cons">Constante</button></div>
-      <button type="button" class="link" id="qa-form-hab">Hábito nuevo con todos los campos</button></details>
-    <div class="actions"><button class="link" id="qa-x">Cerrar</button></div>`);
+    <div class="actions"><button type="button" class="link" id="qa-descartar">Descartar borrador</button></div>`);
   const b = $('#sheet-body'), inp = b.querySelector('#qa-in');
+  b.querySelector('.hecho-bar')?.prepend(b.querySelector('.qa-cab'));
   qaPintar();
-  inp.addEventListener('input', () => { qaEst.txt = inp.value; qaPintar(); });
+  inp.addEventListener('input', () => { qaEst.txt = inp.value; if (!inp.value.trim()) { qaEst.over = tipo ? {tipo} : {}; qaEst.ed = ''; } qaPintar(); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); qaOk(); } });
   b.querySelector('#qa-ok').onclick = () => qaOk();
   b.querySelector('#qa-x').onclick = closeSheet;
-  b.querySelector('#qa-form-hab').onclick = () => { closeSheet(); if (!window.enfNoEstrenar?.(() => openForm())) openForm(); };
-  b.querySelectorAll('[data-qa-tipo]').forEach(x => x.onclick = () => agAddSheet(x.dataset.qaTipo));
+  b.querySelector('#qa-descartar').onclick = () => {
+    qaBorrador(true);
+    qaEst = qaRecuperar(tipo);
+    inp.value = '';
+    qaPintar();
+    inp.focus();
+  };
+  b.querySelectorAll('[data-qa-tipo]').forEach(x => x.onclick = () => {
+    if (x.dataset.qaTipo !== 'habito') return agAddSheet(x.dataset.qaTipo);
+    // Un hábito se abre en su formulario, no en el selector de tareas de la agenda.
+    const r = qaLeer();
+    if (r.t) return qaHabito({...r, tipo:'habito'});
+    closeSheet();
+    if (!window.enfNoEstrenar?.(() => openForm())) openForm();
+  });
   b.querySelector('#qa-prev').addEventListener('click', e => {
     const t = e.target.closest('[data-qtras]'); if (t) { qaEst.over.tras = t.dataset.qtras; qaPintar(); return; }
     const c = e.target.closest('[data-qc]'); if (!c) return;
@@ -28938,27 +29308,68 @@ function qaSheet(o = {}) {
     else qaEst.over.fecha = agpDia(today(), +eleccion.dataset.qaDia);
     qaEst.ed = ''; qaPintar();
   });
-  b.querySelector('#qa-ed').addEventListener('click', e => { const h = e.target.closest('[data-qh]'); if (h) { qaEst.over.h = h.dataset.qh; qaEst.ed = ''; qaPintar(); } });
+  b.querySelector('#qa-ed').addEventListener('click', e => {
+    const h = e.target.closest('[data-qh]');
+    if (!h) return;
+    const inicio = b.querySelector('#qa-h');
+    inicio.value = h.dataset.qh;
+    inicio.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   b.querySelector('#qa-ed').addEventListener('click', e => { const m = e.target.closest('[data-qm]'); if (m) { qaEst.over.min = +m.dataset.qm; qaEst.ed = ''; qaPintar(); } });   // 2.21 (G)
+  // Mantener los nodos durante la edición evita cerrar el selector del teléfono o perder el foco.
+  const intervalo = e => {
+    const campo = e.target;
+    if (campo.id === 'qa-h') {
+      qaEst.over.h = campo.value;
+      const r = qaLeer(), fin = b.querySelector('#qa-fin');
+      fin.setCustomValidity('');
+      fin.value = horaFinBloque(r.h, qaMinutos(r));
+    } else if (campo.id === 'qa-fin') {
+      campo.setCustomValidity('');
+      const m = duracionIntervalo(qaLeer().h, campo.value);
+      if (campo.value && m > 0 && m <= 720) qaEst.over.min = m;
+    } else if (campo.id === 'qa-m') {
+      if (campo.value && campo.validity.valid) qaEst.over.min = +campo.value;
+      else if (!campo.value) delete qaEst.over.min;
+    } else return;
+    qaPintar(false);
+  };
+  for (const ev of ['input','change']) b.querySelector('#qa-ed').addEventListener(ev, intervalo);
   b.querySelector('#qa-ed').addEventListener('change', e => {
-    if (e.target.id === 'qa-fin') { const h=qaLeer().h; if (h && validarFin(h,e.target)) { qaEst.over.min=duracionIntervalo(h,e.target.value); qaPintar(); } }
-    else if (e.target.id === 'qa-h') { qaEst.over.h = e.target.value || ''; qaPintar(); }
-    else if (e.target.id === 'qa-m') { const v = Math.round(+e.target.value); if (v >= 1 && v <= 720) { qaEst.over.min = v; qaEst.ed = ''; qaPintar(); } }   // 2.21 (G)
-    else if (e.target.id === 'qa-f' && /^\d{4}-\d\d-\d\d$/.test(e.target.value) && e.target.value >= today()) { qaEst.over.fecha = e.target.value; qaEst.ed = ''; qaPintar(); }
+    if (e.target.id === 'qa-f' && /^\d{4}-\d\d-\d\d$/.test(e.target.value) && e.target.value >= today()) { qaEst.over.fecha = e.target.value; qaEst.ed = ''; qaPintar(); }
     else if (e.target.id === 'qa-tr') { qaEst.over.tras = e.target.value || '0'; if (e.target.value && e.target.value !== '0') qaEst.over.tipo = qaEst.over.tipo || 'habito'; qaEst.ed = ''; qaPintar(); }
   });
-  setTimeout(() => { try { inp.focus(); } catch {} }, 60);
+  b.scrollTop = sheet.scrollTop = 0;
+  if (!qaEst.ed && !qaEst.txt) inp.focus({preventScroll:true});
 }
 function qaOk() {
+  if (qaEst.clave !== qaClave(qaEst.tipo0)) { closeSheet(); return; }
   const r = qaLeer();
+  const minutos = $('#sheet-body')?.querySelector('#qa-m');
+  if (minutos && !minutos.reportValidity()) return;
   const fin=$('#sheet-body')?.querySelector('#qa-fin'); if (fin && r.h && !validarFin(r.h,fin)) return;
   if (!r.t) { $('#sheet-body')?.querySelector('#qa-in')?.focus(); return; }
   if (!r.h && r.tipo !== 'habito' && (r.tipo !== 'tarea' || !r.fecha || r.fecha === today())) {
-    agElegirHora(r.t, '', (h,min) => { closeSheet(); qaAplicar({ ...r, h, min }); }, 'Añadir a la agenda',r.min || AG_MIN[r.tipo] || 25);
+    agElegirHora(r.t, '', (h,min) => qaGuardar({ ...r, h, min }), 'Añadir a la agenda',qaMinutos(r));
+    const f = document.getElementById('ag-confirmar-hora');
+    f.addEventListener('input', () => {
+      const h = f.querySelector('#ag-hora-elegida').value, fin = f.querySelector('#ag-fin-elegido').value;
+      const min = duracionIntervalo(h, fin);
+      if (!h || !fin || min <= 0 || min > 720) return;
+      Object.assign(qaEst.over, { h, min });
+      qaEst.ed = 'hora';
+      qaPintar();
+    });
     return;
   }
-  if (r.tipo !== 'habito') closeSheet();
-  qaAplicar(r);
+  qaGuardar(r);
+}
+function qaGuardar(r) {
+  if (qaEst.clave !== qaClave(qaEst.tipo0)) return;
+  if (qaAplicar(r)) {
+    qaBorrador(true);
+    closeSheet();
+  }
 }
 function qaPintarTodo() { try { renderE(); } catch {} try { renderAg(); } catch {} try { if (view === 'tareas') renderTareas(); if (view === 'hoy') render(); } catch {} iniRepintar(); }
 // Añadir donde toca: la Agenda de hoy, el plan de otro día, Tareas con fecha o un hábito nuevo (formulario con todo puesto).
@@ -28966,9 +29377,19 @@ function qaAplicar(r) {
   if (!r || !r.t) return null;
   const t = today(), D = r.fecha || t, hTxt = r.h ? ` a las ${fmtHora(r.h)}` : '';
   if (r.tipo === 'habito') return qaHabito(r);
+  if (r.tipo === 'estudio') {
+    if (D < t || D > agpMax()) { toast('Elige un día entre hoy y los próximos 60 días.'); return null; }
+    if (!r.h || (D === t && agcPasada(r.h)) || (r.min && r.min < 5)) {
+      qaEst.ed = 'hora'; qaPintar();
+      toast(r.min && r.min < 5 ? 'Elige al menos 5 minutos de estudio.' : 'Elige una hora de estudio que no haya pasado.');
+      return null;
+    }
+    return eaAltaLibre(r.t,r.min || 30,r.h,D);
+  }
   const titulo = r.senal ? `${r.t} después de ${r.senal.toLowerCase()}` : r.tras ? `${r.t} después de ${r.tras.nombre}` : r.t;
   if (r.tipo === 'tarea') {
-    const x = agCrearTarea({ titulo, hora: r.h, min: r.min, fecha: D, ...(r.cat ? { cat: r.cat } : {}) });
+    const x = agCrearTarea({ titulo, hora: r.h, min: r.min, fecha: D, exito:r.exito, iden:r.iden, ...(r.cat ? { cat: r.cat } : {}) });
+    if (r.bt) btcTras(r.bt, { tipo:'tarea', ref:x.id });
     let itId = '';
     if (D === t) { const A = agenda(); itId = crypto.randomUUID(); A.items.push({ id: itId, tipo: 'tarea', ref: x.id, t: x.titulo, h: r.h || '', min: r.min || AG_MIN.tarea, hecho: false, alta: Date.now() }); A.vistos = [...new Set([...(Array.isArray(A.vistos) ? A.vistos : []), 'tarea:' + x.id])]; guardar(); }
     qaPintarTodo();
@@ -28980,6 +29401,8 @@ function qaAplicar(r) {
   }
   // Otra cosa: hoy en la Agenda; otro día (hasta 60), en su plan, como «Agendar para mañana».
   const o = { id: crypto.randomUUID(), tipo: 'libre', ref: '', t: titulo, h: r.h || '', min: r.min || AG_MIN.libre, hecho: false, alta: Date.now(), ...(r.cat ? { cat: r.cat } : {}) };
+  if (r.exito) o.exito = r.exito;
+  if (r.iden) o.iden = r.iden;
   if (D === t) {
     const A = agenda(); A.items.push(o); guardar(); qaPintarTodo(); try { agCompleta(); } catch {}
     toast(`Añadido a hoy${hTxt}.`, { deshacer: () => { const A2 = agenda(); A2.items = A2.items.filter(y => y.id !== o.id); forget(o.id); guardar(); qaPintarTodo(); } });
@@ -29020,7 +29443,9 @@ function qaHabito(r) {
 }
 // Al guardar el formulario (después del guardado de siempre): el nuevo, justo detrás de su hábito en la rutina y sin hora propia.
 document.getElementById('form')?.addEventListener('submit', e => {
-  const p = qaPend; qaPend = null; if (!p || e.defaultPrevented) return;
+  const p = qaPend; if (!p || e.defaultPrevented) return;
+  qaPend = null;
+  qaBorrador(true);
   setTimeout(() => {
     const S = HT(), nuevo = S.habits.find(h => h && !p.ids.has(h.id) && !h.rutina); if (!nuevo) return;
     const tras = p.tras ? S.habits.find(h => h.id === p.tras) : null;
@@ -29070,10 +29495,20 @@ document.body.appendChild(qaFab);
   .qa-nota { margin: 6px 0 0; }
   .qa-ed-b { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 4px; } .qa-ed-b input, .qa-ed-b select { max-width: 100%; min-height: 44px; }
   .qa-ok { width: 100%; min-height: 52px; font-size: 1.05rem; margin-top: 10px; }
-  .qa-tipos { margin-top: 14px; border-top: 1px solid var(--line); } .qa-tipos > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--muted); }
-  .qa-tipos > summary::after { content: ' ›'; margin-left: 4px; } .qa-tipos[open] > summary::after { content: ' ⌄'; }
-  .qa-tipos-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; } .qa-tipos-b button { min-height: 48px; } .qa-tipos-b button:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  #qa-form-hab { min-height: 44px; }`;
+  .qa-tipos-b { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:0 0 12px; }
+  .qa-cab { display:flex; flex-direction:row-reverse; justify-content:flex-end; align-items:center; gap:12px; margin-inline-end:auto; }
+  .qa-cab h2 { margin:0; }
+  #aa-volver,#qa-x { white-space:nowrap; min-height:44px; color:var(--text); font-weight:600; }
+  .qa-tipos-b button { min-height:44px; border-radius:11px; background:var(--soft); color:var(--text); font-size:.9rem; font-weight:600; }
+  .qa-tipos-b button:is(:hover,:focus-visible), .qa-c[aria-expanded=true] { background:var(--text); color:var(--bg); }
+  .qa-mas .qa-c { min-height:44px; color:var(--text); }
+  .qa-mas .qa-c[aria-expanded=true] { color:var(--bg); border-color:transparent; }
+  .qa-horas { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .qa-horas label { display:grid; min-width:0; gap:4px; color:var(--text); margin:0; font-size:.88rem; }
+  .qa-horas input { box-sizing:border-box; width:100%; min-width:0; padding:4px 0; color:var(--text); font-size:1rem; font-weight:650; }
+  #qa-descartar,#qa-x,#qa-nota { min-height:44px; }
+  #qa-descartar { margin-right:auto; }
+  @media(max-width:359px) { .qa-tipos-b button { font-size:.82rem; } .qa-horas input { font-size:.91rem; } }`;
   ov.appendChild(st); }
 let qaTeclado = false;
 function qaFabSync() {
@@ -29347,6 +29782,7 @@ function atrasSync() {
 function atrasPaso() {
   const x = atrasArriba();
   if (x?.el === finanzas) return cerrarFinanzas();
+  if (x?.el === sheet && qaVolver()) return;
   if (x?.k === 'relpop') { relCerrar(true); return; }   // 2.21.7 (R)
   if (x?.k === 'dialogo') { if (!(x.el === sheet && (rcAtras() || euWizAtras() || euTerAtras() || agcOrgAtras()))) x.el.close(); }   // 2.21 (K) · del calendario, a la lista   // 2.20.1 (T) · en la confirmación de terminar, como «Cancelar»   // 2.17.1 (U) · en «Nueva ruta», un paso atrás
   else if (x?.k === 'cele') closeCelebration();
@@ -31440,6 +31876,16 @@ function asActualizar() {
   const clave = [mostrar,view,t,[...listos].join(','),manana,vacActiva()].join('|');
   if (asCartel.dataset.estado === clave) return;
   asCartel.dataset.estado = clave;
+  // El mismo calendario se muestra dentro de Semana o bajo el aviso de los demás apartados.
+  if (view === 'agenda') {
+    if (asCartel.parentNode !== agHost) agHost.append(asCartel);
+    const cuenta = agW.querySelector('[data-ag-cuenta]');
+    if (cuenta) cuenta.textContent = n + '/7';
+  } else if (asCartel.parentNode === agHost) {
+    document.getElementById('ag-cartel-dia').after(asCartel);
+    agMostrarPanel('');
+  }
+  asCartel.dataset.listos = n;
   const pendiente = domingo && n < 7;
   if (vacActiva()) { asCartel.replaceChildren(); return; }
   const icono = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg>';
@@ -36359,14 +36805,21 @@ agStyle.textContent += `
   .asa-visual:active { cursor: grabbing; }
   .ag-sub { display: flex; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); }
   .ag-rut-dia summary {cursor:pointer;padding:12px 0;} .ag-rut-dia summary small {margin-inline-start:8px;color:var(--muted);} .ag-rut-dia ol {padding-inline-start:26px;}
-  @media(max-width:600px) {
-    .ag-lista .ag-rut-ex .ag-sub {display:grid;grid-template-columns:28px 28px minmax(0,1fr) 36px;column-gap:5px;padding-block:6px;}
-    .ag-sub > .hb-paso-num {grid-area:1/1;align-self:start;}
-    .ag-sub > .ag-box {grid-area:1/2;}
-    .ag-sub > .t {grid-area:1/3;}
-    .ag-sub > .ag-sub-cat {grid-area:1/4;}
-    .ag-sub > .ag-pil {grid-column:3/-1;justify-self:start;}
-    .ag-lista .ag-rut-ex .ag-sub > .t > :is(div,small) {display:block;overflow:visible;white-space:normal;}
+  /* El ancho de Agenda también es limitado en escritorio. El horario ocupa su propia fila. */
+  .ag-lista .ag-rut-ex .ag-sub {display:grid;grid-template-columns:30px 32px minmax(0,1fr) 36px;gap:4px 6px;padding:8px 6px;}
+  .ag-sub > .hb-paso-num {grid-area:1/1;align-self:start;}
+  .ag-sub > .ag-box {grid-area:1/2;}
+  .ag-sub > .t {grid-area:1/3;}
+  .ag-sub > .ag-sub-cat {grid-area:1/4;}
+  .ag-sub > .ag-pil {grid-column:3/-1;justify-self:start;}
+  .ag-lista .ag-sub > :is(.ag-hora-fila,.ag-hora-fija,.ag-vinculos) {grid-column:1/-1;min-width:0;}
+  .ag-tablero .ag-sub > .ag-hora-fila {gap:0 10px;}
+  .ag-tablero .ag-sub > .ag-hora-fila label {flex:1 1 calc(50% - 5px);}
+  .ag-lista .ag-rut-ex .ag-sub > .t > :is(div,small) {display:block;overflow:visible;white-space:normal;}
+  @media(max-width:389px) {
+    .ag-lista .ag-rut-ex .ag-sub {grid-template-columns:26px 28px minmax(0,1fr) 32px;column-gap:4px;padding-inline:3px;}
+    .ag-tablero .ag-sub > .ag-hora-fila label {display:flex;flex-basis:100%;align-items:center;justify-content:space-between;}
+    .ag-tablero .ag-sub .ag-hora-fila input {width:8em;}
   }
   .ag-sub-cat {min-width:32px;min-height:44px;} .ag-sub-cat svg {width:15px;height:15px;}
   .ag-sub:first-child { border-top: 0; }
@@ -36378,9 +36831,9 @@ agStyle.textContent += `
   .ag-sub.ok > .t > div, .ag-sub.ya > .t > div { text-decoration: line-through; color: var(--muted); }
   .ag-sub > .ag-pil { margin: 0; flex: none; }
   .ag-rut-ex .ag-rut-go { margin: 8px 0 0; }
-  .ag-top .ag-dia { margin: 4px 0 0; }
-  .ag-top .ag-dia .ag-dia-go { display: inline-flex; align-items: center; width: auto; max-width: 100%; min-height: 44px; padding: 0 2px; border: 0; border-radius: 8px; background: none; color: var(--accent); font-size: .88rem; font-weight: 600; }
-  .ag-top .ag-dia .ag-dia-go.on { color: var(--green); }
+  .ag-top .ag-dia, .ag-hb-fila .ag-dia { margin: 4px 0 0; min-width:0; }
+  :is(.ag-top,.ag-hb-fila) .ag-dia .ag-dia-go { display: inline-flex; align-items: center; width: auto; max-width: 100%; min-height: 44px; padding: 0 2px; border: 0; border-radius: 8px; background: none; color: var(--accent); font-size: .88rem; font-weight: 600; }
+  :is(.ag-top,.ag-hb-fila) .ag-dia .ag-dia-go.on { color: var(--green); }
   .ag-ahora { margin: 4px 0 6px; } .ag-ahora .ag-ahora-d, .ag-ahora .ag-ahora-s { margin: 4px 0; font-size: .86rem; }
   .agc-b.agc-rut { overflow: visible; }
   .ag-fila-controles [data-rutina-editar], .ag-rut-dia > [data-rutina-editar] { min-height:44px; }
@@ -36506,7 +36959,7 @@ function agUnaHoy(its) {
   const paso = it && (agFuente(it)?.paso || it.paso);
   const dia = agdHoyNavHtml(`<p class="paso">${esc(cap(fechaLarga(today())))}</p>`);
   const habito = it?.tipo === 'habito' ? agFuente(it) : null;
-  agW.innerHTML = `${dia}${agcSegHtml(true)}<section class="ag-una" ${it ? agColorFila(it) : ''} aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
+  agW.innerHTML = `${agCabeceraHtml()}${dia}${agcSegHtml(true)}${agConsHoyHtml()}<section class="ag-una" ${it ? agColorFila(it) : ''} aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
     ${it ? `<div class="ag-una-cab"><span>Paso ${its.length - pendientes.length + 1} de ${its.length}</span>${editable ? `<button type="button" class="link" id="ag-una-h" aria-label="Cambiar hora · ${esc(hora)}">${esc(hora)}</button>` : `<span>${esc(hora)}</span>`}</div>
     <div class="ag-una-nombre"><h2 id="ag-una-t" tabindex="-1">${hbNombreHtml(habito, nombre)}</h2>${duracionNombreHtml(nombre,agMinNombre(it))}</div><small>${agOrigen(it)}</small>${hbDatosHoy(habito, true, true)}${agContexto(it)}${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
     <div class="ag-una-acciones"><button type="button" class="primary" data-foco="hecho">${ejercicios ? (ejercicios.ej ? 'Anotar · ' + esc(euEjT(ejercicios.ej, window.est.ruta(ejercicios.ruta))) : 'Anotar cantidad') : 'Hecho'}</button>${conExamen ? '<button type="button" class="outline" id="ag-una-examen">Modo examen</button>' : it.tipo === 'evento' ? '' : agEmpBtn(it)}
@@ -36867,6 +37320,7 @@ window.agCal = { vista: () => agcVista(), poner: v => { agcVistaPoner(['cal','un
   .ag-una-acciones {margin-top:16px}.ag-una button {min-height:44px}
   .agc-seg { display: flex; width: 100%; max-width: 360px; background: var(--soft, #f3f3f5); border-radius: 999px; padding: 2px; margin: 2px 0 12px; gap: 2px; }
   .agc-seg button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: .94rem; cursor: pointer; }
+  @media(max-width:359px) { .agc-seg button {padding:0 3px;font-size:.86rem;} }
   .agc-seg button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.16); }
   .agc-ver-w { margin: 0 0 8px; } .agc-ver { min-height: 44px; width: 100%; }
   .agc-vista .ag-ahora { margin-bottom: 4px; }
@@ -37041,7 +37495,7 @@ function rutinaDiaDatos(rid, d) {
   const habitos = hbHijosOrd(rid).filter(h => agHabProgramado(h, d) && !quitados.has(h.id) && !agQuitado(agendaDia, 'habito:' + h.id));
   const filas = habitos.map(h => {
     const pos = state.calendario?.dias?.[d]?.['hab:' + h.id] || null, item = items.get(h.id), base = h.horas?.[0] || '';
-    const min = Math.max(1, Math.min(720, Math.round(pos?.min || item?.min || h.duracionesHora?.[base] || (h.modo === 'tiempo' ? h.meta : AG_MIN.habito)) || AG_MIN.habito));
+    const min = Math.max(1, Math.min(720, Math.round(pos?.min || item?.min || hbMinHabitual(h,base)) || AG_MIN.habito));
     const propia = pos?.h || (!horario && (item?.horaHoy || h.despues === '0') ? item?.h || base : '');
     const versionAgenda = item ? [item.id, item.h, item.min, item.minMan, item.horaHoy, item.hf] : null;
     return { id: h.id, nombre: h.nombre, min, h: propia, version: JSON.stringify([horario, pos, versionAgenda, h.horas, h.duracionesHora, h.modo, h.meta, h.despues, h.dias, h.padre, h.orden]) };
@@ -37241,6 +37695,10 @@ function rutinaDiaAjustar(id, d, cambio) {
   const calculo = rutinaDiaCalcular(inicio, filas);
   if (!calculo.ok && inicio) return calculo;
   if (!intervalo?.h) return null;
+  if (cambio.h && calculo.filas.find(f=>f.id===id)?.h !== cambio.h) {
+    return { ok:false, error:'Elige una hora posterior al paso anterior o mueve la rutina completa.' };
+  }
+  if (calculo.fin && (!fin || toMin(calculo.fin) > toMin(fin))) fin = calculo.fin;
   const resultado = rutinaDiaGuardar(rid, d, inicio, fin, filas);
   if (!resultado.ok) return resultado;
   return { ok: true, deshacer: () => {
@@ -37370,7 +37828,12 @@ function rutinaDiaEditor(rid, d, seleccionado = '', volver = null) {
     return filas.map((x, i) => ({ ...x, min: Number(form.querySelector('#rut-dia-min-' + i).value), h: form.querySelector('#rut-dia-hora-' + i).value }));
   }
   function pintar() {
-    const plan = rutinaDiaCalcular(inicio.value, leer());
+    const borrador = leer();
+    let plan = rutinaDiaCalcular(inicio.value, borrador), reparto;
+    if (finManual && plan.ok && fin.value && toMin(fin.value) > toMin(inicio.value) && toMin(fin.value) < toMin(plan.fin)) {
+      reparto = rutinaEnIntervalo(borrador,inicio.value,toMin(fin.value)-toMin(inicio.value));
+      if (reparto.filas) plan = rutinaDiaCalcular(inicio.value,reparto.filas);
+    }
     for (let i = 0; i < filas.length; i++) {
       const paso = plan.filas?.[i];
       form.querySelector('[data-rut-tramo="' + i + '"]').textContent = paso
@@ -37379,12 +37842,14 @@ function rutinaDiaEditor(rid, d, seleccionado = '', volver = null) {
     }
     error.textContent = '';
     if (!plan.ok) { resumen.textContent = plan.error || 'Completa el horario.'; return plan; }
-    if (!fin.value && !finManual) fin.value = plan.fin;
+    if (!finManual && (!fin.value || toMin(fin.value) < toMin(plan.fin))) fin.value = plan.fin;
     const sobra = fin.value ? toMin(fin.value) - toMin(plan.fin) : 0;
     resumen.textContent = 'La secuencia termina a las ' + fmtHora(plan.fin) + (sobra > 0 ? '. Quedan ' + sobra + ' min libres en el intervalo.' : '.');
+    if (reparto?.nota) resumen.textContent = reparto.nota;
     if (fin.value && toMin(fin.value) <= toMin(inicio.value)) error.textContent = 'El final debe ser posterior al inicio, dentro del mismo día.';
+    else if (reparto?.error) error.textContent = reparto.error;
     else if (sobra < 0) error.textContent = 'La secuencia supera el intervalo en ' + Math.abs(sobra) + ' min. Amplía el final o ajusta las duraciones.';
-    return plan;
+    return { ...plan, paraGuardar:reparto?.filas || borrador };
   }
   let anteriorInicio = inicio.value;
   inicio.addEventListener('change', () => {
@@ -37413,9 +37878,9 @@ function rutinaDiaEditor(rid, d, seleccionado = '', volver = null) {
   form.querySelector('#rut-dia-cancelar').onclick = () => { if (volver) volver(); else closeSheet(); };
   form.onsubmit = e => {
     e.preventDefault();
-    pintar();
-    if (!form.reportValidity() || error.textContent) return;
-    const r = rutinaDiaGuardar(rid, d, inicio.value, fin.value, leer());
+    const plan = pintar();
+    if (!form.reportValidity() || error.textContent || !plan.ok) return;
+    const r = rutinaDiaGuardar(rid, d, inicio.value, fin.value, plan.paraGuardar);
     if (!r.ok) { error.textContent = r.error; return; }
     if (!volver) closeSheet();
     renderAg(); cdRender(true);
@@ -38648,7 +39113,30 @@ INI_ESTADO.consistencia = () => {
 };
 { const f0 = INI_ESTADO.hoy; INI_ESTADO.hoy = () => { const a = f0 ? f0() : '', L = csActivas().filter(c => csToca(c, csDiaDe(c))); if (!L.length) return a; const n = L.filter(c => csReg(c, csDiaDe(c))?.ok).length; if (!iniOcultas().includes('consistencia')) return a;   /* 2.22.3 (M) · ya lo dice su propia fila */ return `${a ? a + ' · ' : ''}consistencia: ${n} de ${L.length}`; }; }
 
-// ---------- Agenda (solo en «Más»), revisión semanal y asistente
+// En «Hoy» se usa la fecha de la agenda. En «Metas» también se puede recuperar lo de anoche.
+function agConsHoyHtml() {
+  const d = today(), metas = csActivas().filter(c => csToca(c, d));
+  const hechas = metas.filter(c => csReg(c, d)?.ok).length;
+  const fila = c => {
+    const r = csReg(c, d), v = csRaw(c, d)?.v;
+    const estado = typeof v === 'number' ? `${v}/${c.n}` : r?.ok ? 'Cumplida' : csdpHay(c, d) ? 'Anotada' : 'Anotar';
+    return `<div class="ag-cs-fila">
+      <button type="button" data-cs-hoy-anotar="${esc(c.id)}" aria-label="Anotar ${esc(c.t)} · ${esc(csdpEstado(c, d))}">
+        <span>${esc(c.t)}</span><span class="ag-cs-estado${r?.ok ? ' ag-cs-ok' : ''}">${r?.ok ? '✓ ' : ''}${esc(estado)}</span>
+      </button>
+      <button type="button" data-cs-hoy-editar="${esc(c.id)}" aria-label="Editar ${esc(c.t)}">${icon('lapiz')}</button>
+    </div>`;
+  };
+  return `<section id="ag-cs-hoy" aria-labelledby="ag-cs-hoy-t">
+    <header><h3 id="ag-cs-hoy-t">Metas de consistencia</h3>
+      ${metas.length ? `<strong aria-label="${hechas} de ${metas.length} cumplidas">${hechas}/${metas.length}</strong>` : ''}
+      <button type="button" data-cs-hoy-add aria-label="Añadir meta de consistencia">+</button>
+    </header>
+    ${metas.slice(0,3).map(fila).join('')}
+    ${metas.length > 3 ? `<details><summary>${metas.length - 3} más</summary>${metas.slice(3).map(fila).join('')}</details>` : ''}
+  </section>`;
+}
+// ---------- Agenda, revisión semanal y asistente
 window.csAgendaHtml = () => {
   try {
     const L = csActivas();
@@ -38662,9 +39150,14 @@ window.csAgendaHtml = () => {
   } catch { return ''; }
 };
 agR.addEventListener('click', e => {
-  const b = e.target.closest?.('#ag-cs button');
+  const b = e.target.closest?.('#ag-cs button, #ag-cs-hoy button');
   if (!b) return;
-  if (b.id === 'ag-cs-add') csNueva();
+  if (b.id === 'ag-cs-add' || b.hasAttribute('data-cs-hoy-add')) csNueva();
+  else if (b.dataset.csHoyEditar) csEditar(b.dataset.csHoyEditar);
+  else if (b.dataset.csHoyAnotar) {
+    const c = csGet(b.dataset.csHoyAnotar);
+    if (c && csToca(c, today())) csdpTocar(c, today());
+  }
   else if (b.dataset.agCsEdit) csEditar(b.dataset.agCsEdit);
   else if (b.dataset.agCsAnotar) {
     const c = csGet(b.dataset.agCsAnotar);
@@ -39970,10 +40463,10 @@ agItemSheet = (f => function (it0) {
 qaSheet = (f => function () {
   const r = f.apply(this, arguments);
   try {
-    const B = $('#sheet-body'), hab = B?.querySelector('#qa-form-hab');
-    if (hab && !B.querySelector('#qa-nota')) {
+    const B = $('#sheet-body'), ok = B?.querySelector('#qa-ok');
+    if (ok && !B.querySelector('#qa-nota')) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.id = 'qa-nota'; b.textContent = 'Enviar como nota a Notion o Google';
-      hab.after(b); b.onclick = () => cxNotaSheet(String(B.querySelector('#qa-in')?.value || ''));
+      ok.after(b); b.onclick = () => cxNotaSheet(String(B.querySelector('#qa-in')?.value || ''));
     }
   } catch (e) { console.warn('Conexiones', e); }
   return r;
@@ -41957,8 +42450,8 @@ function adPoner(W, donde, despues) {
 function adPintarAg() {
   try {
     if (!agW || view === 'iniciativas') return;
-    const top = agW.querySelector(':scope > .ag-top'); if (!top) { agW.querySelector('#ag-ad')?.remove(); return; }   // un día pasado: solo para ver
-    adPoner(agW, 'ag', top);
+    const semana = agW.querySelector('#ag-util-semana');
+    if (semana) adPoner(semana, 'ag', semana.querySelector('slot'));
   } catch (e) { console.warn('Agendar desde la víspera', e); }
 }
 function adPintarIni() {
@@ -43426,6 +43919,7 @@ function eaLibre(t, min, h, D = today()) {
   return it;
 }
 function eaTras(msg, und) {
+  if (sheet.open && $('[data-qa-origen]')) qaBorrador(true);
   try { const g = agPestGuardada(); if (g && g !== 'todo') agPestIncluir('estudio'); } catch {}
   guardar(); renderE(); renderAg(); try { agCompleta(); } catch {} closeSheet();
   if (typeof und === 'function') agAviso(msg || 'En la agenda.', und); else toast(msg || 'En la agenda.');
@@ -43434,58 +43928,68 @@ function eaFilasHtml(L, attr = 'data-ea', vis = Infinity) {
   return L.map((c, i) => `<button type="button" class="row ea-b" ${attr}="${esc(c.id)}"${i >= vis ? ' hidden data-ea-mas' : ''}><span class="dot" style="--c:${esc(c.color || 'var(--accent)')}"></span><span class="t"><div style="white-space:normal;overflow-wrap:anywhere">${esc(c.t)}</div><small style="white-space:normal;overflow-wrap:anywhere">${eaSmallHtml(c)}</small></span><span class="tag">+</span></button>`).join('');
 }
 // La hoja «Añadir a la agenda» con Estudio elegido.
-function eaSheet() {
-  const L = eaCands(today()), hayRuta = eaOk() && eaRutasVivas().length > 0;
-  const vis = (window.innerHeight || 800) < 720 ? 2 : EA_VIS;   // en una pantalla baja, 2: que «+ Estudio libre» se vea sin desplazar
-  const nota = L.length ? '<p class="note ea-n" style="margin:4px 0 6px">De tu ruta: toca una para ponerla hoy.</p>'
-    : hayRuta ? '<p class="note ea-n">Lo de tu ruta ya está en tu agenda o hecho. Puedes añadir un rato libre.</p>'
-    : '<p class="note ea-n">Aún no tienes una ruta de estudio. Añade un rato libre o <button type="button" class="link" data-goview="estudio" style="min-height:44px">crea una ruta</button>.</p>';
+function eaSheet(dia = today(), minutos = 30) {
+  const L = eaCands(dia), hayRuta = eaOk() && eaRutasVivas().length > 0;
+  const vis = (window.innerHeight || 800) < 720 ? 2 : EA_VIS;
+  const nota = L.length ? '<p class="note ea-n">O añade una sesión de tu ruta con este horario.</p>'
+    : hayRuta ? '<p class="note ea-n">Las sesiones de tu ruta ya están agendadas o completadas.</p>'
+    : '<button type="button" class="link" data-goview="estudio" style="min-height:44px">Crear una ruta de estudio</button>';
   showSheet(`${agAltaCab('estudio')}
-    <div class="field ea-hora" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px"><label for="ae-h" style="margin:0">Hora de inicio</label>${horaInput('ae-h', '', 'required style="min-height:44px;max-width:140px;box-sizing:border-box"')}${campoFin('ae-fin')}</div>
-    <p class="meta red" id="ae-herr" style="margin:0"></p>
-    ${nota}${L.length ? `<div class="rows" id="ae-rows">${eaFilasHtml(L, 'data-ea', vis)}</div>` : ''}
-    <style>#ae-pie { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 18px; margin-top: 4px; } #ae-pie > details { flex: 1 1 auto; } #ae-pie > details[open] { flex-basis: 100%; }</style>
-    <div id="ae-pie">${L.length > vis ? `<button type="button" class="link" id="ae-mas" style="min-height:44px;flex:none">Ver más (${L.length - vis})</button>` : ''}
-    <details id="ae-libre" ${L.length ? '' : 'open'}><summary class="link" style="cursor:pointer;min-height:44px;display:flex;align-items:center">+ Estudio libre</summary>
+    <section id="ae-libre" aria-labelledby="ae-titulo">
+      <h3 id="ae-titulo">Estudio libre</h3>
       <div class="field"><label for="ae-t">Tema (opcional)</label><input id="ae-t" maxlength="100" placeholder="Repasar derivadas"></div>
+      <div class="field ea-hora"><label>Hora de inicio${horaInput('ae-h', '', 'required')}</label>${campoFin('ae-fin')}</div>
       <div class="field"><label>Duración</label>${minSelect('ae-m', 30)}</div>
-      <p class="meta red" id="ae-err"></p>
-      <div class="actions" style="margin-top:0"><button class="primary" id="ae-ok">Añadir</button></div></details></div>
-    `);
+      <p class="meta red" id="ae-herr" role="status"></p><p class="meta red" id="ae-err" role="status"></p>
+      <button type="button" class="primary" id="ae-ok">Añadir estudio</button>
+    </section>
+    ${nota}${L.length ? `<div class="rows" id="ae-rows">${eaFilasHtml(L, 'data-ea', vis)}</div>` : ''}
+    ${L.length > vis ? `<button type="button" class="link" id="ae-mas" style="min-height:44px;flex:none">Ver más (${L.length - vis})</button>` : ''}`);
   const b = $('#sheet-body');
-  $('#aa-tipos').onchange = e => agAddSheet(e.target.value);
   $('#aa-close').onclick = closeSheet;
   const fin = b.querySelector('#ae-fin');
-  enlazarFin(b.querySelector('#ae-h'),fin,30);
+  enlazarFin(b.querySelector('#ae-h'),fin,minutos);
   b.querySelector('#ae-m').closest('.field').hidden = true;
   const hora = () => b.querySelector('#ae-h')?.value || '';
+  if (dia !== today()) b.querySelector('#ae-ok').textContent = 'Añadir · ' + qaDiaTxt(dia);
   // Una hora de hoy que ya pasó hace más de una hora no entra (como en el Calendario).
-  const horaMal = (el) => { const h = hora(); if (!b.querySelector('#ae-h').reportValidity() || !validarFin(h,fin,5)) return true; if (h && agcPasada(h)) { (el || b.querySelector('#ae-herr')).textContent = agcPasadaTxt(); b.querySelector('#ae-h')?.focus(); return true; } return false; };
+  const horaMal = (el) => { const h = hora(); if (!b.querySelector('#ae-h').reportValidity() || !validarFin(h,fin,5)) return true; if (dia === today() && h && agcPasada(h)) { (el || b.querySelector('#ae-herr')).textContent = agcPasadaTxt(); b.querySelector('#ae-h')?.focus(); return true; } return false; };
   b.querySelector('#ae-h')?.addEventListener('input', () => { const x = b.querySelector('#ae-herr'); if (x) x.textContent = ''; });
   b.querySelector('#ae-mas')?.addEventListener('click', e => { b.querySelectorAll('[data-ea-mas]').forEach(x => { x.hidden = false; }); e.currentTarget.remove(); });
-  b.querySelectorAll('[data-ea]').forEach(x => x.onclick = () => { const c = L.find(y => y.id === x.dataset.ea); if (!c || horaMal()) return; const u = eaPoner(c.id, today(), hora(),duracionIntervalo(hora(),fin.value)); if (u) eaTras('En la agenda.', u); });
+  b.querySelectorAll('[data-ea]').forEach(x => x.onclick = () => { const c = L.find(y => y.id === x.dataset.ea); if (!c || horaMal()) return; const u = eaPoner(c.id, dia, hora(),duracionIntervalo(hora(),fin.value)); if (u) eaTras('En la agenda.', u); });
   $('#ae-ok').onclick = () => {
     const t = b.querySelector('#ae-t').value.trim(), err = b.querySelector('#ae-err');
 
     err.textContent = ''; if (horaMal(err)) return;
-    const it = eaLibre(t,duracionIntervalo(hora(),fin.value),hora()); if (it) eaTras('En la agenda.', () => { const A = agenda(), y = A.items.find(i => i && i.id === it.id); if (y && !agHecho(y)) { A.items = A.items.filter(i => i !== y); forget(y.id); guardar(); renderE(); renderAg(); } });
+    eaAltaLibre(t,duracionIntervalo(hora(),fin.value),hora(),dia);
   };
 }
+function eaAltaLibre(t,min,h,dia) {
+  const it = eaLibre(t,min,h,dia);
+  if (it) eaTras('En la agenda · ' + qaDiaTxt(dia), () => {
+    const A = dia === today() ? agenda() : planDia(dia), y = A?.items?.find(i => i && i.id === it.id);
+    if (y && !agHecho(y)) { A.items = A.items.filter(i => i !== y); forget(y.id); guardar(); renderE(); renderAg(); }
+  });
+  return it;
+}
 // La hoja de la Agenda: el chip «Estudio» junto a Tarea; con Estudio elegido, la hoja de arriba.
-agAddSheet = (f => function (tipo = '') {
-  if (tipo === 'estudio') { try { return eaSheet(); } catch (e) { console.warn('Estudio · agenda', e); } }
-  return f.apply(this, arguments);
+agAddSheet = (f => function (tipo = 'tarea', flujo) {
+  if (!tipo || tipo === 'habito') tipo = 'tarea';
+  if (!flujo) {
+    const rapido = !!(sheet.open && $('#qa-in'));
+    flujo = { rapido, datos:rapido ? qaLeer() : {}, anteriores:[] };
+  }
+  if (tipo === 'estudio') {
+    if (flujo.datos.fecha > agpMax()) { toast('Elige un día dentro de los próximos 60 días.'); return; }
+    eaSheet(flujo.datos.fecha || today(), flujo.datos.min || 30);
+  } else f.call(this, tipo);
+  qaEnlazarAlta(tipo,flujo);
 })(agAddSheet);
-// La hoja del «+»: «Estudio» entre los tipos y, si la ruta tiene algo por poner, un atajo a la vista.
+// Un acceso directo si la ruta tiene sesiones pendientes.
 qaSheet = (f => function () {
   const r = f.apply(this, arguments);
   try {
-    const b = $('#sheet-body'), tb = b && b.querySelector('.qa-tipos-b');
-    if (tb && !tb.querySelector('[data-qa-tipo="estudio"]')) {
-      const x = document.createElement('button'); x.type = 'button'; x.className = 'outline'; x.dataset.qaTipo = 'estudio'; x.textContent = 'Estudio';
-      const t = tb.querySelector('[data-qa-tipo="tarea"]'); if (t) t.after(x); else tb.append(x);
-      x.onclick = () => agAddSheet('estudio');
-    }
+    const b = $('#sheet-body');
     const n = eaCands(today()).filter(c => c.g !== 'prox').length, ok = b && b.querySelector('#qa-ok');   // el atajo, solo si hay algo pendiente o quitado de hoy
     if (n && ok && !b.querySelector('#qa-est')) {
       const y = document.createElement('button'); y.type = 'button'; y.className = 'link qa-est'; y.id = 'qa-est';
@@ -43781,7 +44285,9 @@ window.csdpOpc = { tocar: (id, d) => { const c = csGet(id); if (c) csdpTocar(c, 
 const HBIR_CSS = `
   .ag-pest-tl { display: contents; }
   .ag-hb-ir { margin: -4px 0 -4px auto; display: inline-flex; align-items: center; gap: 2px; min-height: 44px; min-width: 44px; padding: 0 12px 0 14px; border-radius: 999px; border: 1.5px solid var(--line); background: transparent; color: var(--text); font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
-  .ag-hb-fila { display: flex; align-items:center; gap:16px; justify-content: flex-end; margin: 2px 0 6px; }
+  .ag-hb-fila { display:flex; align-items:center; gap:6px; justify-content:space-between; margin:2px 0 6px; }
+  .ag-hb-fila .ag-dia-go {white-space:normal;line-height:1.25;text-align:left;}
+  .ag-hb-fila .ag-hb-ir:only-child {margin-inline-start:auto;}
   .ag-hb-fila .ag-hb-ir { margin: -4px 0; }
   .ag-sin-hb .ag-hb-ir { margin: 0 0 0 auto; }
   .ag-hb-ir small { color: inherit; opacity: .7; font-size: .8em; margin-left: 4px; }
@@ -43865,8 +44371,8 @@ function hbirColocarAg() {
     const lista = agW.querySelector('.ag-lista');
     if (agW.querySelector('.ag-av')) {
       const f = document.createElement('div'); f.className = 'ag-hb-fila';
-      const editar = lista.querySelector('.ag-editar-horas');
-      if (editar) f.append(editar);
+      const empezar = agW.querySelector('.ag-top .ag-dia');
+      if (empezar) f.append(empezar);
       f.append(b); lista.insertBefore(f, pe && pe.parentElement === lista ? pe : lista.firstChild); return;
     }
     if (+agenda().organizado > 0) return;   // la agenda libre ya trae «Ver mis hábitos»
@@ -43920,13 +44426,13 @@ function nocheValida(p) {
 }
 function nocheGuardarLocal(exigirLocal) {
   if (!comprobarPerfil()) return;
-  const copia = JSON.stringify(state);
+  const copia = JSON.stringify(state), falloAnterior = errorGuardarLocal;
   try { localStorage.setItem(KEY, copia); errorGuardarLocal = false; }
   catch (e) {
     errorGuardarLocal = true;
-    const aviso = $('#sync');
-    if (aviso) { aviso.textContent = '· No se guardó en este dispositivo. Comprueba el espacio disponible.'; aviso.classList.add('bad'); }
     if (exigirLocal) throw e;
+  } finally {
+    if (errorGuardarLocal !== falloAnterior) pintarAvisoGuardado();
   }
   nocheCopia = copia;
   window.agActualizarCartel?.();

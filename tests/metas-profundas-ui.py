@@ -38,6 +38,7 @@ def probar(browser, ancho):
 
     fecha(10)
     p.goto(URL + 'agenda')
+    pulsar('[aria-controls="ag-util-metas"]')
     pulsar('.ag-utiles [data-mp-lista]')
     pulsar('#sheet-body [data-mp-nueva]')
     pulsar('[data-mp-ej=estudio]')
@@ -111,6 +112,7 @@ def probar(browser, ancho):
     pulsar('#mp-cerrar')
     p.goto(URL + 'agenda')
     expect(lista).not_to_contain_text('Resolver 2 guías')
+    pulsar('[aria-controls="ag-util-metas"]')
     pulsar('.ag-utiles [data-mp-lista]')
     pulsar('#sheet-body .mp-panel summary')
     pulsar('#sheet-body [data-mp-ver]')

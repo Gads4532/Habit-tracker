@@ -50,6 +50,12 @@ def probar(browser, ancho):
         else:
             boton.click()
 
+    def abrir_agendas():
+        semana = '[aria-controls="ag-util-semana"][aria-expanded="false"]'
+        if p.locator(semana).is_visible():
+            pulsar(semana)
+        pulsar('#as-todas')
+
     def datos():
         return p.evaluate("""() => {
             const e = state.enfoque;
@@ -66,7 +72,7 @@ def probar(browser, ancho):
         expect(botones.last).to_have_attribute('data-act-abrir', hasta)
         assert p.locator('#sheet-body').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
-    pulsar('#as-todas')
+    abrir_agendas()
     periodo('2026-12-11', '2026-12-17')
     inicial = datos()
     ayer = vista.locator(fecha('2026-12-12'))
@@ -102,7 +108,7 @@ def probar(browser, ancho):
         expect(vista).to_be_hidden()
         assert p.evaluate('agDiaVer()') == (None if d == '2026-12-13' else d)
         expect(p.locator('#view-agenda')).to_contain_text(titulo)
-        pulsar('#as-todas')
+        abrir_agendas()
 
     pulsar('[data-act-revisar="2026-12-15"]')
     expect(p.locator('#ac-revisar')).to_have_attribute('data-fecha', '2026-12-15')
