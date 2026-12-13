@@ -69,6 +69,20 @@ def probar(browser, ancho):
         expect(reloj('Tercer paso')).to_have_count(0)
         expect(reloj('Lectura de madrugada')).to_have_count(0)
         expect(indice.locator('button button')).to_have_count(0)
+        ampliadas = {}
+
+        def sumar_cinco(nombre, pausa):
+            fila = indice.locator('.agc-fila').filter(has_text=nombre)
+            mas = fila.locator('[data-ag-mas]')
+            expect(mas).to_be_visible()
+            assert fila.evaluate('el => el.scrollWidth <= el.clientWidth+1')
+            antes = p.evaluate('window.temp.estado()')
+            tocar(mas)
+            ahora = p.evaluate('window.temp.estado()')
+            assert ahora['id'] == antes['id'] and ahora['quedan'] == antes['quedan'] + 300, ahora
+            assert bool(ahora.get('pausa')) == pausa, ahora
+            expect(p.locator('#sheet-body')).to_be_hidden()
+
         for nombre, ref in [('Segundo paso', 'h1'), ('Encargo con fecha', 'extra'),
                             ('Estudio para Estadística', None), ('Recoger el pedido', None),
                             ('Repasar apuntes', 'obj1')]:
@@ -84,15 +98,28 @@ def probar(browser, ancho):
             expect(p.locator('#sheet-body')).to_be_hidden()
             assert indice.evaluate('el => el.scrollWidth <= el.clientWidth+1')
             expect(boton).to_have_attribute('data-estado', 'corre')
+            if nombre in ('Recoger el pedido', 'Encargo con fecha', 'Repasar apuntes'):
+                sumar_cinco(nombre, pausa=False)
+                ampliadas[nombre] = t['min'] + 10
             tocar(boton)
             assert p.evaluate('window.temp.estado().pausa')
             expect(boton).to_have_attribute('data-estado', 'pausa')
+            if nombre in ampliadas:
+                sumar_cinco(nombre, pausa=True)
             tocar(boton)
             expect(boton).to_have_attribute('data-estado', 'corre')
             assert not p.evaluate('window.temp.estado().pausa')
             if nombre == 'Repasar apuntes':
                 p.evaluate('window.temp.ver()')
                 expect(p.locator('#tm-ok')).to_have_count(0)
+            p.evaluate('window.temp.dejar()')
+        # La actividad y los extras (tarea con fecha y objetivo) conservan su duración.
+        p.reload()
+        for nombre, minutos in ampliadas.items():
+            expect(filas.filter(has_text=nombre)).to_contain_text(f'{minutos} min')
+            tocar(reloj(nombre))
+            t = p.evaluate('window.temp.estado()')
+            assert t['min'] == minutos and t['quedan'] == minutos * 60, t
             p.evaluate('window.temp.dejar()')
         assert calendario.evaluate('el => el.scrollWidth <= el.clientWidth+1')
         assert filas.evaluate_all('xs => xs.every(el => el.scrollWidth <= el.clientWidth+1)')
