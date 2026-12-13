@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Temporizador de la agenda en la versión 2.36.5
+
+En Hoy, pulsa ▶ Iniciar junto a una actividad para descontar los minutos que tiene asignados. Toca la cuenta atrás para pausar y vuelve a tocarla para reanudar. Desde el reloj de la cabecera puedes ajustar el tiempo o detenerlo. Solo hay una cuenta atrás de la agenda en marcha por dispositivo y cuenta.
+
+«Iniciar rutina» recorre los pasos pendientes en orden. Si quieres hacer solo un subhábito, despliega la rutina y pulsa ▶ en ese paso. En Calendario también puedes arrancar cada actividad de hoy desde «Día completo».
+
 ## Planificación y cuentas en la versión 2.36
 
 - Abre mañana en Agenda, revisa las horas y pulsa «Confirmar agenda de mañana». Para otra fecha, el botón muestra el día, el mes y el año. Puedes ajustar el inicio o el fin en la lista y ver el resultado en Calendario antes de confirmar. Las sugerencias y los cambios se guardan solo para el día elegido.

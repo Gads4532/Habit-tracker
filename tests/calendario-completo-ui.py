@@ -41,6 +41,7 @@ def probar(browser, ancho):
         {id:'sin',tipo:'libre',t:'Recoger el pedido',h:'',min:15}
       ];
       state.tareas.items.push({id:'extra', titulo:'Encargo con fecha', fecha:d, lista:'inbox', hecha:false});
+      state.enfoque.objetivos.push({id:'obj1', t:'Repasar apuntes', fecha:d, hecho:false});
       save();
     }""")
     p.reload()
@@ -49,7 +50,8 @@ def probar(browser, ancho):
         control.tap() if movil else control.click()
 
     def comprobar():
-        indice = p.locator('.agc-dia')
+        calendario = p.locator('.agc:visible')
+        indice = calendario.locator('.agc-dia')
         expect(indice).to_be_visible()
         expect(indice.locator('summary')).to_contain_text('Día completo')
         filas = indice.locator('.agc-salto')
@@ -60,13 +62,45 @@ def probar(browser, ancho):
         expect(filas.filter(has_text='Lectura de madrugada')).to_contain_text('3:10 AM–3:30 AM')
         expect(filas.filter(has_text='Estudio para Estadística')).to_contain_text('6:00 PM–6:50 PM')
         expect(filas.filter(has_text='Recoger el pedido')).to_contain_text('Sin hora')
-        assert p.locator('.agc').evaluate('el => el.scrollWidth <= el.clientWidth+1')
+        # Tocar ▶ inicia esa actividad. El texto sigue llevando al bloque.
+        def reloj(nombre):
+            return indice.locator('.agc-fila').filter(has_text=nombre).locator('[data-ag-play]')
+
+        expect(reloj('Tercer paso')).to_have_count(0)
+        expect(reloj('Lectura de madrugada')).to_have_count(0)
+        expect(indice.locator('button button')).to_have_count(0)
+        for nombre, ref in [('Segundo paso', 'h1'), ('Encargo con fecha', 'extra'),
+                            ('Estudio para Estadística', None), ('Recoger el pedido', None),
+                            ('Repasar apuntes', 'obj1')]:
+            boton = reloj(nombre)
+            id = boton.get_attribute('data-ag-play')
+            tocar(boton)
+            t = p.evaluate('window.temp.estado()')
+            assert t and t['id'] == id and not t.get('cad') and not t.get('pausa'), t
+            if ref:
+                assert t['ref'] == ref
+            if nombre == 'Segundo paso':
+                assert t['min'] == 2, t
+            expect(p.locator('#sheet-body')).to_be_hidden()
+            assert indice.evaluate('el => el.scrollWidth <= el.clientWidth+1')
+            expect(boton).to_have_attribute('data-estado', 'corre')
+            tocar(boton)
+            assert p.evaluate('window.temp.estado().pausa')
+            expect(boton).to_have_attribute('data-estado', 'pausa')
+            tocar(boton)
+            expect(boton).to_have_attribute('data-estado', 'corre')
+            assert not p.evaluate('window.temp.estado().pausa')
+            if nombre == 'Repasar apuntes':
+                p.evaluate('window.temp.ver()')
+                expect(p.locator('#tm-ok')).to_have_count(0)
+            p.evaluate('window.temp.dejar()')
+        assert calendario.evaluate('el => el.scrollWidth <= el.clientWidth+1')
         assert filas.evaluate_all('xs => xs.every(el => el.scrollWidth <= el.clientWidth+1)')
         for nombre in ['Preparar la mochila', 'Lectura de madrugada', 'Primer paso', 'Recoger el pedido']:
             b = filas.filter(has_text=nombre)
             tocar(b)
             id = b.get_attribute('data-agc-ir')
-            destino = p.locator(f'.agc-x[data-open="{id}"],.agc-chip[data-open="{id}"]')
+            destino = calendario.locator(f'.agc-x[data-open="{id}"],.agc-chip[data-open="{id}"]')
             expect(destino).to_be_focused()
             expect(destino).to_be_in_viewport()
         return filas
@@ -106,6 +140,16 @@ def probar(browser, ancho):
     expect(filas.filter(has_text='Segundo paso')).to_have_count(1)
     tocar(p.locator('[data-cd-f=""]'))
     expect(filas.filter(has_text='Preparar la mochila')).to_have_count(1)
+    if ancho == 390:
+        # Volver a Calendario después de iniciar el reloj en otra vista.
+        boton = '.agc-dia [data-ag-play="noche"]'
+        p.locator('.tab[data-view="agenda"]').evaluate('el => el.click()')
+        tocar(p.locator('#view-agenda ' + boton))
+        p.locator('.tab[data-view="caldia"]').evaluate('el => el.click()')
+        expect(p.locator('#view-caldia ' + boton)).to_have_attribute('data-estado', 'corre')
+        p.evaluate('window.temp.dejar()')
+    tocar(p.locator('[data-cd-ir="1"]'))
+    expect(p.locator('#view-caldia .agc-dia [data-ag-play]')).to_have_count(0)
     assert not errores, errores
     print(ancho, 'día completo, estudio, tareas, pasos cortos, saltos y filtros', flush=True)
     p.close()
