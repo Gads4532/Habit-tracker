@@ -146,7 +146,8 @@ def probar_nube(browser):
     p.add_init_script("""if (!localStorage.getItem('habit-auth')) {
         localStorage.setItem('habit-auth',JSON.stringify({uid:'uno',access_token:'uno',expires_at:4102444800000}));
         localStorage.setItem('habit-tracker-v1:uno',JSON.stringify({
-          permisoNocturno:{dia:'2026-12-10',motivo:'Otro día'}, enfoque:{sueno:{cierreOn:true,finJornada:'22:00',mod:15}}
+          despertoEl:'2026-12-12', permisoNocturno:{dia:'2026-12-10',motivo:'Otro día'},
+          enfoque:{sueno:{cierreOn:true,finJornada:'22:00',mod:15}}
         }));
     }""")
     p.clock.install(time='2026-12-13T02:05:00Z')
@@ -155,6 +156,7 @@ def probar_nube(browser):
     expect(p.locator('#noche-dialog')).to_be_hidden()
     assert pendientes, "Falta la lectura inicial"
     pendientes.pop().fulfill(json=[{'updated_at':'2026-12-13T02:04:00Z','data':{
+        'despertoEl':'2026-12-12',
         'permisoNocturno':{'dia':'2026-12-10','motivo':'Otro día'},
         'altasNocturnas':{'id':{'dia':'2026-12-12','motivo':'Lectura'}},
     }}])
@@ -162,10 +164,15 @@ def probar_nube(browser):
     expect(p.locator('#noche-dialog')).to_be_hidden()
     expect(p.locator('#noche-aviso')).to_be_hidden()
     p.wait_for_function("!writing && !dirty")
-    p.evaluate("localStorage.setItem('habit-auth',JSON.stringify({uid:'dos',access_token:'dos',expires_at:4102444800000}))")
-    p.reload()
+    assert p.evaluate("state.despertoEl === '2026-12-12'")
+    # El cambio de cuenta ya recarga la página. Evitar dos navegaciones simultáneas.
+    with p.expect_event('framenavigated', predicate=lambda frame: frame == p.main_frame):
+        p.evaluate("""() => {
+            localStorage.setItem('habit-auth',JSON.stringify({uid:'dos',access_token:'dos',expires_at:4102444800000}));
+            comprobarPerfil();
+        }""")
     p.wait_for_function("nubeLista")
-    assert p.evaluate("auth.uid==='dos' && !state.enfoque.sueno.cierreOn && !state.permisoNocturno")
+    assert p.evaluate("auth.uid==='dos' && !state.enfoque.sueno.cierreOn && !state.permisoNocturno && !state.despertoEl")
     assert not errores, errores
     print('Lectura diferida de la nube, migración y aislamiento de dos cuentas',flush=True)
     ctx.close()
