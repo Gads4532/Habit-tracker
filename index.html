@@ -797,6 +797,9 @@
   .noche-icono { display: block; flex: none; width: 21px; height: 21px; }
   .noche-icono path { display: none; }
   [data-fase="aviso"] .noche-luna, [data-fase="cierre"] .noche-candado, [data-fase="permiso"] .noche-abierto { display: block; }
+  [data-fase="despertar"] .noche-abierto { display: block; }
+  #noche-aviso[data-fase="despertar"] button { min-height: 44px; font-weight: 700; color: var(--text); }
+  body:has(#noche-dialog[open] #noche-si) #noche-aviso { visibility: hidden; }
   #noche-aviso button { min-height: 36px; font-size: inherit; flex: none; }
   .ag-alerta { background: color-mix(in srgb, var(--red) 13%, var(--bg)); border: 2px solid var(--red); border-radius: 18px; padding: 16px 16px 14px; margin: 0 0 18px; }
   .ag-alerta-t { display: flex; align-items: center; gap: 10px; color: var(--red); font-size: 1.32rem; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; }
@@ -820,6 +823,10 @@
   .ag-alerta.agendada :is(.ag-pendiente, p, .ag-alerta-b), .ag-alerta:not(.agendada) .ag-confirmada { display: none; }
   #noche-dialog { max-height: 80dvh; overflow: auto; }
   #noche-dialog p { line-height: 1.45; }
+  #noche-dialog .noche-opciones { display: grid; gap: 6px; margin-top: 20px; }
+  #noche-dialog .noche-opciones button { min-height: 44px; }
+  #noche-dialog .noche-opciones .link { color: var(--text); }
+  #noche-justificar { width: 100%; padding-top: 12px; border-top: 1px solid var(--line); font-size: .9rem; }
   #noche-ajustes { display: block; min-height: 44px; margin: 0 auto; text-decoration: underline; }
   #noche-dialog li { margin-bottom: 14px; overflow-wrap: anywhere; }
 </style>
@@ -1244,7 +1251,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.36.8';
+const APP_VERSION = '2.36.9';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1431,6 +1438,7 @@ function normalize(s) {
   s ||= {};
   // Un teléfono con una versión anterior pudo registrar otra noche y dejar intacto el permiso antiguo.
   if (!nocheValida(s.permisoNocturno)) delete s.permisoNocturno;
+  if (!hbFechaValida(s.despertoEl)) delete s.despertoEl;
   for (const r of Object.values(s.altasNocturnas || {})) {
     if (r?.dia > (s.permisoNocturno?.dia || '') && nocheValida(r))
       s.permisoNocturno = { dia: r.dia, motivo: r.motivo.slice(0, 500) };
@@ -2411,6 +2419,7 @@ function mergeStates(a, b) {
   const out = normalize({ ...older, ...newer });
   if (older.altasNocturnas || newer.altasNocturnas) out.altasNocturnas = { ...older.altasNocturnas, ...newer.altasNocturnas };
   if ((older.permisoNocturno?.dia || '') > (out.permisoNocturno?.dia || '')) out.permisoNocturno = older.permisoNocturno;
+  if ((older.despertoEl || '') > (out.despertoEl || '')) out.despertoEl = older.despertoEl;
   out.habits = byId(newer.habits, older.habits);
   const habitosAnteriores = new Map(older.habits.map(h => [h.id, h]));
   for (const h of out.habits) {
@@ -6771,7 +6780,7 @@ async function gCalEventos(desde, hasta) {
 async function gCalCrear(a) {
   const n = nocheActual();
   if (n?.cerrado && !nochePermitir(n)) throw new DOMException('Registro nocturno cancelado.', 'AbortError');
-  const permiso = n?.cerrado ? { ...state.permisoNocturno, en: Date.now() } : null;
+  const permiso = n?.cerrado && nocheActual()?.cerrado ? { ...state.permisoNocturno, en: Date.now() } : null;
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const evento = await gCalFetch(CAL_API, { method: 'POST', body: JSON.stringify({ summary: a.titulo, location: a.lugar || undefined, description: a.descripcion || undefined,
     start: { dateTime: `${a.fecha}T${a.hora_inicio}:00`, timeZone }, end: { dateTime: `${a.hora_fin < a.hora_inicio ? dayKey(addDays(new Date(a.fecha + 'T12:00'),1)) : a.fecha}T${a.hora_fin}:00`, timeZone } }) });
@@ -28952,7 +28961,7 @@ function suHorasSheet() {
     const invalido = cierre.checked && (!suHM(fin.value) || fin.value === w);
     $('#su-h-cierre-nota').textContent = !cierre.checked ? 'Podrás registrar actividades a cualquier hora sin justificar.' :
       invalido ? 'Elige una hora de cierre distinta de la hora de despertar.' :
-      'Al registrar actividades entre el cierre y la hora de despertar, solo tendrás que justificar una vez por noche.';
+      'Solo tendrás que justificar una vez por noche. Desde las 4:00 a. m. puedes confirmar que ya despertaste y empezar el día sin justificar.';
     $('#su-h-pre').textContent = est ? `${est.duracion}. ${est.ciclos}. ${est.perspectiva}` : 'Elige dos horas distintas para estimar el sueño.';
     $('#su-h-ok').disabled = !est || invalido;
   };
@@ -45489,11 +45498,27 @@ function nocheHorario(ahora, despertar, cierre = '22:00') {
   if (cerrado && minutos < inicio) dia.setDate(dia.getDate() - 1);
   if (!cerrado && minutos > inicio) dia.setDate(dia.getDate() + 1);
   const laborable = dia.getDay() > 0 && dia.getDay() < 6;
-  return { dia: dayKey(dia), laborable, cerrado, cierre };
+  // El despertar corresponde a la fecha local de la mañana, aunque el cierre fuera ayer.
+  const amanecer = cerrado && minutos >= 4 * 60 && minutos < fin ? dayKey(ahora) : '';
+  return { dia: dayKey(dia), laborable, cerrado, cierre, amanecer };
 }
 function nocheActual() {
   const D = state.enfoque?.sueno;
-  return !D?.cierreOn || vacActiva() ? null : nocheHorario(new Date(), D.despertar, D.finJornada);
+  if (!D?.cierreOn || vacActiva()) return null;
+  const n = nocheHorario(new Date(), D.despertar, D.finJornada);
+  return n?.amanecer && n.amanecer === state.despertoEl ? null : n;
+}
+function nocheDespertar(guardando = false) {
+  const n = nocheActual();
+  if (n?.amanecer) {
+    state.despertoEl = n.amanecer;
+    if (!guardando) save();
+  }
+  nochePintar();
+  return !n?.cerrado || !!n.amanecer;
+}
+function nocheClaveAviso(n) {
+  return n.amanecer ? 'despertar:' + n.amanecer : n.dia;
 }
 function nocheValida(p) {
   return typeof p?.motivo === 'string' && !!p.motivo.trim() && hbFechaValida(p.dia);
@@ -45589,6 +45614,10 @@ function nocheInventario(s, gesto) {
 }
 function nochePermitir(n, guardando = false) {
   if (state.permisoNocturno?.dia === n.dia) return true;
+  // Las altas indirectas (p. ej., con Enter) se validan durante el guardado síncrono.
+  if (n.amanecer && window.confirm('¿Ya despertaste?\nAcepta para empezar el día sin justificar. Cancela para seguir con el registro nocturno.')) {
+    return nocheDespertar(guardando);
+  }
   const motivo = (window.prompt('Jornada cerrada. Justifica este registro tardío:') || '').trim();
   if (!motivo || !nocheFrase(window.prompt('Para continuar, escribe «Soy responsable con mi tiempo».'))) return false;
   state.permisoNocturno = { dia: n.dia, motivo: motivo.slice(0, 500) };
@@ -45614,6 +45643,7 @@ function nocheRevisarAlta() {
     setTimeout(() => { renderAll(); nochePintar(); }, 0);
     throw new DOMException('Registro nocturno cancelado.', 'AbortError');
   }
+  if (!nocheActual()?.cerrado) return;
   const en = Date.now(), libro = state.altasNocturnas ||= {};
   // Un guardado puede crear varios registros. Cada uno queda identificado aunque
   // luego se edite, se borre o se combine el estado de dos dispositivos.
@@ -45645,28 +45675,56 @@ function nochePintar() {
   const n = nocheActual(), franja = document.getElementById('noche-aviso');
   const justificada = n?.cerrado && state.permisoNocturno?.dia === n.dia;
   const dialogo = document.getElementById('noche-dialog');
-  if (dialogo.open && dialogo.querySelector('#noche-motivo') &&
-      (!n?.cerrado || justificada || dialogo.dataset.dia !== n.dia)) dialogo.close();
-  franja.hidden = !n || justificada;
-  if (!n || justificada) {
+  if (dialogo.open && dialogo.querySelector('#noche-motivo, #noche-si') &&
+      (!n?.cerrado || dialogo.dataset.aviso !== nocheClaveAviso(n) ||
+       (justificada && dialogo.querySelector('#noche-motivo')))) dialogo.close();
+  franja.hidden = !n || (justificada && !n.amanecer);
+  if (franja.hidden) {
     nocheRotulos('');
     if (justificada) franja.dataset.fase = 'permiso';
     else delete franja.dataset.fase;
     return;
   }
-  franja.dataset.fase = n.cerrado ? 'cierre' : 'aviso';
-  const texto = n.cerrado ? 'Jornada cerrada · justifica para continuar.' :
+  franja.dataset.fase = n.amanecer ? 'despertar' : n.cerrado ? 'cierre' : 'aviso';
+  const texto = n.amanecer ? '¿Ya despertaste?' : n.cerrado ? 'Jornada cerrada · justifica para continuar.' :
     `La jornada termina a las ${fmtHora(n.cierre)}.`;
   const t = document.getElementById('noche-texto');
   if (t.textContent !== texto) t.textContent = texto;
-  nocheRotulos(texto);
-  document.getElementById('noche-accion').hidden = !n.cerrado;
+  nocheRotulos(n.amanecer ? '' : texto);
+  const accion = document.getElementById('noche-accion');
+  accion.hidden = !n.cerrado;
+  accion.textContent = n.amanecer ? 'Sí, ya desperté' : 'Justificar';
 }
-function nocheAbrirPermiso(continuar) {
+function nocheAbrirPermiso(continuar, justificar = false) {
   const d = document.getElementById('noche-dialog'), actual = nocheActual();
-  if (d.open || !actual?.cerrado || state.permisoNocturno?.dia === actual.dia) return;
+  if (d.open || !actual?.cerrado) return;
+  const conPermiso = state.permisoNocturno?.dia === actual.dia;
+  d.dataset.aviso = nocheClaveAviso(actual);
+  const cancelar = () => {
+    // Aplazar el cierre y aplazar el despertar son decisiones independientes.
+    try { sessionStorage.setItem(KEY + ':noche-cancelada', nocheClaveAviso(actual)); } catch {}
+    d.close();
+  };
+  d.oncancel = cancelar;
+  if (actual.amanecer && !justificar) {
+    d.innerHTML = `<h2 id="noche-titulo">¿Ya despertaste?</h2>
+      <p>Puedes empezar el día sin justificarte. Tu horario habitual se mantiene.</p>
+      <div class="noche-opciones">
+        <button type="button" class="primary" id="noche-si">Sí, ya desperté</button>
+        <button type="button" class="link" id="noche-no">Todavía no</button>
+        ${conPermiso ? '' : '<button type="button" class="link" id="noche-justificar">Justificar una actividad nocturna</button>'}
+      </div>`;
+    d.querySelector('#noche-si').onclick = () => { if (nocheDespertar()) continuar?.(); };
+    d.querySelector('#noche-no').onclick = cancelar;
+    d.querySelector('#noche-justificar')?.addEventListener('click', () => {
+      cancelar();
+      nocheAbrirPermiso(continuar, true);
+    });
+    d.showModal();
+    return;
+  }
+  if (conPermiso) return;
   const puedeEditar = !nochePaneles().some(p => p.tagName === 'DIALOG' ? p.open : !p.hidden);
-  d.dataset.dia = actual.dia;
   d.innerHTML = `<form novalidate><h2 id="noche-titulo">Jornada cerrada</h2>
     <p>Tu jornada terminó a las ${fmtHora(actual.cierre)}. Justifica una vez para continuar hasta tu hora de despertar.</p>
     <label for="noche-motivo">Justificación</label><textarea id="noche-motivo" required maxlength="500"></textarea>
@@ -45676,18 +45734,12 @@ function nocheAbrirPermiso(continuar) {
     ${puedeEditar ? '<button id="noche-ajustes" class="link" type="button">Configurar el cierre</button>' : ''}</form>`;
   const form = d.firstElementChild, razon = form.querySelector('textarea'), frase = form.querySelector('input'), error = form.querySelector('#noche-error');
   form.oninput = () => { error.hidden = true; };
-  const cancelar = () => {
-    // Cancelar evita que el reloj vuelva a abrir el formulario. No autoriza registros.
-    try { sessionStorage.setItem(KEY + ':noche-cancelada', actual.dia); } catch {}
-    d.close();
-  };
-  d.oncancel = cancelar;
   form.querySelector('button[type=button]').onclick = cancelar;
   form.querySelector('#noche-ajustes')?.addEventListener('click', () => { cancelar(); window.editarCierreNocturno(); });
   form.onsubmit = ev => {
     ev.preventDefault();
     const motivo = razon.value.trim(), n = nocheActual();
-    if (!n?.cerrado || n.dia !== actual.dia) { nochePintar(); return; }
+    if (!n?.cerrado || nocheClaveAviso(n) !== nocheClaveAviso(actual)) { nochePintar(); return; }
     if (!motivo || !nocheFrase(frase.value)) {
       error.textContent = !motivo ? 'Escribe tu motivo para continuar.' : 'Escribe «Soy responsable con mi tiempo» en el segundo campo.';
       error.hidden = false; (motivo ? frase : razon).focus(); return;
@@ -45718,6 +45770,9 @@ function nocheArrancar() {
     if (!b || b.closest('#noche-dialog,#acceso-personal,#ini-entrar,#a-go,#a-switch')) return;
     if (b.hasAttribute('data-historial-nocturno')) { ev.preventDefault(); ev.stopImmediatePropagation(); nocheHistorial(); return; }
     const n = nocheActual();
+    if (b.id === 'noche-accion' && n?.amanecer && b.closest('[data-fase="despertar"]')) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); nocheDespertar(); return;
+    }
     if (!n?.cerrado || state.permisoNocturno?.dia === n.dia) return;
     const etiq = (b.getAttribute('aria-label') || b.textContent || '').trim();
     const actividad = b.matches('[data-chk],[data-ag-hecho-directo],[data-cad],[data-foco="empezar"],[data-foco="hecho"],[data-ex-comp],[data-anotar],[data-act="empezar"],#ag-una-examen,#ea-ok,#ai-q-go') ||
@@ -45734,9 +45789,10 @@ function nocheArrancar() {
     if (document.hidden) return;
     const n = nocheActual();
     // Espera la primera lectura de la cuenta para no pedir de nuevo un motivo ya guardado en otro dispositivo.
-    if (n?.cerrado && (nubeLista || !navigator.onLine) && n.dia !== nocheAvisada && state.permisoNocturno?.dia !== n.dia &&
+    if (n?.cerrado && (nubeLista || !navigator.onLine) && nocheClaveAviso(n) !== nocheAvisada &&
+        (n.amanecer || state.permisoNocturno?.dia !== n.dia) &&
         !document.querySelector('#acceso-personal:not([hidden]), #msg-dialog[open] #a-go')) {
-      nocheAvisada = n.dia;
+      nocheAvisada = nocheClaveAviso(n);
       nocheAbrirPermiso();
     }
     reloj = setTimeout(actualizar, 60000 - Date.now() % 60000);
@@ -45748,6 +45804,9 @@ function nocheArrancar() {
     try { otro = JSON.parse(ev.newValue); } catch { return; }
     const permiso = otro?.permisoNocturno, D = otro?.enfoque?.sueno;
     let cambio = false;
+    if (hbFechaValida(otro?.despertoEl) && otro.despertoEl > (state.despertoEl || '')) {
+      state.despertoEl = otro.despertoEl; cambio = true;
+    }
     if (nocheValida(permiso) && permiso.dia > (state.permisoNocturno?.dia || '')) {
       state.permisoNocturno = permiso; cambio = true;
     }
