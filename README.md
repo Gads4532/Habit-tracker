@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Tiempos con vulnerabilidad de improductividad en la versión 2.37.0
+
+En **Agenda → Hoy**, abre **Tiempos con vulnerabilidad de improductividad**. Escribe una actividad y pulsa «Añadir», o toca una sugerencia para incorporarla directamente. Los minutos son opcionales. Si tienes varias actividades, puedes filtrar las que caben en el tiempo disponible. Elige «Sin límite» para volver a verlas todas, incluidas las que no tienen duración.
+
+Toca una casilla para marcar o desmarcar lo que hiciste hoy. Cada mañana se conserva la lista y las casillas vuelven a estar vacías. El lápiz permite editar o eliminar una actividad. La lista se guarda con tu perfil y tiene su propio contador, independiente de las actividades programadas y de la racha.
+
 ## Tareas de hoy en la versión 2.36.8
 
 Las tareas pendientes con fecha de hoy aparecen en **Agenda → Hoy**, incluso si todavía no has confirmado el día. Si escribes «Preparar informe hoy a las 17:45 20 min» en Tareas, verás el intervalo de 5:45 a 6:05 PM en Tarde. Si eliges «Guardar sin hora», la tarea aparece en Sin hora y puedes asignarle un intervalo desde la fila.
