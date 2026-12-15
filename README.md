@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Prioridades y Google Tasks en la versión 2.37.1
+
+En **Prioridades de hoy** escribe y pulsa Enter o **Añadir**. Para usar una tarea existente, pulsa **Elegir una tarea** o **+ Prioridad** en Tareas. Si la completas en un sitio, queda hecha en ambos. Quitarla de Prioridades conserva la tarea. **+ Añadir apartado** fija un acceso directo en ese dispositivo.
+
+Con Google Tasks conectado, la app consulta la lista abierta aproximadamente cada 8 segundos y revisa todas las listas cada 45 segundos mientras usas «Por lista». Al volver a la ventana vuelve a consultar. **Actualizar** permite revisar todas las listas en el momento. Puedes seguir escribiendo durante la consulta sin perder el borrador ni el cursor.
+
+Si usas la misma cuenta de la app en dos dispositivos, **Tareas** y **Prioridades** también comprueban los cambios guardados en la nube aproximadamente cada 8 segundos mientras la pestaña está visible. Esto funciona aunque no hayas conectado Google Tasks.
+
 ## Tiempos con vulnerabilidad de improductividad en la versión 2.37.0
 
 En **Agenda → Hoy**, abre **Tiempos con vulnerabilidad de improductividad**. Escribe una actividad y pulsa «Añadir», o toca una sugerencia para incorporarla directamente. Los minutos son opcionales. Si tienes varias actividades, puedes filtrar las que caben en el tiempo disponible. Elige «Sin límite» para volver a verlas todas, incluidas las que no tienen duración.
