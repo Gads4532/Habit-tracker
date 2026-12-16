@@ -2,6 +2,15 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Emociones en la versión 2.38.0
+
+Abre **Apartados → Emociones**, o entra desde Bienestar o Journaling. Puedes marcar varias opciones, escribir lo que sientes o hacer ambas cosas. El motivo, el próximo paso y la solución final se pueden completar más tarde. En **Historial** puedes buscar, filtrar, editar o eliminar cada registro.
+
+- **Pizarra** crea cuatro notas editables a partir del registro o vincula una pizarra existente sin modificarla. Las notas nuevas son una copia independiente. Las pizarras que creas aquí quedan fuera del envío automático de Ideas a Notion.
+- **Enviar a Notion** usa el destino de Journaling de tu conexión. Revisa el destino y confirma. Al editar, **Actualizar en Notion** conserva la página y solo modifica el párrafo del registro si sigue intacto. La pizarra se envía por separado desde sus opciones.
+
+Eliminar un registro no borra sus pizarras ni las copias que ya enviaste a Notion.
+
 ## Prioridades y Google Tasks en la versión 2.37.1
 
 En **Prioridades de hoy** escribe y pulsa Enter o **Añadir**. Para usar una tarea existente, pulsa **Elegir una tarea** o **+ Prioridad** en Tareas. Si la completas en un sitio, queda hecha en ambos. Quitarla de Prioridades conserva la tarea. **+ Añadir apartado** fija un acceso directo en ese dispositivo.
