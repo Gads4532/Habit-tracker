@@ -2,6 +2,15 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Notion en la versión 2.38.1
+
+Abre [Conectar Notion](https://gads4532.github.io/Habit-tracker/?v=notion) o entra en **Apartados → Conexiones → Notion**. Al iniciar sesión con la misma cuenta en otro dispositivo, la app recupera la conexión y los destinos.
+
+1. Pulsa **Crear token en Notion**, elige tu espacio y activa **Notion API**. Copia el token y pégalo solo en la app. Para dar acceso a páginas concretas, usa la opción de conexión interna.
+2. Revisa **Envíos automáticos** y **Elegir apartados** antes de pulsar **Conectar y organizar**. El envío automático se configura por dispositivo e incluye contenido anterior y nuevo. Si desactivas Journaling, puedes guardar en la app y enviar entradas individuales. Emociones siempre requiere confirmación.
+
+La app busca los cinco destinos de Journaling, Estudio, Ideas y pizarras, Quiero desarrollar y hacer, y Tareas. Crea los que faltan si tiene permiso. Si aparecen varias coincidencias, pulsa **Elegir** y busca por nombre. En **Gestionar Notion** puedes comprobar el acceso, abrir o cambiar cada destino y renovar el permiso.
+
 ## Emociones en la versión 2.38.0
 
 Abre **Apartados → Emociones**, o entra desde Bienestar o Journaling. Puedes marcar varias opciones, escribir lo que sientes o hacer ambas cosas. El motivo, el próximo paso y la solución final se pueden completar más tarde. En **Historial** puedes buscar, filtrar, editar o eliminar cada registro.
