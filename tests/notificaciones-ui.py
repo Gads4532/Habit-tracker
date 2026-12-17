@@ -44,6 +44,14 @@ def abrir(browser, ancho, android=False):
     return p, errores
 
 
+def comprobar_campana(p, pendientes=False):
+    boton = p.locator('#av-campana')
+    expect(boton).to_be_visible()
+    expect(boton).to_have_accessible_name('Ver notificaciones, hay avisos sin leer' if pendientes else 'Ver notificaciones')
+    expect(boton).to_have_text('')
+    expect(p.locator('#av-cuenta')).to_have_count(0)
+
+
 def abrir_historial(p):
     p.locator('#av-campana').click()
     expect(p.locator('#av-personal')).to_be_visible()
@@ -58,9 +66,9 @@ def comprobar(browser, ancho):
     p, errores = abrir(browser, ancho)
     p.set_default_timeout(5000)
     campana = p.locator('#av-campana')
-    cuenta, lista, banda = p.locator('#av-cuenta'), p.locator('#av-lista'), p.locator('#av-banda')
+    lista, banda = p.locator('#av-lista'), p.locator('#av-banda')
     expect(campana).to_be_in_viewport(ratio=1)
-    expect(cuenta).to_be_hidden()
+    comprobar_campana(p)
     abrir_historial(p)
     filas = lista.locator('.av-fila')
     expect(filas).to_have_count(4)
@@ -74,17 +82,18 @@ def comprobar(browser, ancho):
     p.clock.fast_forward(31000)
     expect(banda).to_be_visible()
     expect(banda).to_contain_text('Leer <guía>')
-    expect(cuenta).to_have_text('1')
+    comprobar_campana(p, pendientes=True)
     p.locator('#av-cerrar').click()
     p.reload()
-    expect(cuenta).to_be_visible()
+    comprobar_campana(p, pendientes=True)
     expect(banda).to_be_hidden()
     abrir_historial(p)
+    expect(lista.locator('[data-nueva]')).to_have_count(1)
     lista.locator('[data-nueva]').click()
     expect(p.locator('#sheet-body h2').first).to_contain_text('Leer <guía>')
     p.keyboard.press('Escape')
     p.reload()
-    expect(cuenta).to_be_hidden()
+    comprobar_campana(p)
     campana.click()
     p.locator('#av-ajustes').click()
     p.locator('#av-antes').select_option('5')
@@ -92,12 +101,12 @@ def comprobar(browser, ancho):
     p.reload()
     p.clock.fast_forward(5 * 60000)
     expect(banda).to_contain_text('Repasar')
-    # Al mover la actividad desaparecen la alerta anterior y su contador.
+    # Al mover la actividad deja de estar pendiente la alerta anterior.
     p.evaluate("""() => {
       const a=state.enfoque.agendaHoy.items.find(it => it.id==='a1');
       a.h='10:15'; save();
     }""")
-    expect(cuenta).to_be_hidden()
+    comprobar_campana(p)
     expect(banda).to_be_hidden()
     p.clock.fast_forward(5 * 60000)
     expect(banda).to_contain_text('Repasar')
@@ -111,30 +120,31 @@ def comprobar(browser, ancho):
     p.locator('#av-cerrar').click()
     abrir_historial(p)
     p.locator('#av-leer').click()
-    expect(cuenta).to_be_hidden()
+    comprobar_campana(p)
+    expect(lista.locator('[data-nueva]')).to_have_count(0)
     p.locator('#av-config').click()
     p.locator('#av-app').uncheck()
     p.locator('#av-ok').click()
     p.evaluate("""() => { state.enfoque.agendaHoy.items[0].h='10:25'; save(); }""")
     p.clock.fast_forward(5 * 60000)
     p.reload()
-    expect(cuenta).to_be_hidden()
+    comprobar_campana(p)
     expect(banda).to_be_hidden()
     campana.click()
     p.locator('#av-ajustes').click()
     expect(p.locator('#av-app')).not_to_be_checked()
     p.locator('#av-app').check()
     p.locator('#av-ok').click()
-    expect(cuenta).to_have_text('1')
+    comprobar_campana(p, pendientes=True)
     p.evaluate("""() => {
       const items=state.enfoque.agendaHoy.items;
       items.find(it=>it.id==='a0').hecho=true;
       items.find(it=>it.id==='a1').h='10:30';
       state.enfoque.enfoqueHasta=Date.now()+10*60000; save();
     }""")
-    expect(cuenta).to_be_hidden()
+    comprobar_campana(p)
     p.clock.fast_forward(5 * 60000)
-    expect(cuenta).to_be_visible()
+    comprobar_campana(p, pendientes=True)
     expect(banda).to_be_hidden()
     assert not errores, errores
     print(ancho, 'avisos, edición de hora, metas, lectura, preferencias y silencio', flush=True)
@@ -159,10 +169,10 @@ def comprobar_android(browser):
     p.evaluate("state.log.h2 = {[today()]:'full'}; save()")
     p.wait_for_function("() => !Object.values(avisos).some(x=>x.body==='Música')")
     p.clock.fast_forward(31000)
-    expect(p.locator('#av-cuenta')).to_be_visible()
+    comprobar_campana(p, pendientes=True)
     expect(p.locator('#av-banda')).to_be_hidden()
     p.evaluate("window.opTempAccion('ver', 'agenda|' + today() + '|a0')")
-    expect(p.locator('#av-cuenta')).to_be_hidden()
+    comprobar_campana(p)
     assert not errores, errores
     print('Android simulado, prueba del teléfono y aviso sin duplicar', flush=True)
     p.close()
@@ -179,7 +189,7 @@ def comprobar_push(browser):
     p.clock.fast_forward(31000)
     expect(p.locator('#av-banda')).to_contain_text('Música')
     p.evaluate("window.avAbierto('?n=h-h2&previsto=' + Date.now(), true)")
-    expect(p.locator('#av-cuenta')).to_be_hidden()
+    comprobar_campana(p)
     expect(p.locator('#av-banda')).to_be_hidden()
     abrir_historial(p)
     horas = p.locator('.av-fila').filter(has_text='Música')

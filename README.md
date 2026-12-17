@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda y tareas en la versión 2.40.1
+
+- En **Agenda → Hoy**, la rutina conserva su horario completo aunque marques pasos más tarde. Toca el intervalo para cambiar el bloque de hoy. Al iniciar, el temporizador sigue desde el primer paso pendiente.
+- Abre **⋯** en la actividad y elige **Quitar de la agenda de hoy**. Puedes quitar también un paso o la rutina completa. **Deshacer** permite recuperarlos. Los hábitos y las tareas conservan su programación para otros días.
+- En **Agenda → Añadir → Tarea** aparecen todas las listas en vertical con la cantidad de tareas disponibles, incluidas las listas vacías. Toca una lista o busca por nombre. En **Tareas → Todas** cada lista encabeza sus pendientes.
+- La campana conserva los avisos del teléfono y deja de mostrar el contador.
+
 ## Agenda y horarios semanales en la versión 2.40.0
 
 - En [Agenda → Hoy](https://gads4532.github.io/Habit-tracker/?v=agenda) toca una hora para ajustar el inicio y el fin. Toca el nombre de una rutina para ver sus pasos. El botón ▶ inicia el temporizador y **⋯** muestra los demás controles, incluido Pomodoro.

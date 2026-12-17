@@ -58,6 +58,15 @@ def probar(browser):
     expect(universidad).to_have_text("Universidad (1)")
     expect(todas).to_have_text("Todas (3)")
     anterior = filas.filter(has_text="Leer un texto").get_attribute("data-task")
+    todas.click()
+    grupos = panel.locator(".t-lista-grupo")
+    expect(grupos.locator("h3")).to_have_text(["Personal 2", "Universidad 1"])
+    expect(grupos.first.locator("[data-task]")).to_have_count(2)
+    expect(grupos.last.locator("[data-task]")).to_have_count(1)
+    expect(grupos.last).to_contain_text("Preparar la clase")
+    expect(grupos.locator("[data-task] .tp-lista")).to_have_count(0)
+    assert grupos.last.bounding_box()["y"] > grupos.first.bounding_box()["y"]
+    panel.locator("[data-tvista=lista]").click()
 
     # Mantener el foco, el texto y la selección mientras entran cambios de otra pantalla.
     campo = panel.locator("#tadd-input")
