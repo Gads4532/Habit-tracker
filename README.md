@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Quitar actividades de Agenda en la versión 2.41.0
+
+- En **Hoy**, toca **⋯ → Quitar de la agenda**. En una fecha futura toca **Quitar** en la lista, incluso antes de confirmar el día. Puedes elegir un paso o la rutina completa.
+- Selecciona solo esa fecha, algunos días de cada semana, una cantidad de días seguidos o siempre. El período comienza en la fecha que estás viendo. Por ejemplo, tres días desde un viernes abarcan viernes, sábado y domingo.
+- Revisa las fechas y pulsa **Quitar**. El cambio afecta a la agenda y a sus recordatorios. Las actividades originales y sus registros se conservan. Las tareas recurrentes se identifican por su serie, aunque otra tarea tenga el mismo nombre.
+- Usa **Deshacer** o abre **Hoy → Más → Elementos quitados → Restaurar**. Al restaurar se mantienen los horarios guardados y los días pasados quedan intactos.
+
 ## Agenda y tareas en la versión 2.40.1
 
 - En **Agenda → Hoy**, la rutina conserva su horario completo aunque marques pasos más tarde. Toca el intervalo para cambiar el bloque de hoy. Al iniciar, el temporizador sigue desde el primer paso pendiente.

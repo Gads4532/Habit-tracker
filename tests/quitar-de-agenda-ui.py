@@ -48,7 +48,7 @@ def probar(browser, ancho):
     def pulsar(el):
         el.tap() if movil else el.click()
 
-    def quitar(fila, nombre='Quitar de la agenda de hoy'):
+    def quitar(fila, nombre='Quitar de la agenda'):
         controles = fila.locator(':scope > .ag-fila-controles, :scope > .ag-paso-acciones')
         opciones = controles.locator('.ag-mas-fila')
         boton = controles.locator('.ag-quitar-hoy')
@@ -60,6 +60,12 @@ def probar(browser, ancho):
         assert boton.bounding_box()['height'] >= 44
         assert lista.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         pulsar(boton)
+        periodo = p.locator('#ag-quitar-periodo')
+        expect(periodo).to_be_visible()
+        expect(periodo.locator('[name=alcance][value=dia]')).to_be_checked()
+        expect(fila).to_have_count(1)
+        pulsar(periodo.locator('[type=submit]'))
+        expect(periodo).to_be_hidden()
         expect(fila).to_have_count(0)
         expect(deshacer).to_be_visible()
 
@@ -80,18 +86,20 @@ def probar(browser, ancho):
         && !t.hecha && t.hora==='10:00') && state.enfoque.sueno.avisoOn""")
 
     pulsar(rutina.locator(':scope > .t'))
-    quitar(paso, 'Quitar paso de hoy')
+    quitar(paso, 'Quitar paso de la agenda')
     expect(rutina.locator('.ag-sub')).to_have_count(2)
     p.reload()
     pulsar(rutina.locator(':scope > .t'))
     expect(paso).to_have_count(0)
     expect(rutina.locator('.ag-sub')).to_have_count(2)
-    quitar(rutina, 'Quitar rutina de hoy')
+    quitar(rutina, 'Quitar rutina de la agenda')
     pulsar(deshacer)
-    pulsar(rutina.locator(':scope > .t'))
+    titulo = rutina.locator(':scope > .t')
+    if titulo.get_attribute('aria-expanded') == 'false':
+        pulsar(titulo)
     expect(rutina.locator('.ag-sub')).to_have_count(2)
     expect(paso).to_have_count(0)
-    quitar(rutina, 'Quitar rutina de hoy')
+    quitar(rutina, 'Quitar rutina de la agenda')
     p.reload()
     expect(terminada).to_be_visible()
     expect(rutina).to_have_count(0)
