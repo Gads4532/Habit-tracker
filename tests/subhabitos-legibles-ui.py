@@ -42,7 +42,7 @@ def probar(browser, ancho):
     expect(pasos.locator('.ag-hora-fila')).to_have_count(3)
     medidas = pasos.evaluate_all("""filas => filas.map(fila => {
       const t = fila.querySelector(':scope > .t');
-      const hora = fila.querySelector(':scope > .ag-hora-fila, :scope > .ag-hora-fija');
+      const hora = fila.querySelector('.ag-intervalo-corto, :scope > .ag-hora-fija');
       const texto = t.getBoundingClientRect(), tiempo = hora.getBoundingClientRect();
       const caja = fila.getBoundingClientRect();
       const partes = [...t.querySelectorAll('.hb-nombre, small, .hb-claves')];
@@ -63,6 +63,13 @@ def probar(browser, ancho):
     for paso in medidas:
         assert paso['ancho'] >= max(130, paso['fila'] / 2), (ancho, paso)
         assert paso['caben'] and paso['horaDebajo'] and paso['sinDesborde'], (ancho, paso)
+    for paso in pasos.all()[1:]:
+        expect(paso.locator('.ag-hora-fila')).to_be_hidden()
+        paso.locator('.ag-intervalo-corto').click()
+        expect(paso.locator('.ag-hora-fila')).to_be_visible()
+        expect(paso.locator('.hb-claves').filter(has_text='Revisar el primer punto de la lista')).to_be_visible()
+        assert paso.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        paso.locator('.ag-mas-fila').click()
     assert not errores, errores
     print(ancho, 'cuatro pasos legibles con hora aparte', medidas[-1]['ancho'], 'px', flush=True)
     p.close()

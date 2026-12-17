@@ -94,6 +94,7 @@ def probar(browser, ancho):
     expect(meta).to_contain_text('1/2')
     assert lista.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), ancho
 
+    pulsar(p.locator('.ag-elegir-vista summary'))
     pulsar(p.get_by_role('button', name='Una a una', exact=True))
     tarjeta = p.locator('.ag-una')
     expect(tarjeta.locator('h2')).to_have_text('Repasar el guion')

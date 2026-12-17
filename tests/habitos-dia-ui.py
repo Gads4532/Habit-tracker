@@ -21,6 +21,8 @@ def comprobar_fusion(p):
       hbGuardarDia(leer(a),hoy,{recompensa:'',lugar:null});
       hbGuardarDia(leer(b),hoy,{minima:'Abrir un libro'});
       hbGuardarDia(leer(b),manana,{lugar:'Biblioteca'});
+      leer(a).horarioSemanal={0:{h:'07:20',min:10,en:9},3:{en:15}};
+      leer(b).horarioSemanal={1:{h:'11:15',min:20,en:13},3:{h:'15:10',min:18,en:14}};
       b.cambiado+=500;
       const combinado=mergeStates(a,b), h=leer(combinado);
       const valores=[h.nombre,hbParaDia(h,hoy).lugar,hbDatosDia(h,hoy),hbDatosDia(h,manana)];
@@ -28,6 +30,9 @@ def comprobar_fusion(p):
       hbGuardarDia(h,hoy,null);
       viejo.cambiado+=1000;
       const final=leer(mergeStates(combinado,viejo));
+      const semana=final.horarioSemanal;
+      if (semana[0].h!=='07:20' || semana[1].h!=='11:15' || semana[3].h || semana[3].en!==15)
+        throw new Error('Días perdidos o restablecidos incorrectamente al sincronizar');
       return [...valores,hbDatosDia(final,hoy),hbDatosDia(final,manana)];
     }""", [HOY, MANANA])
     assert resultado == ['Leer el temario', 'Casa',
@@ -70,6 +75,8 @@ def probar(browser, ancho):
         return editor.locator(f'[name={nombre}]')
 
     def abrir(fila, dia):
+        if fila is agenda and not fila.locator(editar).is_visible():
+            tocar(fila.locator('.ag-mas-fila'))
         tocar(fila.locator(editar))
         expect(editor.locator('#ag-hab-dia')).to_have_value(dia)
         expect(editor.locator('#ag-hab-elegir')).to_have_value('leer')

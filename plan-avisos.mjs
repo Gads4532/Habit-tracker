@@ -90,7 +90,14 @@ function mpVigente(h, dia) {
   if (!fase.desde || dia < fase.desde || (fase.hasta && dia > fase.hasta)) return false;
   return !Array.isArray(fase.pausas) || !fase.pausas.some(p => p?.de && p.de <= dia && (!p.a || dia <= p.a));
 }
-const programado = (h, fecha) => mpVigente(h, fecha) && (h.diasPuntuales?.[fecha] === true || !Array.isArray(h.dias) || h.dias.includes(wd(fecha)));
+// Como hbSemanaEn e isSched en la app. Solo «desde» añade un día que antes no tocaba.
+function hbSemanaEn(h, fecha, dia) {
+  const regla = h.horarioSemanal?.[dia];
+  if (typeof regla?.h !== 'string' || !hmOk(regla.h) || !Number.isInteger(regla.min) || regla.min < 1 || regla.min > 720) return null;
+  return !regla.desde || fecha >= regla.desde ? regla : null;
+}
+const programado = (h, fecha, dia = wd(fecha)) => mpVigente(h, fecha) && (h.diasPuntuales?.[fecha] === true ||
+  !Array.isArray(h.dias) || h.dias.includes(dia) || !!hbSemanaEn(h, fecha, dia)?.desde);
 // 2.22.5 (W) · «N días por semana» (h.semana): con la semana (lunes a domingo) cumplida, el resto de la semana cuenta como protegido.
 const HST = new WeakMap();
 const semCumplida = (st, h, fecha) => {
@@ -256,7 +263,8 @@ const planDe = (E, f) => { const X = E && E.agendaPlanes && typeof E.agendaPlane
 // 2.20.2 · Hábitos encadenados («Después de…» el hábito previo; solo el primero de la rutina lleva hora). Como la app: el previo es el
 // elegido (despues = id) o, dentro de una rutina, el anterior en su orden; '0' = a su hora. En la agenda, un hábito encadenado toma la hora del
 // previo más su duración (nunca su hora propia, que puede ser vieja); sin agenda, su aviso sale a la hora del primero más las duraciones.
-const HAB_MIN = h => h?.modo === 'tiempo' ? Math.max(1, Math.min(720, Math.round(+h.meta || 1))) : 15;
+const HAB_MIN = h => +h?.min > 0 && Number.isFinite(+h.min) ? Math.round(+h.min) :
+  h?.modo === 'tiempo' ? Math.max(1, Math.min(720, Math.round(+h.meta || 1))) : 15;
 // Quién va después de quién entre unos hábitos (refs, en orden), igual que la app (hbCadenaRefs): el elegido si está; en una rutina, el
 // anterior que sí esté; sin vueltas (se corta la primera, en el mismo orden); varios después del mismo, uno detrás de otro.
 // 2.21 (M) · Los hábitos de una rutina en su orden (`orden`; sin él, el de la lista), como hbHijosOrd en la app.
@@ -308,25 +316,30 @@ function cadenaAg(C, fecha, items) {
 function horariosHabitos(C, fecha, H) {
   const E = C.st.enfoque || {}, A = E.agendaHoy?.fecha === fecha ? E.agendaHoy : null;
   const P = A?.organizado ? null : planDe(E, fecha);
+  const dia = wd(fecha);
   const posiciones = C.st.calendario?.dias?.[fecha] || {};
   const filas = new Map(), items = [], horarios = new Map();
   for (const it of agendaDe0(C, fecha).items) {
     if (it.tipo === 'habito' && !it.fantasma && !filas.has(it.ref)) filas.set(it.ref, it);
   }
   for (const h of H) {
-    if (h.rutina || h.archivado || (h.creado && h.creado > fecha) || !programado(h, fecha) || protegido(h, fecha)) continue;
+    if (h.rutina || h.archivado || (h.creado && h.creado > fecha) || !programado(h, fecha, dia) || protegido(h, fecha)) continue;
     const clave = 'habito:' + h.id;
     // Quitar se guarda con fecha positiva y deshacer con fecha negativa. Gana la más reciente.
     const marcas = [A?.quit?.[clave], P?.quit?.[clave], E.agQuitHist?.[fecha]?.[clave]];
     const quit = marcas.reduce((a, b) => Math.abs(+b) > Math.abs(a) ? +b : a, 0);
     if (quit > 0 || ['just', 'skip'].includes(C.st.log?.[h.id]?.[fecha])) continue;
-    const it = filas.get(h.id), horas = horasDe(h), base = horas[0] || '';
+    const it = filas.get(h.id), habitual = horasDe(h)[0] || '';
+    // La semana cambia solo la primera cita. Una regla restablecida conserva el sello, sin hora ni minutos.
+    const regla = hbSemanaEn(h, fecha, dia);
+    const base = regla?.h || habitual;
     // hf es la hora original que vio la agenda. Una fila automática sigue la plantilla si esta cambió.
     const fija = it?.horaHoy || it?.hist;
-    const movida = it && (fija || (!it.cad && it.h !== (it.hf ?? base))) && (it.h === '' || hmOk(it.h));
+    const movida = it && (fija || (!it.cad && it.h !== (it.hf ?? habitual))) && (it.h === '' || hmOk(it.h));
     const pos = posiciones['hab:' + h.id], enCalendario = hmOk(pos?.h);
     const inicio = fija && movida ? it.h : enCalendario ? pos.h : movida ? it.h : base;
-    const min = (it?.minMan && +it.min) || +pos?.min || +it?.min || +h.duracionesHora?.[inicio] || +h.duracionesHora?.[base] || HAB_MIN(h);
+    const min = ((it?.minMan || it?.hist) && +it.min) || +pos?.min || regla?.min ||
+      +it?.min || +h.duracionesHora?.[inicio] || +h.duracionesHora?.[habitual] || HAB_MIN(h);
     items.push({ tipo: 'habito', ref: h.id, h: inicio, min, horaHoy: fija || enCalendario });
   }
   // Una rutina movida desde el calendario recoloca los pasos sin hora propia.

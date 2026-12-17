@@ -15,6 +15,8 @@ def comprobar(browser, ancho):
     p.on("pageerror", lambda e: errores.append(str(e)))
     p.route("**/*", lambda r: r.fulfill(body=HTML, content_type="text/html")
             if r.request.url == APP else r.fulfill(json={}))
+    p.route("https://app.test/libro.mjs", lambda r: r.fulfill(
+        path=Path(__file__).resolve().parents[1] / "libro.mjs", content_type="text/javascript"))
     p.clock.set_fixed_time("2026-12-12T14:00:00Z")
     p.goto(APP)
     cartel = p.locator("#ag-cartel-dia")
@@ -29,6 +31,11 @@ def comprobar(browser, ancho):
     def recorrer(mensaje):
         for vista in vistas:
             p.locator(f'nav.tabs [data-view="{vista}"]').evaluate("b => b.click()")
+            if vista in ("agenda", "libro", "emociones"):
+                expect(cartel).to_be_hidden()
+                if vista == "agenda":
+                    expect(agenda.locator("[data-ag-hoy]")).to_be_visible()
+                continue
             expect(p.locator(".ag-alerta:visible")).to_have_count(1)
             expect(titulo).to_have_text(mensaje)
             assert cartel.bounding_box()["width"] <= ancho
@@ -39,6 +46,9 @@ def comprobar(browser, ancho):
     boton.click()
     expect(p.locator("#op-ok")).to_be_visible()
     p.locator("#op-ok").click()
+    expect(actividades).to_be_visible()
+    expect(cartel).to_be_hidden()
+    prioridades.evaluate("b => b.click()")
     expect(titulo).to_have_text("Día agendado")
     expect(boton).to_be_hidden()
     p.reload()
@@ -61,10 +71,12 @@ def comprobar(browser, ancho):
     expect(agenda.locator(".agd-dia")).to_contain_text("Ayer")
     prioridades.evaluate("b => b.click()")
     abrir.press("Enter")
+    expect(actividades).to_be_focused()
     expect(actividades).to_be_in_viewport()
     expect(p.locator("#op-ok")).to_be_hidden()
     # En la propia agenda también se puede saltar directamente a la lista.
-    abrir.press("Space")
+    expect(cartel).to_be_hidden()
+    agenda.locator("[data-ag-hoy]").press("Space")
     expect(actividades).to_be_in_viewport()
     expect(p.locator("#op-ok")).to_be_hidden()
     prioridades.evaluate("b => b.click()")

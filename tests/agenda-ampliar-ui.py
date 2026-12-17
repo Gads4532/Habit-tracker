@@ -64,6 +64,7 @@ def probar(browser, ancho, *, explicita=False, en_cadena=False):
     p.clock.fast_forward(60000)
     if explicita:
         # Editar otra fila no debe impedir que se vea el nuevo intervalo.
+        pulsar(rutina.locator('.ag-fila-controles > .ag-intervalo-corto'))
         bloque.locator('[name=fin]').fill('07:18')
     t = ampliar(fila.locator('[data-ag-mas]'), 9)
     assert 0 < t['quedan'] <= 8 * 60, t
@@ -118,6 +119,7 @@ def probar(browser, ancho, *, explicita=False, en_cadena=False):
     tramo(bloque, '07:10', '07:15')
     hora = '08' if explicita else '07'
     if explicita:
+        pulsar(rutina.locator('.ag-fila-controles > .ag-intervalo-corto'))
         bloque.locator('[name=inicio]').fill('08:10')
         bloque.locator('[name=fin]').fill('08:15')
         pulsar(bloque.locator('[type=submit]'))

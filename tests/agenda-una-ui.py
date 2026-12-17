@@ -29,6 +29,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator(".ag-elegir-vista summary").click()
     p.get_by_role("button", name="Una a una", exact=True).click()
     tarjeta = p.locator(".ag-una")
     titulo = tarjeta.get_by_role("heading")
@@ -50,6 +51,7 @@ def probar(browser, ancho):
     expect(p.locator("[data-agc-vista=cal]")).to_have_attribute("aria-pressed","true")
     p.get_by_role("button", name="Lista", exact=True).click()
     expect(p.locator(".ag-una")).to_have_count(0)
+    p.locator(".ag-elegir-vista summary").click()
     p.get_by_role("button", name="Una a una",exact=True).click()
     expect(titulo).to_have_text("Ensayar en voz alta")
     boton.click()

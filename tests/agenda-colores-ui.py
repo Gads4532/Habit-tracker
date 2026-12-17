@@ -96,6 +96,7 @@ def probar(browser, ancho, tema):
     lista = p.locator('.ag-tablero')
     inicial = colores(lista)
     tarea = lista.locator('[data-id=fila-presupuesto]')
+    tarea.locator('.ag-intervalo-corto').click()
     tarea.get_by_role('button', name='Mover', exact=True).click()
     mover = p.locator('#ag-mover-franja')
     mover.get_by_role('button', name='Noche', exact=True).click()

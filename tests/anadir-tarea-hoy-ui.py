@@ -35,8 +35,12 @@ def probar(browser, ancho):
         boton = p.locator(elemento) if isinstance(elemento, str) else elemento
         boton.tap() if movil else boton.click()
 
+    def abrir_rapido():
+        tocar('.ag-menu summary')
+        tocar('#ag-anadir-rapido')
+
     def rapida(titulo):
-        tocar('#qa-fab')
+        abrir_rapido()
         p.locator('#qa-in').fill(titulo)
         tocar('[data-qc=tipo]')
         tocar('[data-qa-elegir=tarea]')
@@ -60,6 +64,7 @@ def probar(browser, ancho):
 
     # Una selección positiva incorpora la categoría recién guardada y conserva las demás.
     expect(lista).to_contain_text('Caminar')
+    tocar('.ag-ver-filtros')
     tocar('[data-ag-pest=otro]')
     con_hora = 'Entregar el informe'
     rapida(con_hora)
@@ -74,6 +79,7 @@ def probar(browser, ancho):
     comprobar(con_hora, 'Tarde', '13:05')
 
     # Si estaban excluidas Tareas y Hábitos, volver a mostrar únicamente Tareas.
+    tocar('.ag-ver-filtros')
     tocar('[data-ag-excluir]')
     tocar('[data-ag-pest=tarea]')
     expect(lista).not_to_contain_text(con_hora)
@@ -84,6 +90,7 @@ def probar(browser, ancho):
     expect(comprobar(sin_hora, 'Sin hora', '')).to_be_in_viewport()
     p.reload()
     fila = comprobar(sin_hora, 'Sin hora', '')
+    tocar(fila.locator('.ag-intervalo-corto'))
     fila.locator('[name=inicio]').fill('19:20')
     fila.locator('[name=fin]').fill('20:05')
     tocar(fila.get_by_role('button', name='Guardar', exact=True))
@@ -92,11 +99,12 @@ def probar(browser, ancho):
     expect(fila.locator('[name=fin]')).to_have_value('20:05')
     comprobar(con_hora, 'Tarde', '13:05')
 
-    # La hoja detallada del mismo + admite también dejar la hora para después.
+    # La hoja detallada también admite dejar la hora para después.
+    tocar('.ag-ver-filtros')
     tocar('[data-ag-pest=tarea]')
     expect(lista).not_to_contain_text(sin_hora)
     detalle = 'Llamar a la biblioteca'
-    tocar('#qa-fab')
+    abrir_rapido()
     p.locator('#qa-in').fill(detalle)
     tocar('[data-qa-tipo=tarea]')
     tocar(p.locator('#aa-nueva').get_by_role('button', name='Guardar sin hora'))

@@ -92,6 +92,7 @@ def probar(browser, ancho):
     # guardado, el siguiente inicio sí debe tomar los minutos nuevos.
     form = tablero.locator('[data-horario="sola"]')
     fin = form.locator('[name=fin]')
+    pulsar(tablero.locator('[data-id="sola"] .ag-intervalo-corto'))
     fin.fill('06:22')
     t = iniciar(actividad, 4)
     expect(fin).to_have_value('06:22')

@@ -24,6 +24,10 @@ def probar(browser, ancho):
         boton = p.locator(selector)
         boton.tap() if movil else boton.click()
 
+    def abrir_rapido():
+        tocar('.ag-menu summary')
+        tocar('#ag-anadir-rapido')
+
     def sin_desbordar():
         assert p.locator('#sheet-body').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
@@ -31,7 +35,7 @@ def probar(browser, ancho):
     inicio = p.locator('#qa-h')
     fin = p.locator('#qa-fin')
     texto = 'Estudio Persona y Organización'
-    tocar('#qa-fab')
+    abrir_rapido()
     botones = p.locator('[data-qa-tipo]')
     expect(botones).to_have_count(6)
     for boton in botones.all():
@@ -62,7 +66,7 @@ def probar(browser, ancho):
     expect(titulo).to_have_value('Geometría')
     tocar('#qa-x')
     p.reload()
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('Geometría')
     expect(inicio).to_have_value('17:05')
     expect(fin).to_have_value('18:10')
@@ -88,7 +92,7 @@ def probar(browser, ancho):
     tocar('#aa-close')
 
     # Guardar desde el + después de volver mantiene Estudio y la fecha elegida.
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('')
     titulo.fill('Álgebra')
     tocar('[data-qc=dia]')
@@ -103,7 +107,7 @@ def probar(browser, ancho):
     assert p.evaluate("""window.planDuraciones('2026-12-11').items.some(x=>
         x.estL && x.t==='Álgebra' && x.h==='08:00' && x.min===17)""")
 
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('')
     titulo.fill('Actualizar el informe')
     tocar('[data-qc=tipo]')
@@ -115,7 +119,7 @@ def probar(browser, ancho):
     tocar('[data-qc=hora]')
     inicio.fill('10:05')
     p.keyboard.press('Escape')
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(p.locator('[data-qc=tipo]')).to_have_text('Tarea')
     expect(p.locator('[data-qc=dia]')).to_have_text('Mañana')
     expect(fin).to_have_value('10:30')
@@ -123,7 +127,7 @@ def probar(browser, ancho):
     expect(p.locator('#sheet')).to_be_hidden()
     assert p.evaluate("""state.tareas.items.some(x=>x.titulo==='Actualizar el informe'
         && x.fecha==='2026-12-11' && x.hora==='10:05' && x.min===25)""")
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('')
     titulo.fill('Otro informe')
     tocar('[data-qc=dia]')
@@ -134,20 +138,20 @@ def probar(browser, ancho):
     tocar('#aa-crear')
     assert p.evaluate("""state.tareas.items.some(x=>x.titulo==='Otro informe'
         && x.fecha==='2026-12-11' && x.hora==='12:10')""")
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('')
     titulo.fill('Borrador personal')
     tocar('#qa-x')
     p.evaluate("saveAuth({uid:'prueba',access_token:'simulado',expires_at:4102444800000})")
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('')
     tocar('#qa-x')
     p.evaluate('saveAuth(null)')
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('Borrador personal')
     tocar('#qa-descartar')
     tocar('#qa-x')
-    tocar('#qa-fab')
+    abrir_rapido()
     expect(titulo).to_have_value('')
     assert not errores, errores
     print(ancho, 'Añadir, horas, Estudio, Atrás, descarte y aislamiento por cuenta', flush=True)

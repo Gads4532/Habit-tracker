@@ -132,6 +132,7 @@ def probar(browser, ancho):
             expect(destino).to_be_in_viewport()
         return filas
 
+    tocar(p.locator('.ag-elegir-vista summary'))
     tocar(p.locator('[data-agc-vista="cal"]'))
     filas = comprobar()
     # La actividad que empieza tras tres pasos de dos minutos no tapa el último paso.

@@ -31,6 +31,10 @@ def probar(browser, ancho):
     def comprobar_hoy():
         expect(p.locator('[data-ag-hoy]')).to_have_attribute('aria-pressed', 'true')
         expect(p.locator('[aria-controls="ag-util-metas"]')).to_have_attribute('aria-expanded', 'false')
+        acceso = p.locator('.ag-ver-metas')
+        if acceso.get_attribute('aria-expanded') == 'false':
+            acceso.tap()
+        expect(acceso).to_have_attribute('aria-expanded', 'true')
         expect(nueva).to_be_visible()
         assert hoy.evaluate("""el => {
             const caja = el.getBoundingClientRect();

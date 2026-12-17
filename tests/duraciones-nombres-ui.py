@@ -50,6 +50,7 @@ def probar(browser, ancho):
     expect(p.locator('.ag-lista .ag-sub[data-ref=b] .hb-nombre')).to_have_text('Leer 10 minutos')
 
     # Al cambiar solo el final de hoy, el total de la rutina de mañana queda igual.
+    paso.locator('.ag-mas-fila').click()
     paso.locator('[data-ag-editar-habito=a]').click()
     editor = p.locator('#ag-hab-hora')
     expect(editor.locator('[name=nombre]')).to_have_value('Preparar libros')

@@ -57,6 +57,7 @@ def probar(browser):
     elegida(escritorio,'lista')
 
     movil.context.set_offline(True)
+    movil.locator('.ag-elegir-vista summary').click()
     movil.locator('[data-agc-vista=cal]').click()
     assert movil.evaluate("JSON.parse(localStorage.getItem('ag-vista:'+auth.uid)).pendiente")
     assert preferencias[CUENTA]['vista'] == 'lista'
@@ -68,6 +69,7 @@ def probar(browser):
     # Cambia de cuenta en el mismo navegador. Sus preferencias son independientes.
     movil.evaluate("""() => saveAuth({uid:'otra',access_token:'otra',expires_at:4102444800000})""")
     elegida(movil,'lista')
+    movil.locator('.ag-elegir-vista summary').click()
     movil.locator('[data-agc-vista=una]').click()
     movil.wait_for_function("!JSON.parse(localStorage.getItem('ag-vista:'+auth.uid)).pendiente")
     assert preferencias['otra']['vista'] == 'una' and preferencias[CUENTA]['vista'] == 'cal'
