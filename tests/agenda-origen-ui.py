@@ -39,6 +39,7 @@ def preparar(p):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
 
 
 def probar(browser, ancho):

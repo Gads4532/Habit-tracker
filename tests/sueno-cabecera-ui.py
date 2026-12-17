@@ -27,6 +27,7 @@ def probar(browser, ancho):
     p.goto(URL)
     p.evaluate('() => {state.enfoque.agendaHoy.organizado = Date.now(); save()}')
     p.reload()
+    p.locator('#ag-detalles').click()
     acceso = p.locator('[aria-controls=ag-util-sueno]')
     hoy = p.locator('.ag-accesos').get_by_role('button', name='Hoy', exact=True)
     expect(hoy).to_have_attribute('aria-pressed', 'true')

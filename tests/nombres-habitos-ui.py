@@ -69,6 +69,7 @@ def probar(browser, ancho):
     guardar.click()
     assert p.evaluate("state.habits.at(-1).nombre") == "Meditar 5 minutos"
     p.goto("https://app.test/?v=agenda")
+    p.locator("#ag-detalles").click()
     p.locator(f'.ag-lista .ag-rut[data-rut="{rutina}"] .t').first.click()
     expect(p.locator(".ag-lista .ag-sub .hb-nombre mark")).to_have_text("5 minutos")
     expect(p.locator(".ag-lista .hb-claves").filter(has_text="Después del café")).to_be_visible()

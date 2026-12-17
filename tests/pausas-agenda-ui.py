@@ -36,6 +36,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     lista = p.locator('#ag-tablero-hoy')
     rutina = lista.locator('[data-rut="r"]')
     paso = rutina.locator('.ag-sub[data-ref=h1]')

@@ -29,6 +29,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     rutina = p.locator('.ag-tablero [data-rut="r"]')
     bloque = rutina.locator('.ag-fila-controles [data-horario]').first
 

@@ -28,19 +28,21 @@ def comprobar(browser, ancho):
     actividades = agenda.get_by_role("region", name="Actividades de hoy")
     vistas = p.locator("nav.tabs [data-view]").evaluate_all("bs => bs.map(b => b.dataset.view)")
 
-    def recorrer(mensaje):
+    def recorrer(mensaje, abrir_detalles=False):
         for vista in vistas:
             p.locator(f'nav.tabs [data-view="{vista}"]').evaluate("b => b.click()")
             if vista in ("agenda", "libro", "emociones"):
                 expect(cartel).to_be_hidden()
                 if vista == "agenda":
+                    if abrir_detalles:
+                        p.locator("#ag-detalles").click()
                     expect(agenda.locator("[data-ag-hoy]")).to_be_visible()
                 continue
             expect(p.locator(".ag-alerta:visible")).to_have_count(1)
             expect(titulo).to_have_text(mensaje)
             assert cartel.bounding_box()["width"] <= ancho
 
-    recorrer("Tu día no está agendado")
+    recorrer("Tu día no está agendado", abrir_detalles=True)
     prioridades.evaluate("b => b.click()")
     expect(abrir).to_be_hidden()
     boton.click()

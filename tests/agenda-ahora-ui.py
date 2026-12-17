@@ -43,6 +43,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
 
     def tocar(control):
         control.tap() if movil else control.click()

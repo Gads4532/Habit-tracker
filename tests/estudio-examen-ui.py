@@ -20,6 +20,7 @@ def probar(browser, ancho):
       save(); return r.id;
     }""", "documentos de ejercicios" if ancho == 390 else "")
     p.reload()
+    p.locator('#ag-detalles').click()
     if not p.locator('#ag-org').is_visible():
         p.locator('.ag-menu summary').click()
     p.locator('#ag-org:visible, #ag-reorganizar:visible').click()

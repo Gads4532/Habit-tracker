@@ -31,6 +31,7 @@ def probar(browser, ancho, semanal):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     rutina = p.locator('.ag-tablero [data-rut="r"]')
     titulo = rutina.locator('.t[data-exp]')
     controles = rutina.locator('.ag-fila-controles')

@@ -41,6 +41,7 @@ def probar(browser, ancho):
         save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     vista = p.locator('#act-vista')
 
     def pulsar(selector):

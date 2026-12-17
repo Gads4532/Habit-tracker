@@ -34,6 +34,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     tablero = p.locator('#ag-tablero-hoy')
     tareas = tablero.locator('.ag-it').filter(has_text='Repasar apuntes')
     libres = tablero.locator('.ag-it').filter(has_text='Ensayo breve')

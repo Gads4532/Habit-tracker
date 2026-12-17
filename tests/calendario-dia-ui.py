@@ -171,6 +171,7 @@ def probar(browser, ancho):
 
     # Desde Agenda, cambiar una sola fila conserva la hora de la tarea.
     p.goto(APP + 'agenda')
+    tocar(p.locator('#ag-detalles'))
     expect(p.locator('[aria-controls="ag-util-semana"]')).to_have_attribute('aria-expanded', 'false')
     expect(manana).to_be_hidden()
     accesos()

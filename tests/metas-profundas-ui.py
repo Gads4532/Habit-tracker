@@ -38,6 +38,7 @@ def probar(browser, ancho):
 
     fecha(10)
     p.goto(URL + 'agenda')
+    pulsar('#ag-detalles')
     pulsar('[aria-controls="ag-util-metas"]')
     pulsar('.ag-utiles [data-mp-lista]')
     pulsar('#sheet-body [data-mp-nueva]')

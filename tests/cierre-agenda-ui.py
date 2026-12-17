@@ -25,6 +25,7 @@ def probar(browser, sabado):
           const b=r.plan.find(x=>x.tipo==='estudio'); b.d=today(); b.h='21:45'; save();
         }""")
         p.reload()
+        p.locator('#ag-detalles').click()
         if not p.locator('#ag-org').is_visible():
             p.locator('.ag-menu summary').click()
         p.locator('#ag-org:visible, #ag-reorganizar:visible').click()
@@ -171,6 +172,8 @@ def probar_nube(browser):
             localStorage.setItem('habit-auth',JSON.stringify({uid:'dos',access_token:'dos',expires_at:4102444800000}));
             comprobarPerfil();
         }""")
+    # Al cambiar de cuenta la navegación empieza antes de cargar el script de la app.
+    p.wait_for_load_state("domcontentloaded")
     p.wait_for_function("nubeLista")
     assert p.evaluate("auth.uid==='dos' && !state.enfoque.sueno.cierreOn && !state.permisoNocturno && !state.despertoEl")
     assert not errores, errores

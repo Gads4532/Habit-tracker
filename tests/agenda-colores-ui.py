@@ -47,6 +47,7 @@ def preparar(p):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     p.locator('#ag-add').click()
     p.locator('#aa-tipos').select_option('estudio')
     expect(p.locator("#ae-libre")).to_be_visible()

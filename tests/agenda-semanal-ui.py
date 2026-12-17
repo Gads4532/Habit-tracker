@@ -100,6 +100,7 @@ def probar(browser, ancho):
     pulsar(p.locator('#as-cerrar'))
     preparar_seis_dias(p)
     p.goto(URL + 'agenda')
+    pulsar(p.locator('#ag-detalles'))
     expect(p.locator('.ag-lista')).to_be_visible()
     abrir(SEMANA, 2)
     pulsar(plan.locator('#as-siguiente'))
