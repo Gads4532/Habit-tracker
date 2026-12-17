@@ -85,7 +85,7 @@ def probar(browser, ancho):
     p.locator('#su-h-ok').click()
     expect(horas).to_have_text(['10:00 PM', '11:55 PM', '12:10 AM', '6:20 AM'])
     assert not p.evaluate('state.enfoque.sueno.rutinaNocturna')
-    p.locator('#ag-abrir-hoy').click()
+    hoy.click()
     expect(hoy).to_have_attribute('aria-pressed', 'true')
     expect(tarjeta).to_be_hidden()
     expect(p.locator('#ag-tablero-hoy')).to_be_in_viewport()

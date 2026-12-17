@@ -32,7 +32,7 @@ def probar(browser, ancho):
     minutos = lista.locator('#ag-libre-min')
     guardar = lista.locator('#ag-libre-guardar')
     filas = lista.locator('[data-libre-fila]')
-    progreso = p.locator('.ag-top .ag-av .meter b')
+    progreso = p.locator('.ag-cuenta-hoy')
 
     def pulsar(boton):
         boton.tap() if movil else boton.click()
@@ -53,7 +53,8 @@ def probar(browser, ancho):
         comprobar_ancho()
 
     desplegar()
-    expect(progreso).to_contain_text('0 de 1 hechas')
+    expect(progreso).to_have_text('0/1')
+    expect(progreso).to_have_attribute('aria-label', '0 de 1 hechas')
     largo = 'Revisar el documento <b>Notas</b> y ordenar los apuntes de la semana'
     titulo.fill(largo)
     minutos.fill('10')
@@ -92,7 +93,8 @@ def probar(browser, ancho):
     desplegar()
     expect(casilla).to_be_checked()
     expect(cuenta).to_have_text('1/2')
-    expect(progreso).to_contain_text('0 de 1 hechas')
+    expect(progreso).to_have_text('0/1')
+    expect(progreso).to_have_attribute('aria-label', '0 de 1 hechas')
     comprobar_ancho()
 
     p.clock.fast_forward(24 * 3600000)
@@ -139,6 +141,7 @@ def integracion(browser):
     p.locator('[aria-controls=ag-util-metas]').tap()
     expect(p.locator('#ag-libres')).to_be_hidden()
     p.locator('[data-ag-hoy]').tap()
+    p.locator('.ag-elegir-vista summary').tap()
     for vista in ('cal', 'una', 'lista'):
         p.locator('[data-agc-vista=' + vista + ']').tap()
         expect(titulo).to_have_value('Mi borrador')

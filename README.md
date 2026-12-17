@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda y horarios semanales en la versión 2.40.0
+
+- En [Agenda → Hoy](https://gads4532.github.io/Habit-tracker/?v=agenda) toca una hora para ajustar el inicio y el fin. Toca el nombre de una rutina para ver sus pasos. El botón ▶ inicia el temporizador y **⋯** muestra los demás controles, incluido Pomodoro.
+- Para repetir un horario distinto cada día, abre **Editar horas → Por día de la semana** en la rutina, cambia las horas y pulsa **Guardar semana**. Si un día ya tiene pasos, se mantienen los que le corresponden. **+ Añadir** en un día sin actividad incorpora la rutina completa a partir de hoy. Puedes quitar ese día o restablecer las horas habituales de cualquier otro.
+- Para cambiar una sola fecha, usa **Editar rutina → Solo este día**. Esa excepción tiene prioridad sobre el horario semanal. En un hábito individual, abre **Hora y detalles → Por día de la semana**.
+- **Metas de consistencia** y **Filtros** se despliegan encima de las actividades. **Lista** permite cambiar a Calendario o Una a una. En **Más → Añadir rápido** puedes escribir la actividad y la hora en una línea.
+
 ## Libro y horarios de rutinas en la versión 2.39.0
 
 - En [Agenda](https://gads4532.github.io/Habit-tracker/?v=agenda) abre **Editar horas → Rutinas completas**. Verás los días de la semana de cada rutina y de cada paso. Elige **Solo este día** para una fecha concreta o **Habitual** para ajustar los intervalos conservando las excepciones. También puedes elegir la rutina en **Opciones → Editar hora de hábitos**.

@@ -46,6 +46,8 @@ def probar(browser, ancho):
 
     def guardar(el, inicio=None, fin=None):
         form = el.locator('[data-horario]')
+        if form.is_hidden():
+            pulsar(el.locator('.ag-mas-fila'))
         if inicio:
             form.locator('[name=inicio]').fill(inicio)
         if fin:

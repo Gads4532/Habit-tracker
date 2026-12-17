@@ -77,6 +77,15 @@ def probar(browser, ancho):
     expect(p.locator('#ag-usar-plan')).to_have_count(0)
     lista = p.locator('.ag-lista')
     tablero = lista.locator('.ag-tablero')
+    # En la primera pantalla ya se pueden hacer las dos primeras actividades.
+    expect(p.locator('#qa-fab')).to_be_hidden()
+    for i in [0,1]:
+        tarjeta = tablero.locator(f'[data-id=turno{i}]')
+        expect(tarjeta).to_be_in_viewport(ratio=1)
+        expect(tarjeta.locator('.ag-intervalo-corto')).to_be_visible()
+        expect(tarjeta.locator('[data-ag-play]')).to_be_visible()
+        expect(tarjeta.locator('[data-ag-pomodoro]')).to_be_hidden()
+        expect(tarjeta.locator('[data-horario]')).to_be_hidden()
     comprobar_cabecera(p)
     comprobar_vertical(tablero, ancho)
     fila = lista.locator('[data-id=turno1]')
@@ -84,7 +93,8 @@ def probar(browser, ancho):
         grupo = lista.get_by_role('region',name=nombre,exact=True)
         for i in ids:
             expect(grupo.locator(f'[data-id=turno{i}]')).to_be_visible()
-    p.get_by_role('button', name='Día agendado. Abrir la agenda de hoy', exact=True).click()
+    expect(p.locator('#ag-cartel-dia')).to_be_hidden()
+    p.locator('[data-ag-hoy]').click()
     expect(tablero).to_be_focused()
     expect(tablero).to_be_in_viewport()
     p.locator('.ag-menu summary').click()
@@ -104,7 +114,16 @@ def probar(browser, ancho):
     expect(p.locator('#ag-util-sueno')).to_be_hidden()
     expect(tablero).to_be_in_viewport()
     inicio = fila.locator('[name=inicio]')
-    for hora in [inicio, fila.locator('[name=fin]'), lista.locator('[data-id=turno3] time').first]:
+    expect(inicio).to_be_hidden()
+    intervalo = fila.locator('.ag-intervalo-corto')
+    expect(intervalo).to_contain_text('11:59 AM–12:24 PM')
+    fija = lista.locator('[data-id=turno3] time').first
+    expect(fija).to_be_visible()
+    for hora in [intervalo, fija]:
+        assert hora.evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 15')
+        assert hora.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    intervalo.click()
+    for hora in [inicio, fila.locator('[name=fin]')]:
         assert hora.evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 20')
         assert hora.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     inicio.fill('10:20')
@@ -151,6 +170,10 @@ def probar(browser, ancho):
     expect(lista.get_by_role('region', name='Noche').locator('[data-id=turno1]')).to_be_visible()
     expect(lista.get_by_role('region', name='Mañana').locator('[data-id=ag-uni]')).to_be_visible()
     assert p.evaluate("state.tareas.items.find(x=>x.id==='uni').hora==='09:05'")
+    filtros = p.locator('.ag-ver-filtros')
+    expect(filtros).to_have_attribute('aria-expanded', 'false')
+    filtros.click()
+    expect(filtros).to_have_attribute('aria-expanded', 'true')
     lista.locator('[data-ag-pest=tarea]').click()
     expect(lista.locator('[data-id=turno1]')).to_have_count(0)
     editar.click()
@@ -159,6 +182,7 @@ def probar(browser, ancho):
     # Dos categorías pueden seguir activas al recargar.
     lista.locator('[data-ag-pest=otro]').click()
     p.reload()
+    filtros.click()
     for categoria in ['otro', 'tarea']:
         expect(lista.locator(f'[data-ag-pest={categoria}]')).to_have_attribute('aria-pressed','true')
     lista.locator('[data-ag-pest=tarea]').click()
@@ -210,6 +234,7 @@ def probar(browser, ancho):
     expect(tarde.locator('[data-id=ag-uni] [name=inicio]')).to_have_value('15:00')
     comprobar_vertical(tablero, ancho)
     expect(lista.get_by_role('region', name='Mañana').locator('.ag-destino')).to_be_visible()
+    tarea.locator('.ag-intervalo-corto').click()
     tarea.get_by_role('button',name='Mover',exact=True).click()
     mover = p.locator('#ag-mover-franja')
     mover.get_by_role('button',name='Noche',exact=True).click()

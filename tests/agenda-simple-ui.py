@@ -16,7 +16,8 @@ def probar(browser, ancho):
             if r.request.url == APP else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-11T13:00:00Z')
     p.goto(APP)
-    p.locator('#ag-org').click()
+    p.locator('.ag-menu summary').click()
+    p.locator('#ag-reorganizar').click()
 
     def actividad(titulo, hora):
         p.locator('#op-agregar').click()
@@ -30,7 +31,8 @@ def probar(browser, ancho):
 
     actividad('Borrador', '10:00')
     p.locator('#op-cancelar').click()
-    p.locator('#ag-org').click()
+    p.locator('.ag-menu summary').click()
+    p.locator('#ag-reorganizar').click()
     expect(p.locator('#op-wrap')).not_to_contain_text('Borrador')
     actividad('Preparar el informe', '11:45')
     actividad('Revisar el informe', '16:00')
@@ -53,6 +55,9 @@ def probar(browser, ancho):
     panel.get_by_role('button', name='Guardar horas').click()
     p.reload()
     fila = p.locator('.ag-it').filter(has_text='Preparar el informe')
+    expect(fila.locator('.ag-intervalo-corto')).to_contain_text('12:00 PM–12:30 PM')
+    fila.locator('.ag-intervalo-corto').click()
+    expect(fila.get_by_label('Inicio de Preparar el informe')).to_be_visible()
     expect(fila.get_by_label('Inicio de Preparar el informe')).to_have_value('12:00')
     expect(fila.get_by_label('Fin de Preparar el informe')).to_have_value('12:30')
     p.evaluate("window.orgPropuesta('2026-12-12')")

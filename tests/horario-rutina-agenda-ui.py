@@ -39,7 +39,12 @@ def probar(browser, ancho):
         expect(form.locator('[name=inicio]')).to_have_value(inicio)
         expect(form.locator('[name=fin]')).to_have_value(fin)
 
+    def mostrar(form):
+        if not form.is_visible():
+            pulsar(form.locator('xpath=..').locator('.ag-intervalo-corto'))
+
     def cambiar(form, inicio, fin):
+        mostrar(form)
         form.locator('[name=inicio]').fill(inicio)
         form.locator('[name=fin]').fill(fin)
         pulsar(form.locator('[type=submit]'))
@@ -55,6 +60,7 @@ def probar(browser, ancho):
     tramo(bloque, '07:10', '07:30')
     pasos(['07:10','07:12','07:15','07:19'])
     # El intervalo reservado aparece también en el editor, incluidos los minutos libres.
+    mostrar(bloque)
     pulsar(rutina.locator('[data-rutina-editar]'))
     expect(p.locator('#rut-dia-inicio')).to_have_value('07:10')
     expect(p.locator('#rut-dia-fin')).to_have_value('07:30')
@@ -72,6 +78,7 @@ def probar(browser, ancho):
     p.reload()
     tramo(bloque, '08:30', '08:47')
     pasos(['08:30','08:34','08:40','08:44'])
+    mostrar(bloque)
     pulsar(bloque.locator('[data-mover-franja]'))
     mover = p.locator('#ag-mover-franja')
     pulsar(mover.locator('[data-franja=Tarde]'))
@@ -134,12 +141,14 @@ def probar(browser, ancho):
     asa.press('ArrowLeft')
     p.reload()
     tramo(bloque,'20:00','20:15')
+    mostrar(bloque)
     bloque.locator('[name=fin]').fill('20:08')
     expect(bloque.locator('[data-reparto]')).to_contain_text('Solo para este día')
     pulsar(bloque.locator('[type=submit]'))
     p.reload()
     tramo(bloque,'20:00','20:08')
     pasos(['20:00','20:01','20:04','20:06'])
+    mostrar(bloque)
     pulsar(rutina.locator('[data-rutina-editar]'))
     p.locator('#rut-dia-fin').fill('20:04')
     expect(p.locator('#rut-dia-resumen')).to_contain_text('1 · 1 · 1 · 1 min')

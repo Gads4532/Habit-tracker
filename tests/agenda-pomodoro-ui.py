@@ -58,6 +58,14 @@ def probar(browser, ancho):
     def pulsar(el):
         el.tap() if movil else el.click()
 
+    def editar_horario():
+        if fila.locator('[name=fin]').is_hidden():
+            pulsar(fila.locator('.ag-intervalo-corto'))
+
+    def iniciar_pomodoro():
+        pulsar(fila.locator('.ag-mas-fila'))
+        pulsar(fila.locator('[data-ag-pomodoro]'))
+
     def reloj():
         return p.evaluate('window.temp.estado()')
 
@@ -78,7 +86,7 @@ def probar(browser, ancho):
         assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
     # Los descansos están incluidos en los 65 minutos de la actividad.
-    pulsar(fila.locator('[data-ag-pomodoro]'))
+    iniciar_pomodoro()
     assert lista.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     pulsar(p.locator('#temp-chip'))
     expect(p.locator('#tm-intervalo')).to_contain_text('6:00 AM–7:05 AM')
@@ -102,6 +110,7 @@ def probar(browser, ancho):
     pulsar(fila.locator('[data-ag-mas]'))
     expect(fila.locator('[name=fin]')).to_have_value('07:10')
     assert reloj()['fin'] - reloj()['ini'] == 70 * 60000
+    editar_horario()
     fila.locator('[name=fin]').fill('07:05')
     pulsar(fila.locator('[type=submit]'))
     assert reloj()['fin'] - reloj()['ini'] == 65 * 60000
@@ -120,7 +129,9 @@ def probar(browser, ancho):
     # individual termina en sus dos minutos y no arranca el siguiente.
     rutina = lista.locator('[data-rut="r"]')
     pulsar(rutina.locator('.t[data-exp]').first)
-    pulsar(rutina.locator('.ag-sub').first.locator('[data-ag-pomodoro]'))
+    paso = rutina.locator('.ag-sub').first
+    pulsar(paso.locator('.ag-paso-acciones > .ag-mas-fila'))
+    pulsar(paso.locator('[data-ag-pomodoro]'))
     p.clock.fast_forward(20000)
     pulsar(p.locator('#temp-chip'))
     antes = reloj()
@@ -137,9 +148,10 @@ def probar(browser, ancho):
     if not movil:
         # Si todo lo que resta cabe en el descanso, terminar trabajando.
         pulsar(p.locator('#tm-x'))
+        editar_horario()
         fila.locator('[name=fin]').fill('06:30')
         pulsar(fila.locator('[type=submit]'))
-        pulsar(fila.locator('[data-ag-pomodoro]'))
+        iniciar_pomodoro()
         pulsar(p.locator('#temp-chip'))
         hasta(25)
         comprobar('Enfoque', 5, 5, 5)
@@ -155,10 +167,11 @@ def probar(browser, ancho):
         # En tres horas cabe el descanso largo del cuarto bloque. Si la
         # página estuvo suspendida solo se oye el aviso del tramo actual.
         pulsar(p.locator('#tm-x'))
+        editar_horario()
         fila.locator('[name=inicio]').fill('11:35')
         fila.locator('[name=fin]').fill('14:35')
         pulsar(fila.locator('[type=submit]'))
-        pulsar(fila.locator('[data-ag-pomodoro]'))
+        iniciar_pomodoro()
         pulsar(p.locator('#temp-chip'))
         expect(p.locator('#tm-intervalo')).to_contain_text('11:35 AM–2:35 PM')
         hasta(115)

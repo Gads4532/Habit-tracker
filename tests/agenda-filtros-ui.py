@@ -50,6 +50,12 @@ def comprobar(browser, ancho):
     def pulsar(b):
         b.tap() if movil else b.click()
 
+    def abrir_filtros():
+        acceso = p.locator('.ag-ver-filtros')
+        expect(acceso).to_have_attribute('aria-expanded', 'false')
+        pulsar(acceso)
+        expect(filtros).to_be_visible()
+
     def visibles(*titulos):
         filas = lista.locator('.ag-it')
         expect(filas).to_have_count(len(titulos))
@@ -57,6 +63,7 @@ def comprobar(browser, ancho):
             expect(filas.filter(has_text=titulo)).to_have_count(1)
         assert filtros.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
+    abrir_filtros()
     visibles('Caminar', 'Repasar álgebra', 'Dibujar')
     pulsar(chip('habito'))
     pulsar(chip('estudio'))
@@ -75,9 +82,11 @@ def comprobar(browser, ancho):
     visibles('Repasar álgebra')
     expect(resumen).to_contain_text('Todo menos Hábitos, Otras')
     p.reload()
+    abrir_filtros()
     visibles('Repasar álgebra')
     expect(excluir).to_have_attribute('aria-pressed', 'true')
     expect(chip('habito')).to_have_attribute('aria-pressed', 'true')
+    pulsar(p.locator('.ag-elegir-vista summary'))
     pulsar(p.locator('[data-agc-vista="cal"]'))
     expect(p.locator('.agc-vista')).to_contain_text('Repasar álgebra')
     expect(p.locator('.agc-vista')).not_to_contain_text('Caminar')
@@ -90,6 +99,7 @@ def comprobar(browser, ancho):
       save();
     }""")
     p.reload()
+    abrir_filtros()
     visibles('Repasar álgebra', 'Visitar el museo')
     pulsar(chip('estudio'))
     pulsar(chip('tarea'))
@@ -104,6 +114,7 @@ def comprobar(browser, ancho):
         # La selección individual de las versiones anteriores sigue siendo válida.
         p.evaluate("localStorage.setItem('ag-pestana', JSON.stringify({d:today(), k:'otro'}))")
         p.reload()
+        abrir_filtros()
         visibles('Dibujar')
     assert not errores, errores
     print(ancho, 'selección múltiple, exclusiones, recarga, calendario y restablecimiento', flush=True)

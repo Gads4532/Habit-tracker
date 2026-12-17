@@ -24,7 +24,9 @@ def abrir(browser, modo):
             }
           });
         }""")
-    p.locator('.ag-tablero [data-id="a"] [data-ag-pomodoro]').tap()
+    fila = p.locator('.ag-tablero [data-id="a"]')
+    fila.locator('.ag-mas-fila').tap()
+    fila.locator('[data-ag-pomodoro]').tap()
     p.locator('#temp-chip').tap()
     return p
 
@@ -52,7 +54,9 @@ def probar_rutina(browser):
     p = sonido['abrir'](browser, android=True)
     p.evaluate("state.enfoque.agendaHoy.items.find(it => it.ref === 'h1').min = 65; save()")
     p.reload()
-    p.locator('.ag-tablero [data-rut="r"] [data-ag-pomodoro]').first.tap()
+    rutina = p.locator('.ag-tablero [data-rut="r"]')
+    rutina.locator('.ag-fila-controles > .ag-mas-fila').tap()
+    rutina.locator('.ag-fila-controles [data-ag-pomodoro]').tap()
     inicio = p.evaluate('window.temp.estado().ini')
     pendientes = "[...alarmas].filter(([k])=>k.includes(':habito:')).map(([,a])=>a.fin)"
     finales = [inicio + m*60000 for m in [2, 27, 32, 57, 62, 67]]

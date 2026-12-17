@@ -30,6 +30,7 @@ def probar(browser, ancho):
     expect(fila.locator('.ag-tema')).to_have_css('font-weight','700')
     expect(fila.locator('.ag-jornada > strong')).to_have_text('1/3')
     expect(fila.locator('.ag-avance strong')).to_have_text(['0/2','0/3'])
+    p.locator('.ag-elegir-vista summary').click()
     p.get_by_role('button',name='Una a una',exact=True).click()
     abrir = p.get_by_role('button',name='Modo examen',exact=True)
     abrir.click()
