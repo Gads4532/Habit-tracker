@@ -50,8 +50,8 @@ def probar(browser):
     p.goto(APP)
     p.clock.run_for(3000)
     panel = p.locator("#view-tareas")
-    personal = panel.locator("[data-list]").filter(has_text="Personal")
-    universidad = panel.locator("[data-list]").filter(has_text="Universidad")
+    personal = panel.locator("#t-lista-activa option").filter(has_text="Personal")
+    universidad = panel.locator("#t-lista-activa option").filter(has_text="Universidad")
     todas = panel.locator("[data-tvista=todas]")
     filas = panel.locator("[data-task]")
     expect(personal).to_have_text("Personal (2)")
@@ -84,7 +84,7 @@ def probar(browser):
     assert campo.evaluate("e => [e.selectionStart, e.selectionEnd]") == [8, 11]
 
     tareas["dos"].append({"id": "informe", "title": "Preparar el informe"})
-    universidad.click()
+    panel.locator("#t-lista-activa").select_option(label="Universidad (1)")
     p.clock.run_for(12000)
     expect(universidad).to_have_text("Universidad (2)")
     expect(todas).to_have_text("Todas (3)")

@@ -2,6 +2,25 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda y navegación en la versión 2.42.0
+
+- En **Agenda → Hoy**, toca el nombre junto a «Ahora» o «Siguiente» para ir a la actividad. El reloj en marcha tiene prioridad. Si la franja está plegada, se abre. El indicador respeta los filtros y la opción de ocultar horas.
+- Toca **Mañana**, **Tarde**, **Noche** o **Sin hora** para plegar y volver a abrir cada grupo. Una actividad que se incorpora al grupo vuelve a abrirlo.
+- Usa **Filtros → Solo pendientes** para apartar las actividades completas de la lista de hoy. Las rutinas a medias conservan todos sus pasos. El filtro se recuerda durante el día en este navegador para esa cuenta. **Pendientes → Todo** recupera todas las filas. El calendario conserva las actividades hechas.
+- En **⋯ → Pomodoro**, antes de iniciar una actividad o un paso, puedes ver cuándo llegaría la primera pausa y cuánto duraría. Solo aparece si cabe en el intervalo con tu configuración. Las pausas son opcionales.
+- **Tareas** reúne las listas en un selector. **Prioridades** empieza con el día. **Apartados** muestra los accesos fijados arriba y permite plegar grupos. La búsqueda incluye los grupos cerrados.
+
+### Criterios de diseño y evidencia
+
+| Principio | Aplicación |
+| --- | --- |
+| [Rosenholtz, Li y Nakano, 2007](https://doi.org/10.1167/7.2.17) relacionan el desorden visual con la dificultad de localizar objetivos en imágenes. | La lista mantiene el horario y los controles en posiciones estables. El color identifica el tipo y solo una fila lleva un contorno destacado. |
+| [Risko y Gilbert, 2016](https://doi.org/10.1016/j.tics.2016.07.002) revisan cómo las ayudas externas reducen la necesidad de recordar información. | El encabezado muestra qué toca y a qué hora termina o empieza. Se puede volver a la fila sin recordar su posición. |
+| La [guía de accesibilidad cognitiva del W3C](https://www.w3.org/TR/coga-usable/) recomienda dividir el contenido y reducir distracciones. | Los grupos se pueden plegar y el filtro de pendientes permite elegir cuánto ver. |
+| El [metaanálisis de Albulescu y colaboradores, 2022](https://doi.org/10.1371/journal.pone.0272460) encontró una pequeña disminución media de la fatiga con pausas breves. El efecto global en el rendimiento no fue estadísticamente significativo. | Se muestra la primera pausa prevista para ayudar a decidir si usar Pomodoro. La duración sigue siendo personalizable. |
+
+Las pruebas con datos ficticios comprueban visibilidad y funcionamiento. Medir el efecto sobre la fatiga requeriría evaluar la app con personas.
+
 ## Listas de tareas en Agenda en la versión 2.41.2
 
 - En **Agenda → Hoy → + → Tarea**, cada lista tiene su columna. Desliza hacia los lados o usa las flechas para ver las demás.
