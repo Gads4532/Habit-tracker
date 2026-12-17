@@ -72,6 +72,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     assert not p.evaluate('state.enfoque.agendaHoy.organizado')
     assert p.evaluate("window.agAlertaHtml('ini-agendar') === ''")
     expect(p.locator('#ag-usar-plan')).to_have_count(0)

@@ -36,6 +36,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     rutina = p.locator('.ag-lista .ag-rut[data-rut=r] > .t')
     paso = p.locator('.ag-lista .ag-sub[data-ref=a]')
     informe = p.locator('.ag-lista .ag-it').filter(has_text='Entregar informe')

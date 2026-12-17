@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda de hoy en la versión 2.42.1
+
+- **Hoy** abre con los pendientes en orden de hora. Toca la hora para cambiarla, el nombre para ver la ficha o **▶** para empezar. El botón **⋯** abre las demás acciones.
+- Despliega **Completadas** al final del día para consultar lo hecho o desmarcar una actividad. Las rutinas a medias siguen entre los pendientes.
+- Pulsa **Detalles** junto a Agenda para ver la lista completa con duración, tipo, metas, filtros, horarios, semana y sueño. Pulsa **×** para volver al resumen. Puedes cambiar de vista sin perder la hora que estás editando. La elección se recuerda por cuenta en este navegador.
+
 ## Agenda y navegación en la versión 2.42.0
 
 - En **Agenda → Hoy**, toca el nombre junto a «Ahora» o «Siguiente» para ir a la actividad. El reloj en marcha tiene prioridad. Si la franja está plegada, se abre. El indicador respeta los filtros y la opción de ocultar horas.

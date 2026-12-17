@@ -35,6 +35,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
 
     def pulsar(el):
         el.tap() if movil else el.click()

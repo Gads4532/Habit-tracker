@@ -25,6 +25,7 @@ def probar(browser, ancho):
       nocheGuardarLocal(false);
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     rutina=p.locator('.ag-lista [data-rut="r"]')
     expect(rutina).to_have_count(1)
     expect(rutina.locator('.ag-sub')).to_have_count(0)

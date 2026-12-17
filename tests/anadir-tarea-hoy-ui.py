@@ -29,6 +29,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     lista = p.locator('.ag-tablero')
 
     def tocar(elemento):

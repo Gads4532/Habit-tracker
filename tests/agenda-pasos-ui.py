@@ -17,6 +17,7 @@ def probar(browser, ancho):
             if r.request.url == APP else r.fulfill(json={}))
     p.clock.set_fixed_time("2026-12-05T13:00:00Z")
     p.goto(APP)
+    p.locator("#ag-detalles").click()
     p.locator("#ag-add").click()
     tipo = p.locator("#aa-tipos")
     tipo.select_option("cons")

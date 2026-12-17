@@ -11,7 +11,7 @@ URL = 'https://app.test/?v=agenda'
 MEDIR = """h => {
     const fallos = [], caja = h.getBoundingClientRect();
     const visibles = [...h.querySelectorAll(
-        '#ir-inicio,#title,#ag-salto,.date,#xp-chip,.g-streak,.g-rate,.g-ajustes,#temp-chip'
+        '#ir-inicio,#title,#ag-salto,#ag-detalles,.date,#xp-chip,.g-streak,.g-rate,.g-ajustes,#temp-chip'
     )].filter(el => el.offsetWidth && el.offsetHeight);
     if (caja.left < -1 || caja.right > innerWidth + 1) fallos.push('Cabecera fuera de pantalla');
     const reloj = h.querySelector('#temp-chip');
@@ -83,6 +83,8 @@ def probar(browser, ancho):
             expect(cabecera.locator('#temp-chip')).to_be_hidden()
         errores.extend(f'{vista} ({activo=}) {f}' for f in cabecera.evaluate(MEDIR))
 
+    revisar('agenda', False)
+    tocar('#ag-detalles')
     revisar('agenda', False)
     fecha = p.locator('.ag-simple .agd-hnav .paso')
     alto_fecha = fecha.bounding_box()['height']

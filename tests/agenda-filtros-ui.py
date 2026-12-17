@@ -39,6 +39,7 @@ def comprobar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     lista = p.locator('.ag-tablero')
     filtros = p.locator('.ag-pest')
     resumen = filtros.locator('.ag-pest-resumen')

@@ -19,6 +19,7 @@ def probar(browser, ancho):
     p.set_default_timeout(5000)
     p.clock.set_fixed_time('2026-12-10T12:15:00Z')
     p.goto(APP)
+    p.locator('#ag-detalles').click()
 
     def tocar(selector):
         boton = p.locator(selector)
@@ -143,10 +144,14 @@ def probar(browser, ancho):
     titulo.fill('Borrador personal')
     tocar('#qa-x')
     p.evaluate("saveAuth({uid:'prueba',access_token:'simulado',expires_at:4102444800000})")
+    # La otra cuenta entra en la vista breve y conserva su propia elección.
+    expect(p.locator('#ag-detalles')).to_have_attribute('aria-expanded','false')
+    tocar('#ag-detalles')
     abrir_rapido()
     expect(titulo).to_have_value('')
     tocar('#qa-x')
     p.evaluate('saveAuth(null)')
+    expect(p.locator('#ag-detalles')).to_have_attribute('aria-expanded','true')
     abrir_rapido()
     expect(titulo).to_have_value('Borrador personal')
     tocar('#qa-descartar')

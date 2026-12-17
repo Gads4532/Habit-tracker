@@ -37,6 +37,7 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
+    p.locator('#ag-detalles').click()
     editor = p.locator('#rut-dia-form')
     semana = p.locator('#rut-semana')
     bloque = p.locator('.ag-tablero [data-rut="r"] .ag-fila-controles [data-horario]').first

@@ -14,6 +14,7 @@ def probar(browser, ancho):
     p.route('**/*', lambda r: r.fulfill(body=html, content_type='text/html') if r.request.url == url else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-10T14:00:00Z')
     p.goto(url)
+    p.locator('#ag-detalles').tap()
     def panel(nombre):
         return p.get_by_role('button', name=nombre, exact=True)
     def abrir(nombre):
