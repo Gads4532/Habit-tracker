@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda en la versión 2.41.1
+
+- En **Hoy**, usa **+** junto a la fecha para añadir una actividad. Debajo tienes **Editar horas**, **Consistencia**, **Filtros** y **Más**.
+- Cada fila muestra el nombre, la duración, el tipo y el horario. Toca la hora para cambiarla o el nombre para ver los detalles. Usa **⋯** para ver las demás opciones.
+- Al preparar otro día, revisa las horas y confirma. El lápiz permite editar los detalles del hábito para ese día.
+
 ## Quitar actividades de Agenda en la versión 2.41.0
 
 - En **Hoy**, toca **⋯ → Quitar de la agenda**. En una fecha futura toca **Quitar** en la lista, incluso antes de confirmar el día. Puedes elegir un paso o la rutina completa.
