@@ -33,6 +33,12 @@ def probar(browser, ancho):
     vinculo = p.locator('#list .mp-vinculo')
     lista = p.locator('.ag-lista')
 
+    def abrir_meta_del_habito():
+        expect(vinculo).to_be_hidden()
+        pulsar('#list .habit:has(> .mp-vinculo) > .row > .title')
+        expect(vinculo).to_be_visible()
+        pulsar('#list .mp-vinculo')
+
     def sin_desborde():
         assert hoja.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), ancho
 
@@ -85,7 +91,7 @@ def probar(browser, ancho):
     p.goto(URL + 'hoy')
     expect(vinculo).to_have_count(1)
     expect(vinculo).to_contain_text('Fase 1/3')
-    pulsar('#list .mp-vinculo')
+    abrir_meta_del_habito()
     pulsar('[data-mp-hoy]')
     expect(hoja).to_contain_text('Mañana · Fase 2 de 3')
     expect(hoja.locator('.mp-tramo').first).to_contain_text('1/1')
@@ -107,7 +113,7 @@ def probar(browser, ancho):
     expect(vinculo).to_contain_text('Fase 2/3')
     expect(p.locator('#list')).to_contain_text('Resolver 2 guías de ejercicios')
     expect(p.locator('#list')).not_to_contain_text('Resolver 1 guía')
-    pulsar('#list .mp-vinculo')
+    abrir_meta_del_habito()
     pulsar('#mp-pausa')
     expect(hoja.locator('#mp-pausa')).to_have_text('Reanudar')
     pulsar('#mp-cerrar')
@@ -157,7 +163,7 @@ def probar(browser, ancho):
     expect(lista).not_to_contain_text('Resolver 2 guías')
     p.goto(URL + 'hoy')
     expect(vinculo).to_have_count(1)
-    pulsar('#list .mp-vinculo')
+    abrir_meta_del_habito()
     assert [tramos.nth(i).inner_text() for i in [0, 2]] == otros
     pulsar('[data-mp-hoy]')
     expect(hoja.locator('.mp-hoy')).to_contain_text('1 de 2')
@@ -174,7 +180,7 @@ def probar(browser, ancho):
     fecha(13)
     p.reload()
     expect(vinculo).to_contain_text('1/2')
-    pulsar('#list .mp-vinculo')
+    abrir_meta_del_habito()
     expect(hoja.locator('.mp-hoy')).to_contain_text('Para retomar hoy')
     expect(hoja.locator('.mp-hoy')).to_contain_text('Leer el primer enunciado')
     expect(tramos.nth(1)).to_contain_text('Plazo vencido')

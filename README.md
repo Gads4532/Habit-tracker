@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Hábitos en la versión 2.42.2
+
+- En **Hábitos** verás el nombre y la hora de hoy. Usa el círculo para registrar tu avance o iniciar el temporizador. El lápiz permite editar.
+- Toca el nombre para consultar los detalles del día, cambiar la hora o abrir la meta vinculada. **Historial y opciones** reúne la racha, la frecuencia, la relevancia y las demás acciones.
+- En **Agenda**, cada paso de una rutina tiene su propia hora y botón de inicio mientras esté pendiente. Toca la hora para ajustar el intervalo o **⋯** para ver todas las opciones del paso.
+
 ## Agenda de hoy en la versión 2.42.1
 
 - **Hoy** abre con los pendientes en orden de hora. Toca la hora para cambiarla, el nombre para ver la ficha o **▶** para empezar. El botón **⋯** abre las demás acciones.

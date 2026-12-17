@@ -93,6 +93,9 @@ def probar(browser, ancho, tema):
     p.route('**/*', lambda r: r.fulfill(body=HTML, content_type='text/html')
             if r.request.url == URL else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-10T13:00:00Z')
+    # Caminar está programado a las 9, la hora simulada en Caracas.
+    # El aviso puede aparecer antes de tocar Detalles según la velocidad de carga.
+    p.add_locator_handler(p.locator('#av-banda'), lambda: p.locator('#av-cerrar').click())
     preparar(p)
     lista = p.locator('.ag-tablero')
     inicial = colores(lista)
