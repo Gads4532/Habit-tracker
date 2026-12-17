@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Libro y horarios de rutinas en la versión 2.39.0
+
+- En [Agenda](https://gads4532.github.io/Habit-tracker/?v=agenda) abre **Editar horas → Rutinas completas**. Verás los días de la semana de cada rutina y de cada paso. Elige **Solo este día** para una fecha concreta o **Habitual** para ajustar los intervalos conservando las excepciones. También puedes elegir la rutina en **Opciones → Editar hora de hábitos**.
+- En [Deja de ser tú](https://gads4532.github.io/Habit-tracker/?v=libro), **Soluciones** permite partir de un relato o de una emoción guardada. Las sugerencias se generan con reglas locales y son editables. La ficha queda en Emociones y usa su sincronización. La guía de cuatro semanas, los borradores y el marcador de lectura se conservan por perfil en el navegador.
+- En **Leer libro → Añadir mi PDF** selecciona el archivo original de la edición de 352 páginas. El navegador verifica su huella para que las páginas de los ejercicios coincidan. El PDF se guarda en IndexedDB por perfil y dispositivo. **Quitar PDF** borra el ejemplar local y su marcador. Si borras los datos del sitio o cambias de dispositivo, tendrás que volver a seleccionarlo.
+
+El lector carga PDF.js 6.5.438 solo al abrir un ejemplar. Los dos módulos originales de `pdfjs-dist/legacy/build` se distribuyen bajo [Apache 2.0](vendor/pdfjs/LICENSE). El repositorio no contiene el PDF. Para verificarlo en local usa `python tests/libro-pdf-ui.py /ruta/al/ejemplar.pdf` con el archivo fuera del repositorio. El resto del flujo se cubre en `tests/libro-soluciones-ui.py`, `tests/libro.test.mjs` y `tests/horas-rutina-ui.py`.
+
 ## Notion en la versión 2.38.1
 
 Abre [Conectar Notion](https://gads4532.github.io/Habit-tracker/?v=notion) o entra en **Apartados → Conexiones → Notion**. Al iniciar sesión con la misma cuenta en otro dispositivo, la app recupera la conexión y los destinos.

@@ -72,7 +72,8 @@ def probar(browser, ancho):
     tarea = p.locator('[data-task=inf]')
     expect(tarea.locator('.ttitle')).to_have_text('Entregar informe · 35 min')
     expect(p.locator('[data-task=rep] .ttitle')).to_have_text('Repasar 1 h 15 min')
-    tarea.locator('[data-tact=edit]').click()
+    # El centro de la fila puede corresponder al botón de categoría en escritorio.
+    tarea.locator('[data-tact=edit] .ttitle').click()
     expect(p.locator('#t-title')).to_have_value('Entregar informe')
     expect(p.locator('#t-min')).to_have_value('35')
     p.locator('#t-min').fill('65')
