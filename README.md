@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Listas de tareas en Agenda en la versión 2.41.2
+
+- En **Agenda → Hoy → + → Tarea**, cada lista tiene su columna. Desliza hacia los lados o usa las flechas para ver las demás.
+- Toca el encabezado para plegar o reabrir una lista. La app recuerda tu elección por cuenta en ese navegador. La búsqueda abre las coincidencias temporalmente.
+- Toca el título de una tarea para agendarla. El círculo la marca como hecha. Puedes volver a dejarla pendiente desde **Completadas**.
+- Pulsa **Agregar una tarea** en la columna donde quieras guardarla. Puedes cambiar la lista antes de guardar.
+
 ## Agenda en la versión 2.41.1
 
 - En **Hoy**, usa **+** junto a la fecha para añadir una actividad. Debajo tienes **Editar horas**, **Consistencia**, **Filtros** y **Más**.
