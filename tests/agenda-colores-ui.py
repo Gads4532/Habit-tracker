@@ -95,6 +95,23 @@ def probar(browser, ancho, tema):
     preparar(p)
     lista = p.locator('.ag-tablero')
     inicial = colores(lista)
+    # La fecha, la vista y añadir comparten línea. Las herramientas de hoy
+    # quedan en una segunda línea incluso en un teléfono pequeño.
+    barra = p.locator('.ag-simple .ag-top')
+    assert barra.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    for grupo in [('.agd-hnav', '.ag-elegir-vista', '#ag-add'),
+                  ('.ag-editar-horas', '.ag-ver-metas', '.ag-ver-filtros', '.ag-menu summary')]:
+        cajas = [barra.locator(s).bounding_box() for s in grupo]
+        assert all(c and c['height'] >= 44 for c in cajas), cajas
+        assert max(c['y'] for c in cajas) < min(c['y'] + c['height'] for c in cajas), cajas
+        assert all(a['x'] + a['width'] <= b['x'] + 1 for a, b in zip(cajas, cajas[1:])), cajas
+    for texto in ['Caminar', 'Ordenar la mesa']:
+        actividad = lista.locator('.ag-it').filter(has_text=texto)
+        assert actividad.bounding_box()['height'] <= 92
+        for control in ['.ag-box', '.ag-intervalo-corto', '[data-asa-visual]', '[data-ag-play]', '.ag-mas-fila']:
+            boton = actividad.locator(control)
+            expect(boton).to_be_visible()
+            assert boton.bounding_box()['height'] >= 44
     tarea = lista.locator('[data-id=fila-presupuesto]')
     tarea.locator('.ag-intervalo-corto').click()
     tarea.get_by_role('button', name='Mover', exact=True).click()

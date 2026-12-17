@@ -105,6 +105,15 @@ def probar(browser, ancho):
     expect(rutina).to_have_count(0)
     assert p.evaluate("""['r','h0','h1','h2','h3'].every(id =>
         state.habits.some(h => h.id===id) && !state.log[id]?.[today()])""")
+    # Al quitar la última fila se mantiene el acceso a añadir y se muestra
+    # una sola indicación de día libre. Deshacer recupera también las franjas.
+    quitar(terminada)
+    expect(lista.locator('.ag-franja')).to_have_count(0)
+    expect(lista.locator('#ag-libre-org')).to_be_visible()
+    expect(p.locator('.ag-top > #ag-add')).to_be_visible()
+    pulsar(deshacer)
+    expect(terminada).to_be_visible()
+    expect(lista.locator('#ag-libre-org')).to_have_count(0)
     pulsar(p.locator('[data-agd="1"]').first)
     manana = p.locator('.ag-rut-dia').filter(has_text='Antes de salir')
     pulsar(manana.locator('summary'))
