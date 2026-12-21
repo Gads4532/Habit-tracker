@@ -61,7 +61,7 @@ public class AvisoReceptor extends BroadcastReceiver {
         if (enSilencio(c, System.currentTimeMillis())) NotificationManagerCompat.from(c).cancelAll();
     }
 
-    private static boolean enSilencio(Context c, long ms) {
+    static boolean enSilencio(Context c, long ms) {
         SharedPreferences p = prefs(c);
         long desde = p.getLong("vac_desde", 0), fin = p.getLong("vac_fin", 0);
         return ms < p.getLong("vac_vuelta", 0) || (desde > 0 && ms >= desde && ms < fin)

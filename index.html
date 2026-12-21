@@ -800,6 +800,14 @@
   #finanzas-dialog .fin-estado { align-self:center; justify-self:center; text-align:center; padding:20px; max-width:24rem; }
   #finanzas-dialog .fin-estado a { display:inline-flex; align-items:center; min-height:44px; color:inherit; text-decoration:underline; }
   #billuyo { width:100%; height:100%; border:0; min-height:0; background:var(--bg); }
+  #dc-fijo:not([hidden]) {
+    flex:none; display:flex; flex-wrap:wrap; align-items:center; justify-content:center;
+    gap:2px 14px; padding:9px 14px; padding-top:max(9px, env(safe-area-inset-top));
+    color:var(--text); background:color-mix(in srgb,var(--text) 10%,var(--bg));
+    font-size:.94rem; line-height:1.32; text-align:center; font-variant-numeric:tabular-nums;
+  }
+  #dc-fijo:not([hidden]) ~ #pantalla-app main {padding-top:12px;}
+  #dc-fijo[data-fase="inicio"] {background:var(--text); color:var(--bg);}
   #av-banda { position:fixed; z-index:12; top:max(12px,env(safe-area-inset-top)); inset-inline:12px; margin:auto; max-width:460px;
     display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:18px;
     background:var(--bg); color:var(--text); box-shadow:0 5px 24px #0002 }
@@ -1047,6 +1055,7 @@
 </head>
 <body>
 <div id="marco-app">
+  <aside id="dc-fijo" role="status" hidden><strong></strong><span></span></aside>
 <aside id="av-local" hidden aria-label="Recordatorio" aria-live="polite">
   <button id="av-ir" type="button"><b></b><small></small></button>
   <button id="av-cerrar-local" type="button" aria-label="Descartar aviso">×</button>
@@ -1381,6 +1390,10 @@
     <p class="meta hb-pista" id="hb-sincuando" hidden>Sin un cuándo, las ganas suelen quedarse en ganas. <button type="button" class="link" id="hb-sincuando-go">¿Lo atamos a algo que ya haces?</button></p>
     </details>
     <details class="hb-edit-group" id="hb-edit-detalles"><summary>Detalles del hábito</summary>
+    <div id="hb-ropa-campo" hidden>
+      <label><input id="hb-ropa-activa" type="checkbox" aria-describedby="hb-ropa-regla">Elegir ropa según la agenda</label>
+      <p class="meta hb-pista" id="hb-ropa-regla">Si la primera hora después de despertar está libre, ponte ropa deportiva. Si tienes un plan, vístete para él. Nunca en pijama.</p>
+    </div>
     <div id="hb-ideas" hidden><p class="meta hb-pista" style="margin-top:10px">Ideas</p><div class="hb-chips"><button type="button" class="chip" data-hb-idea="telefono">Cargar el teléfono fuera del cuarto</button></div></div>
     <label>Identidad</label>
     <input name="identidad" placeholder="Soy una persona que lee cada día">
@@ -1487,7 +1500,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.42.2';
+const APP_VERSION = '2.43.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -4187,6 +4200,7 @@ function habitHTML(h) {
         aria-label="${m ? 'Deshacer' : versionMinima ? 'Marcar versión mínima hecha' : mtAttr ? hbMtPriTxt(mt) : act === 'timer' ? esc('Temporizador de ' + deHoy.nombre) : act === 'plus' ? esc('Añadir 1 ' + hbUnidadCantidad(h, 1)) : 'Marcar hecho'}">${inner}</button>
       <button class="title" data-act="toggle" data-id="${h.id}" aria-expanded="${open.has(h.id)}">
         <div class="hb-titulo"><span class="name"><strong>${hbNombreHtml(deHoy)}</strong></span>${duracionNombreHtml(deHoy.nombre,hbMinDia(h,t))}</div>
+        ${sched ? hbRopaHtml(window.hbRopaTexto?.(h)) : ''}
         ${hbDatosHoy(h, false, open.has(h.id))}
       </button>
       ${hbEditarBtn(deHoy)}</div>
@@ -7962,6 +7976,9 @@ const HB_NOMBRE_CSS = `
   #hb-nombre-vista { overflow-wrap:anywhere; }
   #hb-nombre-vista strong { color:var(--text); }
   .ag-sub .t .hb-nombre { font-weight:650; }
+  .hb-ropa-hoy { display:block; margin-top:.2em; font-size:.88rem; font-weight:550; line-height:1.35; white-space:normal; text-wrap:pretty; color:color-mix(in srgb,var(--text) 86%,var(--bg)); }
+  #hb-ropa-campo label { display:flex; align-items:center; gap:10px; cursor:pointer; color:var(--text); }
+  #hb-ropa-activa { flex:none; width:19px; height:19px; margin:0; accent-color:var(--green); }
   #list .name, .ag-sub .hb-nombre, .ag-tema:has(.hb-medida) { text-wrap:balance; }
 `;
 document.head.appendChild(document.createElement('style')).textContent = HB_NOMBRE_CSS;
@@ -8063,10 +8080,33 @@ $('#hb-dias-rapidos').addEventListener('click', e => {
   for (const c of f.dias) c.checked = tipo === 'fin' ? +c.value >= 5 : +c.value < 5;
   hbFormWUI();
 });
+// Solo el paso conocido de la rutina de la mañana se activa de forma automática.
+// En otros pasos de ropa se puede elegir la regla en Detalles del hábito.
+function hbRopaPaso(h) {
+  if (!h?.padre || h.rutina) return null;
+  const nombre = normText(h.accionNombre || h.nombre);
+  if (!/\b(ropa|vestir|vestirme|pijama)\b/.test(nombre)) return null;
+  const rutina = state.habits.find(r => r.rutina && r.id === h.padre);
+  if (!rutina) return null;
+  if (typeof h.ropaManana === 'boolean') return h.ropaManana;
+  return /^(?:rutina )?(?:matutina|mañanera|(?:de la )?mañana)$/.test(normText(rutina.nombre))
+    && /^ponerme la ropa adecuada para la jornada(?: 1 vez(?: al día)?)?$/.test(nombre);
+}
+function hbRopaCampo(f) {
+  const opcion = $('#hb-ropa-activa');
+  const regla = hbRopaPaso({ nombre:f.elements.nombre.value, padre:f.elements.padre.value, ropaManana:editing?.ropaManana });
+  $('#hb-ropa-campo').hidden = regla === null;
+  if (!opcion.dataset.manual) opcion.checked = !!regla;
+}
+$('#hb-ropa-activa').addEventListener('input', e => { e.target.dataset.manual = '1'; });
+function hbRopaHtml(texto) {
+  return texto ? `<span class="hb-ropa-hoy">${esc(texto)}</span>` : '';
+}
 function hbNombreVista() {
   const f = $('#form'), boton = $('#hb-nombre-modo'), auto = boton.getAttribute('aria-pressed') !== 'true';
   if (formIsRoutine) return;
   hbResumenForm();
+  hbRopaCampo(f);
   $('#name-label').textContent = auto ? '¿Qué vas a hacer?' : 'Nombre del hábito';
   boton.textContent = auto ? 'Personalizar nombre' : 'Usar nombre automático';
   const v = $('#hb-nombre-vista');
@@ -8149,6 +8189,7 @@ function openForm(h = null, { rutina = false, padre = '' } = {}) {
     if (padre) f.elements.color.value = state.habits.find(x => x.id === padre).color || '';
   }
   const campoNombre = f.elements.nombre;
+  delete $('#hb-ropa-activa').dataset.manual;
   delete $('#hb-medida-nombre').dataset.abierta;
   f.elements.medidaNombre.value = h?.medidaNombre || '';
   delete campoNombre.dataset.manual; delete campoNombre.dataset.accion;
@@ -8238,6 +8279,7 @@ $('#form').addEventListener('submit', e => {
     data.accionNombre = automatico ? accion || f.elements.minima.value.trim() : '';
     data.accionBaseManual = automatico ? '' : f.elements.nombre.dataset.accion || '';
     if (data.accionNombre) data.nombre = hbNombreConcreto(data);
+    if (!$('#hb-ropa-campo').hidden && $('#hb-ropa-activa').dataset.manual) data.ropaManana = $('#hb-ropa-activa').checked;
     if (data.padre) open.add(data.padre);
   }
   if (editing) { if (!formIsRoutine && (editing.padre || '') !== (data.padre || '')) { hbPrimeroSale(editing); delete editing.orden; editing.ordenEn = Date.now(); } delete editing.horasOrden; delete editing.trasAntesDelOrden; Object.assign(editing, data); }   // 2.21 (M)
@@ -8477,6 +8519,47 @@ const HORA12_CSS = `
 `;
 const ENFOQUE_CSS = `
   ${HORA12_CSS}
+  #av-personal #dc-abrir {
+    display:flex; align-items:center; gap:12px; width:100%; min-height:58px; margin:12px 0;
+    padding:10px 14px; background:var(--soft); border-radius:14px; text-align:left;
+  }
+  #dc-abrir svg { width:21px; height:21px; flex:none; }
+  #dc-abrir > span:first-of-type { flex:1; min-width:0; }
+  #dc-abrir small { display:block; font-size:.86rem; line-height:1.45; color:color-mix(in srgb,var(--text) 75%,var(--bg)); }
+  #dc-abrir > span:last-child { font-size:1.4rem; }
+  #dc-panel { padding-bottom:12px; }
+  #dc-panel h2 { font-size:1.28rem; margin:6px 0 12px; }
+  #dc-panel .av-botones { justify-content:space-between; }
+  #dc-panel .dc-modo { display:grid; grid-template-columns:1fr 1fr; gap:4px; background:var(--soft); border-radius:13px; padding:4px; }
+  #dc-panel .dc-modo button { min-height:44px; border-radius:10px; font-size:.9rem; }
+  #dc-panel .dc-modo [aria-pressed=true] { background:var(--text); color:var(--bg); font-weight:600; }
+  #dc-lista { margin-top:10px; }
+  #dc-lista .dc-fila { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--line); }
+  #dc-lista label { display:grid; place-items:center; width:44px; height:48px; margin:0; padding:0; cursor:pointer; }
+  #dc-lista input[type=checkbox] { margin:0; width:21px; height:21px; accent-color:var(--green); }
+  #dc-lista button { display:flex; flex:1; text-align:left; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 10px; padding:9px 0; min-height:50px; }
+  #dc-lista button span { display:inline-flex; gap:7px; align-items:center; font-variant-numeric:tabular-nums; font-size:.9rem; }
+  #dc-lista button span::after { content:""; width:6px; height:6px; transform:rotate(45deg); border:solid currentColor; border-width:0 1.5px 1.5px 0; margin:0 6px 3px 0; }
+  #dc-lista button[aria-expanded=true] span::after {transform:rotate(225deg); margin-block:4px 0;}
+  #dc-lista button[aria-expanded=true] {font-weight:650;}
+  #dc-lista button:disabled {opacity:.55;}
+  #dc-panel .dc-ed { display:grid; gap:10px 12px; padding:12px 0 16px; }
+  #dc-panel .dc-ed > div { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between; font-size:.91rem; }
+  #dc-panel .dc-ed small {font-size:.85rem;}
+  #dc-panel .av-ajuste {padding:8px 0; border-top:0;}
+  #dc-panel #dc-antes { background:var(--soft); border-radius:10px; padding:0 8px; font-size:.92rem; color:var(--text); }
+  #dc-panel p { font-size:.88rem; line-height:1.48; margin:8px 0 12px; color:color-mix(in srgb,var(--text) 78%,var(--bg)); }
+  #dc-panel #dc-estado:empty {display:none;}
+  #dc-panel #dc-estado {overflow-wrap:anywhere;}
+  #dc-panel:not([inert]) #dc-estado {color:var(--red);}
+  #dc-panel .primary {width:100%; min-height:48px;}
+  #dc-panel #dc-quitar {display:block; margin:8px auto 0; color:var(--red);}
+  #dc-panel #dc-pie {padding:8px 0 max(6px,env(safe-area-inset-bottom)); position:sticky; bottom:0; background:var(--bg);}
+  @media(max-width:410px) {
+    #dc-lista button { flex-direction:column; align-items:stretch; gap:3px; }
+    #dc-lista button span {justify-content:space-between;}
+    #dc-panel .dc-ed .hora12 {width:100%;}
+  }
   #sheet-body:has(.av-panel) { padding-bottom:0; }
   .av-panel { padding-bottom:env(safe-area-inset-bottom, 0px); }
   .av-panel h2 { margin: 0 0 14px; }
@@ -16154,6 +16237,19 @@ function agSync(A) {
   return cambio;
 }
 const agItems = () => { const A = agenda(); if (agSync(A)) guardarAlPintar(guardar); agdMarcarOc(A); return A.items.filter(agVivo); };   // 2.24.0 (H) · oc
+// Consultar el día completo antes de filtrar por categoría o por pendientes.
+// La rutina de vestirse no es por sí misma un compromiso en la primera hora.
+window.hbRopaTexto = (h, items) => {
+  if (!hbRopaPaso(h)) return '';
+  const despertar = toMin(suD().despertar || '07:00');
+  const ocupado = (items || agItems()).some(it => {
+    if (it.oc || it.tipo === 'sueno' || !suHM(it.h)) return false;
+    if (it.tipo === 'habito' && agFuente(it)?.padre === h.padre) return false;
+    const inicio = toMin(it.h);
+    return inicio < despertar + 60 && inicio + agMinDe(it) > despertar;
+  });
+  return ocupado ? 'Vístete para tu plan. Sin pijama.' : 'Ponte ropa deportiva. Sin pijama.';
+};
 const agPorId = id => agenda().items.find(x => x.id === id);
 // 2.21 (M) · 2.21.7 (R) · Tu orden a mano (ord; la jerarquía de antes, rango, ya no ordena); sin él, como estaba en la lista.
 const agRkN = it => +it?.ord >= 1 ? +it.ord : 1e9;
@@ -19261,7 +19357,7 @@ function renderAg() {
     const habito = it.tipo === 'habito' ? agFuente(it) : null;
     const mas = [Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div ${agColorFila(it)} class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
-      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${nombreConDuracionHtml(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), agMinNombre(it), habito)}</span>${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
+      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${nombreConDuracionHtml(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), agMinNombre(it), habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
       ${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${iniV || agcOn ? agTagHtml(it, cadM, tardeIt) : agHorarioFila(it)}${!iniV && !agcOn ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a"><button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
@@ -20062,11 +20158,12 @@ function agmFuturoHtml(d, propuesta, base) {
     const quitar = cal ? '' : agmBotonQuitar(i,n);
     const editar = habito ? `<button type="button" class="agm-editar-dia" data-ag-editar-habito="${esc(habito.id)}" data-dia="${esc(d)}"
       aria-label="Hora y detalles de ${esc(n)}" title="Hora y detalles">${icon('lapiz')}</button>` : '';
-    const contenido = `<span class="agm-tt">${nombreConDuracionHtml(n,agMinNombre(it),habito)}</span>
+    const ropa = window.hbRopaTexto(habito,L);
+    const contenido = `<span class="agm-tt">${nombreConDuracionHtml(n,agMinNombre(it),habito)}${hbRopaHtml(ropa)}</span>
       <small>${editable ? '' : `<b>${esc(hora)}</b>`}<span>${esc(etq)}${editable && it.sugerida ? ' · Hora sugerida' : ''}${ok ? ' · ✓ Hecha' : ''}</span></small>
       ${hbDatosHoy(habito,true,!!Object.keys(hbDatosDia(habito,d)).length,d)}${agContexto(it,d,true)}`;
-    return `<div ${agColorFila(it)} class="row agd-it agm-it${ok ? ' ok' : ''}" role="listitem" aria-label="${esc(`${n}. ${etq}. ${hora}.${ok ? ' Hecha' : ''}`)}">
-      ${mv ? `<button type="button" class="t agd-tb" data-agm-it="${pos}" title="Mover a otro día" aria-haspopup="dialog" aria-label="${esc(`Mover: ${n}. ${hora}.`)}">${contenido}</button>`
+    return `<div ${agColorFila(it)} class="row agd-it agm-it${ok ? ' ok' : ''}" role="listitem" aria-label="${esc(`${n}. ${etq}. ${hora}.${ropa ? ' '+ropa : ''}${ok ? ' Hecha' : ''}`)}">
+      ${mv ? `<button type="button" class="t agd-tb" data-agm-it="${pos}" title="Mover a otro día" aria-haspopup="dialog" aria-label="${esc(`Mover: ${n}. ${hora}.${ropa ? " "+ropa : ""}`)}">${contenido}</button>`
         : `<span class="t">${contenido}</span>`}
       ${editar}${quitar}${agJornadaHtml(jornada)}${editable ? acIntervalo(it,i,n) : ''}</div>`;
   };
@@ -22081,8 +22178,9 @@ function agRutFilaHtml(g, cadM, its, now, pTodo) {
     const habito = it.tipo === 'habito' ? agFuente(it) : null;
     const sm = agOrigen(it,agCategoriaTexto(it),true) + (hh ? ` <span class="ag-paso-intervalo">${esc(hh)}</span>` : '');
     const titulo = agTituloEst(it);
-    const x = cadM.get(it.id), lb = `${titulo}. ${x?.prev ? `Después de ${agTrasTxt(x)}${/^\d\d:\d\d$/.test(it.h || '') ? `, hacia las ${fmtHora(it.h)}` : ''}. ` : ''}Abrir su ficha`;
-    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}</div><small>${sm}</small>${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${enLista ? agHorarioFila(it) : ''}</div>`;
+    const ropa = window.hbRopaTexto(habito,its);
+    const x = cadM.get(it.id), lb = `${titulo}. ${ropa ? ropa+' ' : ''}${x?.prev ? `Después de ${agTrasTxt(x)}${/^\d\d:\d\d$/.test(it.h || '') ? `, hacia las ${fmtHora(it.h)}` : ''}. ` : ''}Abrir su ficha`;
+    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${enLista ? agHorarioFila(it) : ''}</div>`;
   };
   return `<div ${agColorFila(L,g.r)} class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}">${agRkHtml(L,its)}<button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
       <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${nombreConDuracionHtml(g.n,ms.reduce((m,it) => m + agMinDe(it),0))}</div><small>${agOrigen(L,'Rutina',true)} · ${hc} de ${n}</small></div>${ab ? '' : agContexto(ms)}<div class="ag-fila-controles">${!ab && corre && !cadDe(tempAct()) ? agPlayHtml(corre,true) : agPlayRutinaHtml(g)}
@@ -38196,6 +38294,260 @@ window.mtAccionHtml = (tipo, ref, cls, style) => mtAccion(tipo, ref, cls, style)
 
 // ====================================================================
 // Avisos del dispositivo y Web Push. El navegador solo recibe la clave pública de Supabase Cron.
+// Desconexión. La configuración es del dispositivo y la cuenta, igual que los avisos personales.
+const dcFijo = document.getElementById('dc-fijo');
+const dcNombresDias = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const dcHora = ms => fmtHora(hhmm(new Date(ms)));
+const dcNativo = () => OP_ANDROID && typeof window.OrgAndroid?.configurarDesconexion === 'function';
+let dcSecuencia = 0, dcFirmaAndroid, dcUltimoSW;
+
+function dcAvisarSW(revision, fase, forzar = false) {
+  if (OP_ANDROID || !navigator.serviceWorker) return;
+  const firma = revision + '|' + fase;
+  if (!forzar && firma === dcUltimoSW) return;
+  dcUltimoSW = firma;
+  const dato = {tipo:'op-desconexion', revision, ahora:Date.now()};
+  navigator.serviceWorker.ready?.then(reg => {
+    if (dcUltimoSW === firma) reg.active?.postMessage(dato);
+  }).catch(() => { dcUltimoSW = null; });
+}
+function dcEnviarAndroid(d, forzar = false) {
+  if (!dcNativo()) return;
+  const json = d ? JSON.stringify({dias:d.dias, antes:d.antes, desde:d.desde}) : '';
+  if (!forzar && dcFirmaAndroid === json) return;
+  if (!window.OrgAndroid.configurarDesconexion(json)) throw new Error('No se pudo programar la desconexión en Android. Revisa los permisos.');
+  dcFirmaAndroid = json;
+}
+function dcRetirar() {
+  ++dcSecuencia;
+  dcFijo.hidden = true;
+  dcAvisarSW(0, '', true);
+  try { dcEnviarAndroid(''); } catch { dcFirmaAndroid = null; }
+}
+// La banda ocupa su espacio fuera de la zona desplazable y no tiene botón de cierre.
+// Comparte el cálculo del servidor, también durante la madrugada y al cambiar de zona.
+async function dcActualizar(c = avCfg(), forzar = false) {
+  if (cambioPerfil || saliendoPerfil) return;
+  const seq = ++dcSecuencia, d = c.on && c.prefs?.desconexion;
+  const resumen = $('#dc-resumen');
+  if (dcNativo()) {
+    try { dcEnviarAndroid(d && c.modo === 'android' ? d : null); }
+    catch { dcFirmaAndroid = null; }
+  }
+  if (!d) {
+    dcFijo.hidden = true;
+    if (resumen) resumen.textContent = c.prefs?.desconexion ? 'En pausa' : 'Configurar horario';
+    dcAvisarSW(0, '', forzar);
+    return;
+  }
+  let f;
+  try {
+    const { estadoDesconexion } = await import('./plan-avisos.mjs');
+    f = estadoDesconexion(avZona(), d, Date.now());
+  } catch {
+    if (seq === dcSecuencia && resumen) resumen.textContent = 'Actualiza la app para ver el horario';
+    return;
+  }
+  if (seq !== dcSecuencia || cambioPerfil || saliendoPerfil) return;
+  const t = Date.now(), activo = f && t >= f.inicio;
+  const permitido = f && vacAdmiteEntrega(activo ? f.inicio : f.aviso);
+  const fase = !permitido || t < f.aviso ? '' : activo ? 'inicio' : 'antes';
+  dcAvisarSW(c.modo === 'push' ? d.desde : 0, fase, forzar);
+  dcFijo.hidden = !fase;
+  if (fase) {
+    const texto = activo ? 'Deja el teléfono' : 'Desconexión en ' + Math.ceil((f.inicio-t)/60000) + ' min';
+    const tramo = dcHora(f.inicio) + ' – ' + dcHora(f.fin);
+    if (dcFijo.dataset.fase !== fase) dcFijo.dataset.fase = fase;
+    if (dcFijo.firstElementChild.textContent !== texto) dcFijo.firstElementChild.textContent = texto;
+    if (dcFijo.lastElementChild.textContent !== tramo) dcFijo.lastElementChild.textContent = tramo;
+  }
+  if (resumen) {
+    const cuando = !f ? 'Revisar horario' : !vacAdmiteEntrega() ? 'Pausa por vacaciones'
+      : activo ? 'Hasta ' + dcHora(f.fin) : fmtFecha(dayKey(new Date(f.inicio))) + ' · ' + dcHora(f.inicio);
+    const sinPermiso = !avTelefonoActivo() || (dcNativo() && !window.OrgAndroid.canalDesconexionPermitido?.());
+    resumen.textContent = cuando + (c.modo === 'app' ? ' · Solo en la app' : sinPermiso ? ' · Revisa permisos' : '');
+  }
+}
+function dcValidar(d) {
+  if (!d.dias.some(Boolean)) return 'Selecciona al menos un día.';
+  for (const [i,h] of d.dias.entries()) {
+    if (!h) continue;
+    if (!avHm(h.inicio) || !avHm(h.fin) || h.inicio === h.fin) return dcNombresDias[i] + ' necesita horas distintas de inicio y fin.';
+    const prox = (i+1)%7, siguiente = d.dias[prox];
+    if (!siguiente) continue;
+    const final = toMin(h.fin) + (h.fin < h.inicio ? 1440 : 0);
+    if (final > 1440 + toMin(siguiente.inicio) - d.antes)
+      return 'El horario del ' + dcNombresDias[i].toLowerCase() + ' se cruza con el del ' + dcNombresDias[prox].toLowerCase() + ' o con su aviso previo.';
+  }
+  return '';
+}
+
+
+async function dcGuardar(d, soloApp) {
+  const c = avCfg(), prefs = {...c.prefs};
+  if (!comprobarPerfil() || saliendoPerfil) throw new Error('Vuelve a abrir la app con tu cuenta.');
+  if (d) {
+    if (OP_ANDROID && !soloApp && (!avNativo() || (dcNativo() && !window.OrgAndroid.canalDesconexionPermitido()))) {
+      if (dcNativo()) window.OrgAndroid.activarDesconexion();
+      else window.OrgAndroid?.activarAvisos?.();
+      throw new Error('Permite los avisos de desconexión en Android y vuelve a tocar Activar.');
+    }
+    prefs.desconexion = d;
+  } else delete prefs.desconexion;
+  await avAplicarRecordatorios(c, prefs, !!d, null, soloApp);
+  avReprogramar();
+  // Al guardar a mitad de una franja, el servidor solo enviará las siguientes.
+  // El teléfono nativo ya resuelve este caso al recibir el horario.
+  if (!d || avCfg().modo !== 'push' || !vacAdmiteEntrega()) return;
+  try {
+    const { estadoDesconexion } = await import('./plan-avisos.mjs');
+    const f = estadoDesconexion(avZona(), d, Date.now());
+    if (!f || d.desde < f.aviso || !vacAdmiteEntrega(f.inicio)) return;
+    const reg = await avServicio(), ahora = Date.now(), inicio = ahora >= f.inicio;
+    if (ahora >= f.fin || !avCfg().on || avCfg().prefs?.desconexion?.desde !== d.desde) return;
+    const titulo = inicio ? 'Hora de desconectar' : 'Se acerca la desconexión';
+    await reg.showNotification(titulo + ' · ' + dcHora(f.inicio), {
+      tag:'op-desconexion', requireInteraction:inicio,
+      body:inicio ? 'Tiempo sin teléfono hasta ' + dcHora(f.fin) + '.' : 'Termina lo pendiente antes de dejar el teléfono.',
+      data:{url:'./?v=agenda', tag:'op-desconexion', revision:d.desde, desconexion:inicio ? 'inicio' : 'antes',
+        inicio:f.inicio, fin:f.fin, previsto:inicio ? f.inicio : f.aviso}
+    });
+  } catch { return 'Horario guardado. No se pudo mostrar el aviso actual.'; }
+}
+function dcAbrir() {
+  const origen = $('#av-personal');
+  if (!origen || $('#dc-panel')) return;
+  const c = avCfg(), d = c.prefs?.desconexion;
+  const base = [{inicio:'22:00',fin:'06:00'}, {inicio:'23:00',fin:'07:00'}];
+  const nombres = ['Lunes a viernes','Fin de semana'];
+  const fila = (h,i) => ({activa:!!h, ...(h || base[i < 5 ? 0 : 1])});
+  const dias = dcNombresDias.map((_,i) => fila(d ? d.dias[i] : base[i < 5 ? 0 : 1],i));
+  const grupos = [{...dias[0]}, {...dias[5]}];
+  let modo = d?.modo === 'dias' ? 'dias' : 'grupos', abierta = -1;
+  let personalizado = modo === 'dias' ? dias : null;
+  const filas = () => modo === 'dias' ? personalizado : grupos;
+  const expandir = () => dcNombresDias.map((_,i) => ({...grupos[i < 5 ? 0 : 1]}));
+  const nativo = OP_ANDROID && typeof window.OrgAndroid?.programarAviso === 'function';
+  const web = !OP_ANDROID && avWeb(), entrar = web && !auth;
+  const soloApp = !nativo && (!web || entrar || Notification.permission === 'denied');
+  const aviso = !soloApp ? '' : entrar ? 'Inicia sesión para recibir avisos con la app cerrada.'
+    : web ? 'Permite las notificaciones de este sitio en el navegador para recibirlas con la app cerrada.'
+    : 'Para recibir avisos con la app cerrada, usa la app de Android o un navegador compatible. En iPhone, añádela a la pantalla de inicio desde Safari y ábrela desde el icono.';
+  const soloLocal = soloApp && (!c.on || c.modo === 'app');
+  origen.hidden = true;
+  origen.insertAdjacentHTML('afterend', `<section id="dc-panel" class="av-panel" data-sin-hecho>
+    <div class="av-botones"><button id="dc-volver">‹ Atrás</button><button id="dc-cerrar">Cerrar</button></div>
+    <h2>Hora de desconexión</h2>
+    <div class="dc-modo" role="group" aria-label="Tipo de horario">
+      <button id="dc-grupos">Por grupos</button><button id="dc-dias">Personalizado</button>
+    </div>
+    <div id="dc-lista"></div>
+    <label class="av-ajuste">Avisar antes<select id="dc-antes">${[0,5,10,15,30,60].map(m =>
+      `<option value="${m}"${m === (d?.antes ?? 15) ? ' selected' : ''}>${m ? m + ' min' : 'Solo al inicio'}</option>`).join('')}</select></label>
+    <p>Aviso fijo en la app. El teléfono puede dejarte descartarlo.</p>
+    ${aviso ? `<p>${aviso}</p>` : ''}
+    ${entrar ? '<button id="dc-entrar" class="primary">Iniciar sesión</button>' : ''}
+    ${nativo && !dcNativo() ? '<p>Actualiza la app de Android para mantener el aviso y repetirlo automáticamente.</p>' : ''}
+    ${nativo && window.OrgAndroid.avisoExacto?.() === false ? '<button id="dc-exacto">Permitir alarmas a la hora exacta ›</button>' : ''}
+    <div id="dc-pie"><p id="dc-estado" role="status"></p>
+      ${!soloApp || soloLocal ? `<button id="dc-guardar" class="${entrar ? '' : 'primary'}">${soloLocal ? 'Guardar solo en la app' : d && c.on && c.modo !== 'app' ? 'Guardar cambios' : 'Activar avisos'}</button>` : ''}
+      ${d ? '<button id="dc-quitar">Desactivar desconexión</button>' : ''}
+    </div>
+  </section>`);
+  const panel = $('#dc-panel'), lista = $('#dc-lista'), estado = $('#dc-estado');
+  const inicioPanel = () => { sheet.scrollTop = 0; $('#sheet-body').scrollTop = 0; };
+  const volver = mensaje => {
+    panel.remove();
+    origen.hidden = false;
+    inicioPanel();
+    if (mensaje) {
+      // Actualizar los permisos y «Probar en dispositivo» sin perder el borrador.
+      const texto = $('#av-texto').value, fecha = $('#av-fecha').value, hora = $('#av-alarma').value;
+      const repetir = $('#av-repetir').value;
+      const dias = [...origen.querySelectorAll('[data-av-dia][aria-pressed=true]')].map(b => b.dataset.avDia);
+      avPersonal('', mensaje);
+      $('#av-texto').value = texto;
+      $('#av-fecha').value = fecha;
+      hora12Poner($('#av-alarma'), hora);
+      $('#av-repetir').value = repetir;
+      $('#av-repetir').onchange();
+      for (const i of dias) $(`[data-av-dia="${i}"]`).setAttribute('aria-pressed','true');
+    }
+    $('#dc-abrir').focus({preventScroll:true});
+  };
+  $('#dc-volver').onclick = () => volver();
+  $('#dc-cerrar').onclick = closeSheet;
+  $('#dc-antes').onchange = () => { estado.textContent = ''; };
+  $('#dc-entrar')?.addEventListener('click', () => accountForm('in', () => { avPersonal(); dcAbrir(); }));
+  $('#dc-exacto')?.addEventListener('click', () => window.OrgAndroid.permitirExacto());
+  const rango = h => h.activa ? fmtHora(h.inicio) + ' – ' + fmtHora(h.fin) : 'Sin aviso';
+  function pintar() {
+    estado.textContent = '';
+    for (const m of ['grupos','dias']) $('#dc-' + m).setAttribute('aria-pressed', String(modo === m));
+    lista.innerHTML = filas().map((h,i) => {
+      const nombre = (modo === 'dias' ? dcNombresDias : nombres)[i];
+      return `<div class="dc-fila">
+        <label><input type="checkbox" data-dc-dia="${i}" aria-label="${nombre}" ${h.activa ? 'checked' : ''}></label>
+        <button data-dc-hora="${i}" aria-expanded="${i === abierta}" ${h.activa ? '' : 'disabled'}>${nombre}<span>${rango(h)}</span></button>
+      </div>${i !== abierta ? '' : `<div class="dc-ed">
+        <div>Dejar el teléfono${hora12Html('dc-inicio', h.inicio, 'Dejar el teléfono')}</div>
+        <div>Volver a usarlo${hora12Html('dc-fin', h.fin, 'Volver a usar el teléfono')}</div>
+        <small ${h.fin < h.inicio ? '' : 'hidden'}>Termina al día siguiente.</small>
+      </div>`}`;
+    }).join('');
+    for (const b of lista.querySelectorAll('[data-dc-hora]')) b.onclick = () => {
+      const i = +b.dataset.dcHora;
+      abierta = abierta === i ? -1 : i;
+      pintar();
+      lista.querySelector(`[data-dc-hora="${i}"]`).focus({preventScroll:true});
+      lista.querySelector('.dc-ed')?.scrollIntoView({block:'nearest'});
+    };
+    for (const check of lista.querySelectorAll('input[data-dc-dia]')) check.onchange = () => {
+      const i = +check.dataset.dcDia;
+      filas()[i].activa = check.checked;
+      if (abierta === i) abierta = -1;
+      pintar();
+      lista.querySelector(`[data-dc-dia="${i}"]`).focus({preventScroll:true});
+    };
+    if (abierta < 0) return;
+    const editor = lista.querySelector('.dc-ed'), h = filas()[abierta];
+    hora12Wire(editor);
+    for (const k of ['inicio','fin']) $('#dc-' + k).onchange = e => {
+      h[k] = e.target.value;
+      editor.previousElementSibling.querySelector('button span').textContent = rango(h);
+      editor.querySelector('small').hidden = h.fin >= h.inicio;
+      estado.textContent = '';
+    };
+  }
+  for (const m of ['grupos','dias']) $('#dc-' + m).onclick = () => {
+    if (modo === m) return;
+    if (m === 'dias' && !personalizado) personalizado = expandir();
+    modo = m; abierta = -1; pintar();
+  };
+  async function aplicar(quitar) {
+    if (panel.inert) return;
+    const plan = quitar ? null : {modo, antes:+$('#dc-antes').value, desde:Date.now(),
+      dias:(modo === 'dias' ? personalizado : expandir()).map(h => h.activa ? {inicio:h.inicio, fin:h.fin} : null)};
+    const error = plan && dcValidar(plan);
+    if (error) { estado.textContent = error; return; }
+    panel.inert = true;
+    estado.textContent = 'Guardando…';
+    try {
+      const mensaje = await dcGuardar(plan, soloLocal);
+      if (panel.isConnected && sheet.open) volver(mensaje || (quitar ? 'Desconexión desactivada.' :
+        soloLocal ? 'Horario guardado solo en la app.' : 'Avisos de desconexión programados.'));
+    } catch (e) {
+      estado.textContent = e.name === 'NotAllowedError' ? 'Permite las notificaciones y vuelve a intentarlo.' : e.message || 'No se pudo guardar.';
+    } finally { panel.inert = false; }
+  }
+  $('#dc-guardar')?.addEventListener('click', () => aplicar(false));
+  $('#dc-quitar')?.addEventListener('click', () => aplicar(true));
+  pintar();
+  inicioPanel();
+  $('#dc-volver').focus({preventScroll:true});
+}
+
+
 const avClaveCfg = () => claveCuenta('rumbo-avisos');
 const b64u = t => { const b = atob((t + '='.repeat((4 - t.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
 const AVISOS = [['manana', 'Resumen de la mañana', 'Prioridades, agenda, bloques de estudio y examen que viene, planes, hábitos, tareas y a quién escribir'], ['habitos', 'Hora de cada hábito', 'A su hora, si aún no lo hiciste, y tu plan para volver tras un «Hoy no». A diario las 3 primeras semanas, en días alternos hasta la 6.ª y después solo si cuesta'],
@@ -38211,6 +38563,7 @@ function avCfg() {
 function avSetCfg(c) {
   localStorage.setItem(avClaveCfg(), JSON.stringify({...c, uid:auth?.uid || ''}));
   avIndicador();
+  dcActualizar();
 }
 const avWeb = () => !!(window.Notification && navigator.serviceWorker && window.PushManager);
 const avNativo = () => !!window.OrgAndroid?.avisosPermitidos?.();
@@ -38396,6 +38749,7 @@ function avActualizar() {
   avEnCurso = true;
   try {
     const cfg = avCfg(), ahora = Date.now(), activo = cfg.app !== false && vacAdmiteEntrega();
+    dcActualizar(cfg);
     const consultar = activo || (sheet.open && $('#av-lista'));
     const items = consultar ? avItemsHoy() : [];
     const avisos = consultar ? avRecordatoriosHoy(items, cfg) : [], r = avRegistro(), leidos = new Set(r.leidos);
@@ -38499,6 +38853,8 @@ async function avRegistrarWeb(prefs, activar, uid, revision) {
       body: { endpoint: j.endpoint, user_id: uid, p256dh: j.keys.p256dh, auth: j.keys.auth, tz: avZona(), prefs } });
   } catch { throw new Error('No se guardaron los avisos. Comprueba tu conexión e inténtalo de nuevo.'); }
   if (revision !== avRevision || saliendoPerfil || !sesionActual(uid)) throw new Error('La configuración cambió.');
+  // Guardar también verifica la suscripción. Evita otra alta al revisar el arranque.
+  avUltimaRevision = Date.now();
 }
 function avDesuscribir() {
   ++avRevision;
@@ -38530,6 +38886,7 @@ async function avRetirarWeb(salir = false) {
   if (!a.value && !b.value) throw new Error('No se pudieron desactivar los avisos. Vuelve a intentarlo con conexión.');
 }
 window.avSalir = async () => {
+  dcRetirar();
   ++avRevision;
   avOcultarBanda();
   document.getElementById('av-local').hidden = true;
@@ -38540,6 +38897,8 @@ window.avSalir = async () => {
   else await avRetirarWeb(true);
 };
 window.avCuentaCambio = () => {
+  dcRetirar();
+  avUltimaRevision = 0;
   ++avRevision; ++avCiclo;
   clearTimeout(avProgramarT);
   avOcultarBanda(); avCampana.setAttribute('aria-label', 'Ver notificaciones');
@@ -38597,7 +38956,8 @@ async function avProgramarPersonalesAndroid(id) {
 }
 function avSincronizarPersonales(cfg, calcular, id) {
   const lista = cfg.prefs?.personales, clave = claveCuenta('op-avisos-personales');
-  if (!Array.isArray(lista) || !lista.length) {
+  const dc = !dcNativo() && cfg.prefs?.desconexion;
+  if ((!Array.isArray(lista) || !lista.length) && !dc) {
     if (id) throw new Error('No se encontró el recordatorio.');
     if (avPersonalesAndroid || localStorage.getItem(clave)) avRetirarPersonalesAndroid();
     return;
@@ -38607,10 +38967,17 @@ function avSincronizarPersonales(cfg, calcular, id) {
   // AvisoReceptor admite 80 alarmas en total. Dejar espacio para temporizadores,
   // sueño y automáticos además de las citas ya programadas para hoy.
   const cupo = Math.max(0, 80 - 24 - Object.keys(cfg.alarmasAgenda || {}).length);
-  const firma = JSON.stringify([clave, today(), zona, pausa, cupo, lista]);
+  const firma = JSON.stringify([clave, today(), zona, pausa, cupo, lista, dc]);
   if (!id && avPersonalesAndroid?.firma === firma) return;
   const primeras = [], siguientes = [], dosSemanas = 14 * 86400000;
-  for (const p of lista.slice(0, 64)) {
+  // Las versiones anteriores de la APK solo tienen alarmas individuales.
+  if (dc) {
+    const turnos = calcular(HT(), zona, {desconexion:dc}, ahora, ahora + dosSemanas, ahora)
+      .map(a => ({...a, tag:'personal-opdc-' + a.desconexion}));
+    primeras.push(...turnos.slice(0, 2));
+    siguientes.push(...turnos.slice(2));
+  }
+  for (const p of (lista || []).slice(0, 64)) {
     let inicio = Math.max(ahora, Date.parse(p?.fecha + 'T00:00') - 1);
     if (!Number.isFinite(inicio)) continue;
     if (inicio + 1 >= pausa.inicio && inicio < pausa.fin) {
@@ -38623,7 +38990,7 @@ function avSincronizarPersonales(cfg, calcular, id) {
   if (id && !primeras.some(a => a.tag === 'personal-' + id)) {
     throw new Error('Elige una hora futura fuera del período de vacaciones.');
   }
-  if (id && primeras.length > cupo) throw new Error('No hay espacio para más alarmas en este teléfono. Quita una e inténtalo de nuevo.');
+  if ((id || dc) && primeras.length > cupo) throw new Error('No hay espacio para más alarmas en este teléfono. Quita una e inténtalo de nuevo.');
   const porHora = (a,b) => a.previsto - b.previsto;
   const plan = [...primeras.sort(porHora), ...siguientes.sort(porHora)].slice(0, cupo);
   const ids = plan.map(a => 'agenda|' + a.tag + '|' + a.previsto);
@@ -38675,7 +39042,7 @@ async function avPasada() {
       return;
     }
     // Los personales se envían por Web Push o por la alarma nativa, sin una segunda banda en la app.
-    const lista = avisos(HT(), avZona(), {...cfg.prefs, personales:[]}, inicio, hasta, ahora);
+    const lista = avisos(HT(), avZona(), {...cfg.prefs, personales:[], desconexion:null}, inicio, hasta, ahora);
     const ids = [], anteriores = avNatIds();
     // Una sola entrega si el motor local y la cita de la agenda coinciden en la misma hora.
     const citas = (nativo ? cfg.agendaNativa : cfg.app !== false)
@@ -38777,7 +39144,7 @@ function avCuando(a) {
   return [nombre, fmtHora(a.hora), frecuencia].filter(Boolean).join(' · ');
 }
 async function avGuardarPersonal(original, nuevo) {
-  const c = avCfg(), uid = auth?.uid || '';
+  const c = avCfg();
   if (!comprobarPerfil() || saliendoPerfil) throw new Error('Vuelve a abrir la app con tu cuenta.');
   // Mantener la ventana del envío pendiente si se programa otro aviso justo al dar la hora.
   const lista = avPersonalesDe(c, 15*60000);
@@ -38791,11 +39158,15 @@ async function avGuardarPersonal(original, nuevo) {
     personales.push(nuevo);
   }
   if (personales.length > 64) throw new Error('Quita un aviso para poder añadir otro en este teléfono.');
-  const prefs = {...c.prefs, personales};
-  if (!c.on && nuevo) for (const [k] of AVISOS) prefs[k] = false;
+  return avAplicarRecordatorios(c, {...c.prefs, personales}, !!nuevo, nuevo?.id);
+}
+// Un solo registro por dispositivo. Conservar los avisos ajenos al cambio.
+async function avAplicarRecordatorios(c, prefs, activar, id, soloApp = false) {
+  const uid = auth?.uid || '';
+  if (!c.on && activar) for (const [k] of AVISOS) prefs[k] = false;
   const proxima = {...c, prefs};
-  const modo = OP_ANDROID ? 'android' : 'push';
-  if (nuevo) Object.assign(proxima, {on:true, modo, pendiente:false,
+  const modo = soloApp ? 'app' : OP_ANDROID ? 'android' : 'push';
+  if (activar) Object.assign(proxima, {on:true, modo, pendiente:false,
     desde:c.on ? c.desde : Date.now(), activado:c.on ? c.activado : Date.now()});
   if (proxima.on && proxima.modo === 'push') {
     if (!navigator.onLine) throw new Error('Conéctate a internet para guardar en este teléfono.');
@@ -38803,15 +39174,18 @@ async function avGuardarPersonal(original, nuevo) {
     const json = JSON.stringify(prefs);
     if (new TextEncoder().encode(json).length + (json.match(/[:,]/g) || []).length >= 4096)
       throw new Error('No queda espacio para más avisos. Acorta el texto o elimina uno.');
-    if (!nuevo && !avTelefonoActivo()) {
+    if (!activar && !avTelefonoActivo()) {
       await avDesuscribir();
       proxima.on = false;
-    } else await avSuscribir(prefs, !!nuevo);
+    } else await avSuscribir(prefs, activar);
   }
   if ((auth?.uid || '') !== uid || !comprobarPerfil() || saliendoPerfil) throw new Error('La cuenta cambió.');
   avSetCfg(proxima);
   if (proxima.on && proxima.modo === 'android') {
-    try { await avProgramarPersonalesAndroid(nuevo?.id); }
+    try {
+      if (dcNativo()) dcEnviarAndroid(prefs.desconexion);
+      if (id || !dcNativo() || avTelefonoActivo()) await avProgramarPersonalesAndroid(id);
+    }
     catch (e) {
       if (uid === (auth?.uid || '') && comprobarPerfil()) { avSetCfg(c); avReprogramar(); }
       throw e;
@@ -38841,6 +39215,8 @@ function avPersonal(id = '', confirmacion = '') {
   showSheet(`<section class="av-panel" id="av-personal" data-sin-hecho>
     <div class="av-botones"><h2>Notificaciones</h2><button type="button" id="av-vuelve">${original ? '‹ Atrás' : 'Cerrar'}</button></div>
     <div id="av-personal-estado" role="status">${esc(confirmacion)}</div>
+    ${original ? '' : `<button type="button" id="dc-abrir">${icon('movil')}<span><b>Hora de desconexión</b>
+      <small id="dc-resumen">Configurar horario</small></span><span aria-hidden="true">›</span></button>`}
     <form>
       <label>${original ? 'Editar notificación' : '¿Qué quieres recordar?'}
         <input id="av-texto" type="text" required maxlength="120" autocomplete="off" placeholder="Ej. Llevar los apuntes" value="${esc(original?.texto || '')}">
@@ -38880,6 +39256,8 @@ function avPersonal(id = '', confirmacion = '') {
   repetir.onchange();
   for (const b of botones) b.onclick = () => b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed') !== 'true'));
   $('#av-vuelve').onclick = () => original ? avPersonal() : closeSheet();
+  $('#dc-abrir')?.addEventListener('click', dcAbrir);
+  dcActualizar(c);
   $('#av-ajustes').onclick = avisosSheet;
   $('#av-historial').onclick = avCentro;
   $('#av-iniciar')?.addEventListener('click', () => accountForm('in', avPersonal));
@@ -38933,12 +39311,16 @@ function avPersonal(id = '', confirmacion = '') {
 }
 window.avisosSheet = avisosSheet;
 window.avPersonal = avPersonal;
-if (auth && ['1','crear'].includes(new URL(location.href).searchParams.get('avisos'))) {
+const rutaAvisos = new URL(location.href).searchParams.get('avisos');
+if (rutaAvisos === 'desconexion' || (auth && ['1','crear'].includes(rutaAvisos))) {
   const enlace = new URL(location.href);
-  const crear = enlace.searchParams.get('avisos') === 'crear';
   enlace.searchParams.delete('avisos');
   history.replaceState(history.state, '', enlace);
-  setTimeout(() => { if (!sheet.open && !cambioPerfil) crear ? avPersonal() : avisosSheet(); },0);
+  setTimeout(() => {
+    if (sheet.open || cambioPerfil) return;
+    if (rutaAvisos === '1') avisosSheet();
+    else { avPersonal(); if (rutaAvisos === 'desconexion') dcAbrir(); }
+  },0);
 }
 function avisosSheet(confirmacion = '') {
   avOcultarBanda();
@@ -39016,6 +39398,8 @@ function avisosSheet(confirmacion = '') {
   const aplicar = async (activar = false, salir = true) => {
     const anterior = avCfg(), elegido = activar ? modo : anterior.modo;
     if (anterior.prefs?.personales) prefs.personales = avPersonalesDe(anterior, 15*60000);
+    if (anterior.prefs?.desconexion) prefs.desconexion = anterior.prefs.desconexion;
+    else delete prefs.desconexion;
     if (activar && modo === 'app' && anterior.on && anterior.modo === 'push') await avDesuscribir();
     prefs.hora = $('#av-hora').value || '07:30'; prefs.max = +$('#av-max').value;
     for (const b of panel.querySelectorAll('input[data-k]')) prefs[b.dataset.k] = b.checked;
@@ -40609,7 +40993,7 @@ function agUnaHoy(its) {
   const habito = it?.tipo === 'habito' ? agFuente(it) : null;
   agW.innerHTML = `${agCabeceraHtml()}${dia}${agcSegHtml(true)}${agConsHoyHtml()}<section class="ag-una" ${it ? agColorFila(it) : ''} aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
     ${it ? `<div class="ag-una-cab"><span>Paso ${its.length - pendientes.length + 1} de ${its.length}</span>${editable ? `<button type="button" class="link" id="ag-una-h" aria-label="Cambiar hora · ${esc(hora)}">${esc(hora)}</button>` : `<span>${esc(hora)}</span>`}</div>
-    <div class="ag-una-nombre"><h2 id="ag-una-t" tabindex="-1">${hbNombreHtml(habito, nombre)}</h2>${duracionNombreHtml(nombre,agMinNombre(it))}</div><small>${agOrigen(it)}</small>${hbDatosHoy(habito, true, true)}${agContexto(it)}${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
+    <div class="ag-una-nombre"><h2 id="ag-una-t" tabindex="-1">${hbNombreHtml(habito, nombre)}</h2>${duracionNombreHtml(nombre,agMinNombre(it))}</div>${hbRopaHtml(window.hbRopaTexto(habito,its))}<small>${agOrigen(it)}</small>${hbDatosHoy(habito, true, true)}${agContexto(it)}${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
     <div class="ag-una-acciones"><button type="button" class="primary" data-foco="hecho">${ejercicios ? (ejercicios.ej ? 'Anotar · ' + esc(euEjT(ejercicios.ej, window.est.ruta(ejercicios.ruta))) : 'Anotar cantidad') : 'Hecho'}</button>${conExamen ? '<button type="button" class="outline" id="ag-una-examen">Modo examen</button>' : ''}${agPlayHtml(it,true)}
     ${it.tipo === 'habito' && hbRutDe(agFuente(it)) ? `<button type="button" class="link" data-rutina-editar="${esc(hbRutDe(agFuente(it)))}">Editar rutina</button>` : ''}
     <button type="button" class="link" id="ag-una-ficha">Ver detalles</button></div>`

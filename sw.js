@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin internet.
 // La página se pide a la red primero (así llegan las versiones nuevas) y, sin red, sale de la caché.
-const CACHE = 'habitos-v2.42.2';
+const CACHE = 'habitos-v2.43.0';
 const CORE = ['./', './index.html', './plan-avisos.mjs', './libro.mjs', './lector-libro.mjs', './vendor/anthropic-sdk-0.134.0.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
@@ -10,36 +10,66 @@ self.addEventListener('install', e => {
 // La app avisa «versión nueva lista» y, al tocar Actualizar, pide activarla.
 self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
 
-// Conserva solo la ventana de silencio en la base de avisos existente, también sin una pestaña abierta.
-let silencioLocal = null;
+// Las ventanas de silencio y la revisión del horario sobreviven al cierre de la app.
+const DESCONEXION = 'op-desconexion';
+const metaLocal = new Map();
 function silencioVigente(p, at) {
   if (!p) return false;
   return at < p.corte || (p.inicio > 0 && at >= p.inicio && at < p.fin) || (p.fin > 0 && Date.now() >= p.fin && at < p.fin);
 }
-function estadoSilencio(nuevo) {
+function metaAvisos(clave, nuevo, aceptar) {
   return new Promise(fin => {
-    if (nuevo && (!silencioLocal || nuevo.cuenta !== silencioLocal.cuenta || nuevo.mod >= silencioLocal.mod)) silencioLocal = nuevo;
+    const previoLocal = metaLocal.get(clave);
+    if (nuevo && (!previoLocal || aceptar(nuevo, previoLocal))) metaLocal.set(clave, nuevo);
+    const devolver = () => fin(metaLocal.get(clave));
     let r;
-    try { r = indexedDB.open('avisos-recibidos', 1); } catch { fin(silencioLocal); return; }
+    try { r = indexedDB.open('avisos-recibidos', 1); } catch { devolver(); return; }
     r.onupgradeneeded = () => {
       const db = r.result;
       db.createObjectStore('recibidos', { autoIncrement: true });
       db.createObjectStore('meta', { keyPath: 'k' }).put({ k: 'desde', desde: Date.now() });
     };
-    r.onerror = () => fin(silencioLocal);
+    r.onerror = devolver;
     r.onsuccess = () => {
       const db = r.result, tx = db.transaction('meta', nuevo ? 'readwrite' : 'readonly'), store = tx.objectStore('meta');
-      const leer = store.get('vacaciones');
+      const leer = store.get(clave);
       leer.onsuccess = () => {
-        const previo = leer.result;
-        if (nuevo && (!previo || nuevo.cuenta !== previo.cuenta || nuevo.mod >= previo.mod)) {
-          silencioLocal = { ...nuevo, k: 'vacaciones' }; store.put(silencioLocal);
-        } else if (previo) silencioLocal = previo;
+        // Si falló una escritura, la copia en memoria puede ser más reciente.
+        const previo = leer.result, actual = metaLocal.get(clave);
+        if (previo && (!actual || !aceptar(actual, previo))) metaLocal.set(clave, previo);
+        else if (nuevo) store.put({ ...actual, k: clave });
       };
-      tx.oncomplete = tx.onerror = tx.onabort = () => { db.close(); fin(silencioLocal); };
+      tx.oncomplete = tx.onerror = tx.onabort = () => { db.close(); devolver(); };
     };
   });
 }
+const estadoSilencio = periodo => metaAvisos('vacaciones', periodo, (a, b) => a.cuenta !== b.cuenta || a.mod >= b.mod);
+const estadoDesconexion = config => metaAvisos(DESCONEXION, config, (a, b) => a.ahora >= b.ahora);
+function vigente(d, config) {
+  const ahora = Date.now();
+  if (!Number.isSafeInteger(d?.revision) || d.revision <= 0 || (config && config.revision !== d.revision) ||
+      !Number.isSafeInteger(d.inicio) || !Number.isSafeInteger(d.fin) || d.inicio >= d.fin) return false;
+  return d.desconexion === 'antes' ? ahora < d.inicio
+    : d.desconexion === 'inicio' && ahora >= d.inicio && ahora < d.fin;
+}
+// Si llega un cambio mientras se muestra el aviso, se retira al terminar la entrega.
+let turnoDesconexion = Promise.resolve();
+function enOrden(fn) {
+  const turno = turnoDesconexion.then(fn);
+  turnoDesconexion = turno.catch(() => {});
+  return turno;
+}
+self.addEventListener('message', e => {
+  if (e.data?.tipo !== DESCONEXION) return;
+  const {revision, ahora} = e.data;
+  if (!Number.isSafeInteger(revision) || revision < 0 || !Number.isSafeInteger(ahora)) return;
+  e.waitUntil(enOrden(async () => {
+    const config = await estadoDesconexion({revision, ahora});
+    for (const n of await self.registration.getNotifications({tag:DESCONEXION})) {
+      if (n.tag === DESCONEXION && !vigente(n.data, config)) n.close();
+    }
+  }));
+});
 self.addEventListener('message', e => {
   if (e.data?.tipo !== 'silencio-vacaciones') return;
   e.waitUntil(estadoSilencio(e.data.periodo).then(async periodo => {
@@ -70,16 +100,23 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() || '' }; }
-  // Cada aviso trae un botón para apagar su tipo con un toque (la app lo aplica al abrirse).
+  // Solo los avisos que lo solicitan incluyen una acción para apagar su tipo.
   const op = { body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag, data: { url: d.url || './', tag: d.tag || '', previsto: +d.previsto || Date.now() } };
-  if (d.apagar) op.actions = [{ action: 'apagar', title: String(d.apagar).slice(0, 40) }];
+  if (d.tag === DESCONEXION) {
+    op.requireInteraction = d.desconexion === 'inicio';
+    const {desconexion, inicio, fin, revision} = d;
+    Object.assign(op.data, {desconexion, inicio, fin, revision});
+  } else if (d.apagar) op.actions = [{ action: 'apagar', title: String(d.apagar).slice(0, 40) }];
   // Cada tipo se repite cada día con su tag (h-leer, resumen…): el de hoy reemplaza al de ayer en la bandeja, pero vuelve a
   // sonar y vibrar (sin renotify, Android lo cambia en silencio). renotify exige tag.
   if (d.tag) op.renotify = true;
-  e.waitUntil(estadoSilencio().then(p => {
+  const entregar = async () => {
+    const p = await estadoSilencio();
     if (silencioVigente(p, Date.now()) || silencioVigente(p, +d.previsto || Date.now())) return;
+    if (d.tag === DESCONEXION && !vigente(d, await estadoDesconexion())) return;
     return Promise.all([self.registration.showNotification(d.title || 'Organización Personal', op), anotarRecibido(d.tag)]);
-  }));
+  };
+  e.waitUntil(d.tag === DESCONEXION ? enOrden(entregar) : entregar());
 });
 // Cada aviso que llega se anota en este teléfono (IndexedDB, los últimos 30 días): la app solo dice que un aviso «lleva
 // 3 días sin servir» si de verdad sonó esos días. Si algo falla, el aviso se muestra igual.
@@ -117,9 +154,10 @@ function temporizadorClick(e, data) {
   });
 }
 self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  if (e.notification.data && e.notification.data.temp) { e.waitUntil(temporizadorClick(e, e.notification.data)); return; }
-  const data = e.notification.data || {}, u = new URL(data.url || './', self.registration.scope);
+  const data = e.notification.data || {};
+  if (data.tag !== DESCONEXION || data.desconexion !== 'inicio' || !vigente(data)) e.notification.close();
+  if (data.temp) { e.waitUntil(temporizadorClick(e, data)); return; }
+  const u = new URL(data.url || './', self.registration.scope);
   // La app anota qué aviso abriste (n=…) para saber cuáles sirven; con «Apagar», apaga ese tipo (off=1).
   if (data.tag) u.searchParams.set('n', data.tag);
   if (data.tag && data.previsto) u.searchParams.set('previsto', data.previsto);

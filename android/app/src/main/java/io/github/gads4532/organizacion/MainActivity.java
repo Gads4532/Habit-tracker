@@ -483,12 +483,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void cancelarAviso(String id) {
             if (!enLaApp) return;
-            AvisoReceptor.cancelar(getApplicationContext(), corto(id, 300));   // vacío: todas
+            AvisoReceptor.cancelar(getApplicationContext(), corto(id, 300));   // vacío: todas las de agenda y temporizadores
         }
 
         @JavascriptInterface
         public void silencioVacaciones(double inicio, double fin, double vuelta) {
-            if (enLaApp) AvisoReceptor.silencioVacaciones(getApplicationContext(), (long) inicio, (long) fin, (long) vuelta);
+            if (!enLaApp) return;
+            AvisoReceptor.silencioVacaciones(getApplicationContext(), (long) inicio, (long) fin, (long) vuelta);
+            DesconexionReceptor.actualizar(getApplicationContext());
         }
 
         // ¿El aviso nativo de esta clave y esta hora ya salió? La página no vuelve a sonar al abrirla.
@@ -512,9 +514,29 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean configurarDesconexion(String plan) {
+            return enLaApp && DesconexionReceptor.configurar(getApplicationContext(), plan);
+        }
+
+        @JavascriptInterface
+        public boolean canalDesconexionPermitido() {
+            return enLaApp && DesconexionReceptor.canalPermitido(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public void activarDesconexion() {
+            activarAvisosPara(DesconexionReceptor.CANAL);
+        }
+
+        @JavascriptInterface
         public void activarAvisos() {
+            activarAvisosPara(AvisoReceptor.CANAL_SILENCIO);
+        }
+
+        private void activarAvisosPara(String canal) {
             if (!enLaApp) return;
             runOnUiThread(() -> {
+                if (!enLaApp) return;
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                         && (!getSharedPreferences(AvisoReceptor.PREFS, MODE_PRIVATE).getBoolean("pidio_avisos", false)
                         || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
@@ -525,9 +547,11 @@ public class MainActivity extends Activity {
                 Intent ajustes = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
                 if (Build.VERSION.SDK_INT >= 26) {
                     Intent avisos = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                    if (avisosPermitidos() && !canalSuenoPermitido()) {
+                    boolean permitido = DesconexionReceptor.CANAL.equals(canal)
+                            ? canalDesconexionPermitido() : canalSuenoPermitido();
+                    if (avisosPermitidos() && !permitido) {
                         avisos.setAction(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
-                        avisos.putExtra(Settings.EXTRA_CHANNEL_ID, AvisoReceptor.CANAL_SILENCIO);
+                        avisos.putExtra(Settings.EXTRA_CHANNEL_ID, canal);
                     }
                     avisos.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
                     try { startActivity(avisos); return; } catch (ActivityNotFoundException ignored) { }

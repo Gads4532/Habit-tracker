@@ -82,3 +82,74 @@ Deno.test("Programador privado, claves persistentes, cifrado, caducidad y reinte
     check((await ejecutar(peticion())).ok && bajas === 1, "Caducada");
   } finally { globalThis.fetch = antes; Date.now = reloj; }
 });
+
+Deno.test("Desconexión urgente, reemplazo del anticipo y caducidad de cada fase", async () => {
+  const antes = fetch, reloj = Date.now;
+  const cfg = webpush.generateVAPIDKeys(), cliente = webpush.generateVAPIDKeys();
+  const endpoint = "https://web.push.apple.com/prueba";
+  const inicio = Date.parse("2026-12-12T00:07:00-04:00"), aviso = inicio - 15 * 60000;
+  const fin = Date.parse("2026-12-12T06:15:00-04:00");
+  const prefs = {
+    manana:false, habitos:false, planes:false, proyectos:false, agenda:false,
+    constantes:false, mediodia:false, noche:false, semana:false,
+    desconexion: {dias:[null, null, null, null, null, {inicio:"00:07", fin:"06:15"}, null], antes:15, desde:1},
+    personales: [{id:"p", texto:"Prueba", fecha:"2026-12-12", hora:"00:07", dias:[], desde:1}]
+  };
+  let ahora = aviso + 1100, ultimo = aviso - 60000, demora = 0, conEstado = false;
+  const enviados: Headers[] = [];
+  const pasada = async (cantidad: number) => {
+    const res = await ejecutar(new Request("https://local.test/", {
+      method:"POST", headers:{"x-op-cron":"a".repeat(64)}
+    }));
+    check(res.ok && (await res.json()).enviados === cantidad, "Número de envíos por pasada");
+  };
+  try {
+    Deno.env.set("SUPABASE_URL", "https://mock.test");
+    Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "solo-prueba");
+    Date.now = () => ahora;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === endpoint) {
+        enviados.push(new Headers(init?.headers));
+        return new Response(null, {status:201});
+      }
+      const ruta = new URL(String(input)).pathname.split("/").pop();
+      if (ruta === "op_push_config")
+        return Response.json([{public_key:cfg.publicKey, private_key:cfg.privateKey}]);
+      if (ruta === "estados") {
+        ahora += demora;
+        return Response.json(conEstado ? [{data:{}}] : []);
+      }
+      if (ruta !== "op_push_devices") throw Error("Solicitud inesperada");
+      if (init?.method === "PATCH") ultimo = Date.parse(JSON.parse(String(init.body)).ultimo);
+      return Response.json([{endpoint, p256dh:cliente.publicKey, auth:"x".repeat(22), tz:"America/Caracas",
+        ultimo:new Date(ultimo).toISOString(), prefs}]);
+    };
+
+    // El sábado empieza a las 00:07. El aviso anticipado se recibe el viernes.
+    await pasada(1);
+    check(enviados[0].get("ttl") === "898", "El anticipo caduca al comenzar la desconexión");
+    await pasada(0);
+    ahora = inicio + 4500;
+    conEstado = true;
+    await pasada(2);
+    await pasada(0);
+    const urgentes = enviados.filter(h => h.get("urgency") === "high");
+    check(urgentes.length === 2 && urgentes.every(h => h.get("topic") === "op-desconexion"),
+      "Inicio y anticipo comparten tema y prioridad alta");
+    check(urgentes[1].get("ttl") === String(Math.floor((fin - ahora) / 1000)), "El inicio caduca al terminar la franja");
+    const normal = enviados.find(h => h.get("urgency") === "normal");
+    check(normal?.get("ttl") === "900" && !normal.has("topic"), "El recordatorio simultáneo conserva su entrega habitual");
+
+    // La lectura de datos tarda un segundo. El anticipo ya habría caducado al enviarse.
+    enviados.length = 0;
+    ultimo = aviso - 2000;
+    ahora = inicio - 1000;
+    demora = 1000;
+    await pasada(0);
+    check(enviados.length === 0 && ultimo === inicio - 1000, "No se envía el anticipo vencido");
+    demora = 0;
+    await pasada(2);
+    check(enviados.filter(h => h.get("topic") === "op-desconexion").length === 1,
+      "El siguiente ciclo entrega el inicio una sola vez");
+  } finally { globalThis.fetch = antes; Date.now = reloj; }
+});
