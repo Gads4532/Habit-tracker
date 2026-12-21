@@ -1042,13 +1042,87 @@ function vacDiaSrv(st, d) {
   } catch {}
   return false;
 }
+// Desconexión del teléfono. Cada posición corresponde al día local de inicio
+// (lunes = 0). La franja termina ese día o el siguiente si cruza medianoche.
+function desconexionValida(d, tz) {
+  if (!Array.isArray(d?.dias) || d.dias.length !== 7 || !d.dias.some(Boolean) || ![0, 5, 10, 15, 30, 60].includes(d.antes) ||
+      typeof tz !== 'string' || !tz) return false;
+  for (const h of d.dias) {
+    if (h === null) continue;
+    if (typeof h?.inicio !== 'string' || typeof h.fin !== 'string' ||
+        !hmOk(h.inicio) || !hmOk(h.fin) || h.inicio === h.fin) return false;
+  }
+  try { fmtDe(tz); } catch { return false; }
+  return true;
+}
+
+function franjaDesconexion(tz, d, fecha) {
+  const h = d.dias[wd(fecha)];
+  if (!h) return null;
+  const inicio = aMs(fecha, h.inicio, tz);
+  const fin = aMs(h.fin < h.inicio ? masDias(fecha, 1) : fecha, h.fin, tz);
+  // El adelanto del reloj puede consumir una franja corta. El anticipo se
+  // mide en minutos reales, aunque cambie la fecha o el desfase horario.
+  return fin > inicio ? { inicio, fin, aviso: inicio - d.antes * 60000 } : null;
+}
+
+// Franja en curso [inicio, fin) o próxima. Las tres horas son instantes en ms.
+export function estadoDesconexion(tz, desconexion, ahora = Date.now()) {
+  if (!desconexionValida(desconexion, tz) || !Number.isFinite(ahora)) return null;
+  const hoy = fechaEn(ahora, tz);
+  let activa = null;
+  // Ayer puede seguir en curso y la primera repetición podría coincidir con
+  // una hora inexistente. En ese caso miramos también la semana siguiente.
+  for (let i = -1; i <= 14; i++) {
+    const f = franjaDesconexion(tz, desconexion, masDias(hoy, i));
+    if (!f || f.fin <= ahora) continue;
+    if (f.inicio > ahora) return activa || f;
+    activa = f;
+  }
+  return activa;
+}
+
+// Devuelve los avisos de (desde, hasta]. Al programar por adelantado se pasa
+// también la hora actual. El servidor omite anticipos y franjas ya vencidos.
+export function avisosDesconexion(st, tz, prefs, desde, hasta, ahora = hasta) {
+  const d = prefs?.desconexion;
+  if (!desconexionValida(d, tz) || !Number.isSafeInteger(d.desde) || d.desde <= 0 ||
+      ![desde, hasta, ahora].every(Number.isFinite)) return [];
+  desde = Math.max(desde, d.desde);
+  if (desde >= hasta) return [];
+  // También puede tocar el anticipo de una franja que empieza mañana.
+  const primera = fechaEn(desde, tz), ultima = fechaEn(hasta + d.antes * 60000, tz);
+  const n = Math.min(366, dias(primera, ultima)), out = [];
+  for (let i = 0; i <= n; i++) {
+    const f = franjaDesconexion(tz, d, masDias(primera, i));
+    if (!f || f.fin <= ahora || f.aviso > hasta || f.inicio <= desde) continue;
+    const { inicio, fin, aviso } = f;
+    const instantes = aviso < inicio && ahora < inicio ? [aviso, inicio] : [inicio];
+    for (const previsto of instantes) {
+      if (previsto <= desde || previsto > hasta || enVacaciones(st, previsto, tz)) continue;
+      // Si cambia el reloj, el anticipo en minutos reales podría caer dentro
+      // de la franja anterior. Nunca sustituye a la notificación de inicio.
+      if (previsto < inicio && estadoDesconexion(tz, d, previsto)?.inicio !== inicio) continue;
+      const antes = previsto < inicio, hora = hora12(fechaHM(inicio, tz)), final = fechaHM(fin, tz);
+      out.push({
+        title: (antes ? 'Se acerca la desconexión' : 'Hora de desconectar') + ' · ' + hora,
+        body: antes ? 'Termina lo pendiente antes de dejar el teléfono.' : `Tiempo sin teléfono hasta ${art(final)} ${hora12(final)}.`,
+        tag: 'op-desconexion', url: './?v=agenda', desconexion: antes ? 'antes' : 'inicio',
+        previsto, inicio, fin, revision: d.desde
+      });
+    }
+  }
+  return out.sort((a, b) => a.previsto - b.previsto);
+}
+
 // Los avisos que se crean en el teléfono tienen su propia hora, fuera del
 // agrupamiento y del cupo de sugerencias automáticas. Las vacaciones sí los pausan.
 // Android puede pedir varios días de una vez sin simular el resto de la agenda.
-export function avisosPersonales(st, tz, prefs, desde, hasta) {
+export function avisosPersonales(st, tz, prefs, desde, hasta, ahora = hasta) {
   const lista = prefs?.personales;
-  if (!Array.isArray(lista) || !lista.length || !Number.isFinite(desde) || !Number.isFinite(hasta) || hasta <= desde) return [];
-  const unicos = new Map(), out = [];
+  const out = avisosDesconexion(st, tz, prefs, desde, hasta, ahora);
+  if (!Array.isArray(lista) || !lista.length || !Number.isFinite(desde) || !Number.isFinite(hasta) || hasta <= desde) return out;
+  const unicos = new Map();
   for (const a of lista.slice(0, 64)) {
     if (typeof a?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(a.id) ||
         typeof a.texto !== 'string' || !a.texto.trim() || a.texto.length > 120 ||
@@ -1093,7 +1167,7 @@ export function avisos(st, tz, prefs, desde, hasta, ahora = hasta) {
     if (vuelta > reanudar && vuelta <= hasta) reanudar = vuelta;
   }
   desde = Math.max(desde, reanudar - 1);
-  const out = avisosPersonales(st, tz, prefs, desde, hasta);
+  const out = avisosPersonales(st, tz, prefs, desde, hasta, ahora);
   if (automaticos.every(k => prefs?.[k] === false)) return out;
   // La app puede editar el mismo objeto entre pasadas. Las cachés solo valen para esta lectura.
   st = iniUnir(st);

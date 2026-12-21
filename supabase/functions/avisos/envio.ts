@@ -29,11 +29,23 @@ async function datos(path: string, method = "GET", data?: object) {
   if (method === "GET") return await res.json();
   await res.body?.cancel();
 }
-async function enviar(s: any, aviso: object, cfg: any) {
+type Aviso = {tag: string; desconexion?: string; inicio?: number; fin?: number};
+async function enviar(s: any, aviso: Aviso, cfg: any) {
   if (!destinoValido(s.endpoint)) return 400;
+  const opciones: {TTL: number; urgency?: "high"; topic?: string} = {TTL: 900};
+  if (aviso.tag === "op-desconexion") {
+    // El servicio de push sustituye cualquier anticipo pendiente del mismo teléfono.
+    // Calculamos la vigencia justo al enviar, por si el lote cruzó el cambio de fase.
+    const vence = aviso.desconexion === "antes" ? aviso.inicio : aviso.fin;
+    const ahora = Date.now();
+    if (!vence || vence <= ahora) return null;
+    opciones.TTL = Math.floor((vence - ahora) / 1000);
+    opciones.urgency = "high";
+    opciones.topic = aviso.tag;
+  }
   const { headers, body } = webpush.generateRequestDetails(
     {endpoint: s.endpoint, keys: {auth: s.auth, p256dh: s.p256dh}},
-    JSON.stringify(aviso), { TTL: 900, vapidDetails: {
+    JSON.stringify(aviso), { ...opciones, vapidDetails: {
       subject: origen, publicKey: cfg.public_key, privateKey: cfg.private_key,
     }});
   const res = await fetch(s.endpoint, {method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(6000)});
@@ -69,6 +81,7 @@ export async function ejecutar(req: Request) {
       let baja = false;
       for (const [i, a] of lote.entries()) {
         const status = await enviar(s, a, cfg);
+        if (status === null) continue;
         if ([404, 410].includes(status)) {
           await datos(filtro, "DELETE");
           baja = true;

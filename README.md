@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Desconexión y rutina matutina en la versión 2.43.0
+
+- En el teléfono, abre [Hora de desconexión](https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=desconexion) desde la campana. Toca el horario para elegir a qué hora dejar y volver a usar el teléfono. Puedes separar lunes a viernes del fin de semana o elegir **Personalizado** y marcar los días. Cada franja pertenece al día en que empieza.
+- Elige cuántos minutos antes quieres el primer aviso y pulsa **Activar avisos**. Al comenzar la desconexión recibirás el segundo. La app muestra el horario sin botón de cierre hasta el final. El sistema del teléfono puede permitir descartar la notificación. El modo vacaciones pausa los avisos.
+- En Android, [actualiza la aplicación](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y permite las notificaciones y las alarmas exactas para que funcionen sin conexión. En iPhone, añade la web a la pantalla de inicio desde Safari, abre el icono e inicia sesión. Los avisos web con la app cerrada necesitan internet y permiso de notificaciones. El horario se guarda por cuenta y dispositivo.
+- En la rutina matutina, **Ponerme la ropa adecuada para la jornada** indica ropa deportiva si no hay otra actividad en los primeros 60 minutos desde la hora de despertar. Si hay una actividad, indica vestirse para ella. En ambos casos hay que quitarse el pijama. Puedes activar o desactivar la regla en **Detalles del hábito** en los pasos de vestirse.
+
 ## Hábitos en la versión 2.42.2
 
 - En **Hábitos** verás el nombre y la hora de hoy. Usa el círculo para registrar tu avance o iniciar el temporizador. El lápiz permite editar.
