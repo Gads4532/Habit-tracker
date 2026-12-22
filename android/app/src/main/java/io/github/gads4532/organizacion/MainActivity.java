@@ -437,6 +437,18 @@ public class MainActivity extends Activity {
     // temporizador. addJavascriptInterface lo expone a toda página que cargue el WebView: cada método que hace algo comprueba
     // que la página principal sea la app (enLaApp); lo de fuera se abre en otra app o en Chrome y no llega aquí.
     private class Puente {
+        // La selección y el inicio de las aplicaciones se hacen solo en Android.
+        @JavascriptInterface
+        public void abrirPausa() {
+            if (!enLaApp) return;
+            runOnUiThread(() -> {
+                if (enLaApp && !isFinishing() && !isDestroyed()) {
+                    startActivity(new Intent(MainActivity.this, PausaActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                }
+            });
+        }
+
         @JavascriptInterface
         public void abrirConcentracion() {
             if (!enLaApp) return;
