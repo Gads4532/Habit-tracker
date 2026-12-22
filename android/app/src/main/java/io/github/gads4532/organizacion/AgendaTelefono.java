@@ -1,0 +1,274 @@
+package io.github.gads4532.organizacion;
+
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.regex.Pattern;
+
+/** El widget y el panel de Android comparten una copia local de la agenda, sin notas ni credenciales. */
+public final class AgendaTelefono extends BroadcastReceiver {
+    static final String ABRIR = "io.github.gads4532.organizacion.ABRIR_HOY";
+    static final String CANAL = "agenda_hoy";
+    private static final int ID = 2440;
+    private static final Pattern HORA = Pattern.compile("([01][0-9]|2[0-3]):[0-5][0-9]");
+    private static final Pattern FECHA = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
+    private static String ultimaCopia;
+
+    static final class Fila {
+        final String titulo, tipo, hora;
+        final int min;
+        final boolean hecha;
+        private final long inicio, fin;
+
+        Fila(JSONObject datos, Calendar dia) throws JSONException {
+            titulo = texto(datos, "titulo", 256);
+            tipo = texto(datos, "tipo", 100);
+            hora = datos.getString("hora");
+            if (!(datos.get("hora") instanceof String) || (!hora.isEmpty() && !HORA.matcher(hora).matches())
+                    || !(datos.get("hecha") instanceof Boolean) || !(datos.get("min") instanceof Integer))
+                throw new JSONException("Horario no válido");
+            hecha = datos.getBoolean("hecha");
+            min = datos.getInt("min");
+            if (min < 0 || min > 1440) throw new JSONException("Duración no válida");
+            if (hora.isEmpty()) {
+                inicio = fin = Long.MAX_VALUE;
+            } else {
+                Calendar t = (Calendar) dia.clone();
+                t.set(Calendar.HOUR_OF_DAY, Integer.parseInt(hora.substring(0, 2)));
+                t.set(Calendar.MINUTE, Integer.parseInt(hora.substring(3)));
+                t.set(Calendar.SECOND, 0);
+                t.set(Calendar.MILLISECOND, 0);
+                inicio = t.getTimeInMillis();
+                fin = inicio + Math.max(1, min) * 60000L;
+            }
+        }
+
+        private static String texto(JSONObject datos, String campo, int max) throws JSONException {
+            Object valor = datos.get(campo);
+            if (!(valor instanceof String)) throw new JSONException("Texto no válido");
+            String s = ((String)valor).replace('\n', ' ').replace('\r', ' ').trim();
+            if (s.isEmpty() || s.length() > max) throw new JSONException("Texto no válido");
+            return s;
+        }
+
+        boolean activa() {
+            long ahora = System.currentTimeMillis();
+            return !hecha && inicio <= ahora && ahora < fin;
+        }
+
+        String horario() {
+            if (hora.isEmpty()) return "Sin hora";
+            SimpleDateFormat fmt = new SimpleDateFormat("h:mm a", Locale.US);
+            return fmt.format(inicio) + (min > 0 ? " – " + fmt.format(fin) : "");
+        }
+    }
+
+    static final class Dia {
+        final String fecha;
+        final List<Fila> filas;
+
+        Dia(String fecha, JSONArray datos, Calendar dia) throws JSONException {
+            this.fecha = fecha;
+            List<Fila> lista = new ArrayList<>();
+            for (int i = 0; i < datos.length(); i++) lista.add(new Fila(datos.getJSONObject(i), dia));
+            lista.sort((a, b) -> Long.compare(a.inicio, b.inicio));
+            filas = Collections.unmodifiableList(lista);
+        }
+    }
+
+    private static SharedPreferences copia(Context c) {
+        return c.getSharedPreferences(CANAL, Context.MODE_PRIVATE);
+    }
+
+    // Solo se leen las filas de la fecha local. Al acabar la semana nunca reaparece la de ayer.
+    static Dia hoy(Context c) {
+        Calendar dia = Calendar.getInstance();
+        String fecha = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(dia.getTime());
+        String json = copia(c).getString(fecha, null);
+        if (json == null) return null;
+        try {
+            return new Dia(fecha, new JSONArray(json), dia);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    static synchronized boolean guardar(Context c, String json) {
+        if (json == null || json.length() > 1024 * 1024) return false;
+        if (json.equals(ultimaCopia)) return true;
+        SharedPreferences p = copia(c);
+        SharedPreferences.Editor editor = p.edit().clear();
+        // La cadena vacía es el cierre de sesión. El reemplazo de toda la semana es atómico.
+        if (!json.isEmpty()) {
+            try {
+                JSONObject datos = new JSONObject(json);
+                if (!Integer.valueOf(1).equals(datos.get("v")) || !(datos.get("panel") instanceof Boolean)) return false;
+                JSONArray dias = datos.getJSONArray("dias");
+                if (dias.length() == 0 || dias.length() > 7) return false;
+                editor.putBoolean("panel", datos.getBoolean("panel"));
+                SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                // Solo validamos la fecha. En algunas zonas el cambio de hora omite la medianoche local.
+                fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+                fmt.setLenient(false);
+                String anterior = "";
+                for (int i = 0; i < dias.length(); i++) {
+                    JSONObject d = dias.getJSONObject(i);
+                    String fecha = d.getString("fecha");
+                    if (!FECHA.matcher(fecha).matches() || fecha.compareTo(anterior) <= 0) return false;
+                    Calendar dia = Calendar.getInstance();
+                    dia.setTime(fmt.parse(fecha));
+                    JSONArray filas = d.getJSONArray("filas");
+                    for (int j = 0; j < filas.length(); j++) new Fila(filas.getJSONObject(j), dia);
+                    editor.putString(fecha, filas.toString());
+                    anterior = fecha;
+                }
+            } catch (JSONException | java.text.ParseException e) {
+                return false;
+            }
+        }
+        editor.apply();
+        ultimaCopia = json;
+        actualizar(c);
+        return true;
+    }
+
+    static PendingIntent abrir(Context c) {
+        Intent i = new Intent(c, MainActivity.class).setAction(ABRIR)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(c, ID, i, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static boolean canalPermitido(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return true;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationChannel canal = nm == null ? null : nm.getNotificationChannel(CANAL);
+        return canal == null || canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static synchronized void actualizar(Context c) {
+        AppWidgetManager wm = AppWidgetManager.getInstance(c);
+        boolean widget = wm != null && wm.getAppWidgetIds(new ComponentName(c, AgendaWidget.class)).length > 0;
+        boolean panel = copia(c).getBoolean("panel", false) && AvisoReceptor.permitidos(c) && canalPermitido(c);
+        Dia dia = widget || panel ? hoy(c) : null;
+        long ahora = System.currentTimeMillis();
+        programar(c, dia, ahora);
+        if (widget) AgendaWidget.refrescar(c);
+        if (!panel || dia == null || AvisoReceptor.enSilencio(c, ahora)) {
+            NotificationManagerCompat.from(c).cancel(ID);
+            return;
+        }
+        mostrar(c, dia, ahora);
+    }
+
+    // Una sola alarma sin datos personales. El receptor siempre relee la última agenda.
+    private static void programar(Context c, Dia dia, long ahora) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null) return;
+        PendingIntent pi = PendingIntent.getBroadcast(c, ID, new Intent(c, AgendaTelefono.class), PendingIntent.FLAG_IMMUTABLE);
+        if (dia == null) {
+            am.cancel(pi);
+            return;
+        }
+        Calendar manana = Calendar.getInstance();
+        manana.add(Calendar.DAY_OF_MONTH, 1);
+        manana.set(Calendar.HOUR_OF_DAY, 0);
+        manana.set(Calendar.MINUTE, 0);
+        manana.set(Calendar.SECOND, 0);
+        manana.set(Calendar.MILLISECOND, 0);
+        long cambio = manana.getTimeInMillis();
+        for (Fila f : dia.filas) {
+            if (f.hecha || f.hora.isEmpty()) continue;
+            if (f.inicio > ahora) cambio = Math.min(cambio, f.inicio);
+            else if (f.fin > ahora) cambio = Math.min(cambio, f.fin);
+        }
+        for (String clave : new String[]{"vac_desde", "vac_fin", "vac_vuelta"}) {
+            long limite = AvisoReceptor.prefs(c).getLong(clave, 0);
+            if (limite > ahora) cambio = Math.min(cambio, limite);
+        }
+        // El panel es silencioso. No despertar el teléfono para actualizarlo.
+        try {
+            if (AvisoReceptor.exacto(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC, cambio, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC, cambio, pi);
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC, cambio, pi);
+        }
+    }
+
+    private static void mostrar(Context c, Dia dia, long ahora) {
+        List<Fila> pendientes = new ArrayList<>(), atrasadas = new ArrayList<>();
+        for (Fila f : dia.filas) {
+            if (f.hecha) continue;
+            if (f.fin <= ahora) atrasadas.add(f);
+            else pendientes.add(f);
+        }
+        pendientes.addAll(atrasadas);
+        int n = pendientes.size();
+        String total = n == 1 ? "1 pendiente" : n + " pendientes";
+        String titulo, detalle;
+        if (n == 0) {
+            titulo = dia.filas.isEmpty() ? "Hoy sin actividades" : "Día completado";
+            detalle = "Abrir la agenda de hoy";
+        } else {
+            Fila f = pendientes.get(0);
+            String momento = f.hora.isEmpty() || f.fin <= ahora ? "Pendiente" : f.inicio <= ahora ? "Ahora" : "Después";
+            titulo = momento + " · " + f.titulo;
+            detalle = f.horario() + " · " + total;
+        }
+        NotificationManagerCompat nm = NotificationManagerCompat.from(c);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel canal = new NotificationChannel(CANAL, "Agenda de hoy", NotificationManager.IMPORTANCE_LOW);
+            canal.setShowBadge(false);
+            nm.createNotificationChannel(canal);
+        }
+        NotificationCompat.Builder publico = new NotificationCompat.Builder(c, CANAL)
+                .setSmallIcon(R.drawable.ic_aviso).setShowWhen(false).setContentTitle("Agenda de hoy")
+                .setContentText("Desbloquea el teléfono para ver las actividades.");
+        NotificationCompat.Builder aviso = new NotificationCompat.Builder(c, CANAL)
+                .setSmallIcon(R.drawable.ic_aviso).setShowWhen(false).setContentTitle(titulo).setContentText(detalle)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publico.build())
+                .setOngoing(true).setOnlyAlertOnce(true).setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true).setContentIntent(abrir(c));
+        if (n > 0) {
+            NotificationCompat.InboxStyle lista = new NotificationCompat.InboxStyle()
+                    .setBigContentTitle("Agenda de hoy · " + total);
+            for (int i = 0; i < Math.min(n, 5); i++) {
+                Fila f = pendientes.get(i);
+                lista.addLine((f.inicio <= ahora && ahora < f.fin ? "Ahora · " : "") + f.horario() + " · " + f.titulo);
+            }
+            if (n > 5) lista.setSummaryText("Ver las " + n + " actividades pendientes");
+            aviso.setStyle(lista);
+        }
+        try {
+            nm.notify(ID, aviso.build());
+        } catch (SecurityException e) {
+            nm.cancel(ID);
+        }
+    }
+
+    @Override public void onReceive(Context c, Intent i) {
+        actualizar(c);
+    }
+}

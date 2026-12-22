@@ -6,7 +6,9 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.IntentSender;
@@ -491,6 +493,7 @@ public class MainActivity extends Activity {
             if (!enLaApp) return;
             AvisoReceptor.silencioVacaciones(getApplicationContext(), (long) inicio, (long) fin, (long) vuelta);
             DesconexionReceptor.actualizar(getApplicationContext());
+            AgendaTelefono.actualizar(getApplicationContext());
         }
 
         // ¿El aviso nativo de esta clave y esta hora ya salió? La página no vuelve a sonar al abrirla.
@@ -506,11 +509,47 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean canalSuenoPermitido() {
-            if (!enLaApp) return false;
+            return enLaApp && canalPermitido(AvisoReceptor.CANAL_SILENCIO);
+        }
+
+        // El lanzador confirma la colocación. La página no puede fijar el widget sin ese gesto.
+        @JavascriptInterface
+        public boolean fijarAgenda() {
+            if (!enLaApp || Build.VERSION.SDK_INT < 26) return false;
+            try {
+                AppWidgetManager manager = AppWidgetManager.getInstance(getApplicationContext());
+                return manager.isRequestPinAppWidgetSupported() && manager.requestPinAppWidget(
+                        new ComponentName(getApplicationContext(), AgendaWidget.class), null, null);
+            } catch (RuntimeException e) {
+                return false; // El usuario todavía puede elegirlo en el selector de widgets.
+            }
+        }
+
+        @JavascriptInterface
+        public boolean agendaTelefono(String agenda) {
+            return enLaApp && AgendaTelefono.guardar(getApplicationContext(), agenda);
+        }
+
+        @JavascriptInterface
+        public boolean canalAgendaPermitido() {
+            return enLaApp && AgendaTelefono.canalPermitido(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public boolean canalActividadPermitido() {
+            return enLaApp && canalPermitido("agenda");
+        }
+
+        private boolean canalPermitido(String id) {
             if (Build.VERSION.SDK_INT < 26) return true;
             NotificationManager nm = getSystemService(NotificationManager.class);
-            NotificationChannel canal = nm == null ? null : nm.getNotificationChannel(AvisoReceptor.CANAL_SILENCIO);
+            NotificationChannel canal = nm == null ? null : nm.getNotificationChannel(id);
             return canal == null || canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        }
+
+        @JavascriptInterface
+        public void activarAgenda(boolean resumen) {
+            activarAvisosPara(resumen ? AgendaTelefono.CANAL : "agenda");
         }
 
         @JavascriptInterface
@@ -547,8 +586,7 @@ public class MainActivity extends Activity {
                 Intent ajustes = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
                 if (Build.VERSION.SDK_INT >= 26) {
                     Intent avisos = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                    boolean permitido = DesconexionReceptor.CANAL.equals(canal)
-                            ? canalDesconexionPermitido() : canalSuenoPermitido();
+                    boolean permitido = canalPermitido(canal);
                     if (avisosPermitidos() && !permitido) {
                         avisos.setAction(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
                         avisos.putExtra(Settings.EXTRA_CHANNEL_ID, canal);
@@ -697,6 +735,13 @@ public class MainActivity extends Activity {
     // avisos que crea AvisoReceptor), así otra app no puede pedirlo abriendo la actividad.
     void accionDelAviso(Intent i) {
         if (i == null) return;
+        if (AgendaTelefono.ABRIR.equals(i.getAction())) {
+            // Siempre Hoy. Ni los datos ni las acciones de edición viajan en este intent.
+            String abrir = "window.opAbrirAgendaHoy?.()";
+            if (cargada && enLaApp && web != null) web.evaluateJavascript(abrir, null);
+            else accionPendiente = abrir;
+            return;
+        }
         String acc = i.getStringExtra(AvisoReceptor.EXTRA_ACC);
         if (acc == null) return;
         String f = i.getStringExtra(AvisoReceptor.EXTRA_FIRMA), id = i.getStringExtra(AvisoReceptor.EXTRA_ID);
@@ -752,6 +797,7 @@ public class MainActivity extends Activity {
     }
 
     private void actualizarPermisoAvisos() {
+        AgendaTelefono.actualizar(getApplicationContext());
         if (web != null && cargada && enLaApp) web.evaluateJavascript("window.opActualizarAvisos?.()", null);
     }
 

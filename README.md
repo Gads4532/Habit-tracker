@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda en Android en la versión 2.44.0
+
+- [Actualiza la app de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). En la campana, abre **Agenda en el teléfono** y toca **Añadir widget de Agenda**. También puedes abrirlo desde **Agenda → Detalles → Opciones → Widget de Agenda**.
+- Confirma la colocación en Android. Si el teléfono no ofrece ese botón, mantén pulsado un espacio libre en la pantalla de inicio y busca **Agenda de hoy** en **Widgets**. Puedes cambiar el tamaño y desplazarte por la lista. Toca una fila para abrir Hoy.
+- El widget incluye las actividades del día, los pasos de las rutinas y las metas de consistencia. Agrupa aparte lo que está sin hora y lo que ya hiciste. Funciona sin permiso de notificaciones.
+- **Mostrar la agenda en notificaciones** activa un resumen silencioso de la actividad actual y las siguientes. **Avisarme al empezar cada actividad** permite activar los avisos individuales con hora. Android controla la visibilidad en la pantalla de bloqueo.
+- La app actualiza en el teléfono una copia de hoy y los seis días siguientes. Se renueva al usar la app. Para traer cambios de otro dispositivo, abre la app en el teléfono y deja que se sincronice. Al cerrar sesión se borra esa copia.
+
 ## Desconexión y rutina matutina en la versión 2.43.0
 
 - En el teléfono, abre [Hora de desconexión](https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=desconexion) desde la campana. Toca el horario para elegir a qué hora dejar y volver a usar el teléfono. Puedes separar lunes a viernes del fin de semana o elegir **Personalizado** y marcar los días. Cada franja pertenece al día en que empieza.
