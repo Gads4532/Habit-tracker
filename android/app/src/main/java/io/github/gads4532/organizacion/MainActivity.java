@@ -760,9 +760,10 @@ public class MainActivity extends Activity {
     // avisos que crea AvisoReceptor), así otra app no puede pedirlo abriendo la actividad.
     void accionDelAviso(Intent i) {
         if (i == null) return;
-        if (AgendaTelefono.ABRIR.equals(i.getAction())) {
-            // Siempre Hoy. Ni los datos ni las acciones de edición viajan en este intent.
-            String abrir = "window.opAbrirAgendaHoy?.()";
+        boolean panel = AbrirAgendaActivity.ABRIR.equals(i.getAction());
+        if (panel || AgendaTelefono.ABRIR.equals(i.getAction())) {
+            // Destinos fijos. El enlace abre los ajustes y el widget sigue abriendo Hoy.
+            String abrir = panel ? "window.opAbrirAgendaTelefono?.()" : "window.opAbrirAgendaHoy?.()";
             if (cargada && enLaApp && web != null) web.evaluateJavascript(abrir, null);
             else accionPendiente = abrir;
             return;
