@@ -1500,7 +1500,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.44.0';
+const APP_VERSION = '2.44.1';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -7136,29 +7136,18 @@ const G_CLIENT = '277700122013-1e7f2kblecbu6e1pebaem9j335e1psqp.apps.googleuserc
 const gClave = () => claveCuenta('habit-gtasks');
 const gCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem(gClave())) || {}; } catch {} if (c.grantOwner && c.grantOwner !== auth?.uid) return { clientId: G_CLIENT }; return { ...c, clientId: c.clientId || G_CLIENT }; };
 const gSetCfg = c => { try { localStorage.setItem(gClave(), JSON.stringify(c)); } catch {} };
-// 2.21.7 (A) · La app Android (android/: un WebView con paquete propio, para que Android cuente su tiempo de uso) se identifica en el
-// user agent. Chrome en Android, sin WebView ni otros navegadores basados en Chromium: ahí se ofrece descargarla.
+// El acceso instalado desde Chrome comparte el origen web. Solo el WebView
+// de Android ofrece las funciones del teléfono, incluso sin su sufijo de navegador.
 const OP_UA = navigator.userAgent || '';
-const OP_ANDROID = /OrgPersonalAndroid\//.test(OP_UA);
-const atAndroid = OP_ANDROID || /Android/i.test(OP_UA);
-const OP_CHROME_ANDROID = !OP_ANDROID && /Android/i.test(OP_UA) && /Chrome\/\d/.test(OP_UA) && !/; wv\)|SamsungBrowser|EdgA?\/|OPR\/|YaBrowser|Firefox|UCBrowser|MiuiBrowser|HeyTapBrowser|Vivaldi|DuckDuckGo/i.test(OP_UA);
+const opSistemaAndroid = /Android/i.test(OP_UA) || navigator.userAgentData?.platform === 'Android';
+const opPuenteAndroid = () => typeof window.OrgAndroid?.agendaTelefono === 'function' ||
+  (opSistemaAndroid && typeof window.OrgAndroid?.programarAviso === 'function');
+let OP_ANDROID = /OrgPersonalAndroid\//.test(OP_UA) || opPuenteAndroid();
+const atAndroid = OP_ANDROID || opSistemaAndroid;
+const opDesdeInicio = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches;
 const OP_APK = 'https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk';
-const OP_G_MSG = 'Actualiza la app de Android para conectar Google aquí.';   // 2.22.2 (G) · la APK sin el puente de Google
+const OP_G_MSG = 'La conexión con Google aún no está disponible en esta ventana. Vuelve a abrir Organización Personal desde la lista de aplicaciones.';
 const OP_AV_MSG = 'Los avisos te llegan por la app de Chrome';
-// ¿Ya está publicado el APK? Solo se pregunta en Chrome para Android. El sí se recuerda; el no, solo en esta sesión.
-const opApkSi = () => { try { return localStorage.getItem('rumbo-apk') === '1'; } catch { return false; } };
-async function opApkVer() {
-  if (!OP_CHROME_ANDROID) return false;
-  if (opApkSi()) return true;
-  try { if (sessionStorage.getItem('rumbo-apk-no')) return false; } catch {}
-  try {
-    const r = await fetch('https://api.github.com/repos/Gads4532/Habit-tracker/releases/tags/android');
-    const j = r.ok ? await r.json() : null;
-    const si = !!(j && Array.isArray(j.assets) && j.assets.some(a => a && a.name === 'organizacion-personal.apk'));
-    try { if (si) localStorage.setItem('rumbo-apk', '1'); else sessionStorage.setItem('rumbo-apk-no', '1'); } catch {}
-    return si;
-  } catch { return false; }   // sin conexión: se vuelve a preguntar la próxima vez
-}
 let gSyncing = false, gAutoT = 0, gRepetir = false, gFallo = false, gCompleta = 0;
 let gLectura = null;
 function gEstadoTareas() {
@@ -7558,7 +7547,7 @@ function gtasksSheet() {
   }
   if (OP_ANDROID && !c.ok && !gNat()) {   // 2.21.7 (A) · 2.22.2 (G) · solo la APK vieja, sin el puente de Google
     showMsg(`<h2>Conectar Google Tasks</h2>
-      <p class="meta" style="margin-top:12px" id="g-opa">${OP_G_MSG} <a href="${OP_APK}" id="g-apk" rel="noopener">Descargar la app</a></p>
+      <p class="meta" style="margin-top:12px" id="g-opa">${OP_G_MSG}</p>
       <p class="meta">Mientras, lo que conectes en la app de Chrome llega aquí con tu cuenta.</p>
       <div class="dialog-actions"><button class="primary" data-close>Entendido</button></div>`);
     return;
@@ -11297,8 +11286,9 @@ function settings() {
     <div class="set-row"><span>Configura tu teléfono<small>${CONFIG.filter(c => ES.config[c[0]]).length} de ${CONFIG.length} hechos</small></span><button class="link" id="s-conf">Ver</button></div>
     <label class="set-row" id="s-tson-row" style="cursor:pointer;min-height:44px"><span>Sonido al terminar el temporizador<small>${OP_ANDROID ? 'Te avisa esta app, aunque esté cerrada' : 'Con el aviso del sistema'}. Suena aunque tengas horas de silencio</small></span><input type="checkbox" id="s-tson" role="switch"${tempSonidoOn() ? ' checked' : ''} style="flex:none;width:26px;height:26px;min-height:0;margin:0 0 0 12px;padding:0;accent-color:var(--text)"></label>
     ${OP_ANDROID && (() => { try { return typeof window.OrgAndroid?.avisoExacto === 'function' && !window.OrgAndroid.avisoExacto(); } catch { return false; } })() ? `<div class="set-row" id="s-texacto-row"><span>Aviso a la hora exacta<small>Sin este permiso, Android puede retrasar el aviso unos minutos</small></span><button class="link" id="s-texacto" style="min-height:44px">Permitir</button></div>` : ''}
-    ${OP_CHROME_ANDROID ? `<div class="set-row" id="s-apk-row" style="border-bottom:0;padding-bottom:4px${opApkSi() ? '' : ';display:none'}"><span>App para Android<small>Cuenta tu tiempo de uso en el teléfono</small></span><a class="link" id="s-apk" href="${OP_APK}" target="_blank" rel="noopener" style="min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:flex-end;flex:none">Descargar</a></div>
-    <p class="meta" id="s-apk-nota" style="margin:0 0 12px${opApkSi() ? '' : ';display:none'}">Al abrir el archivo, si Android lo pide, permite instalar apps de Chrome.</p>` : ''}
+    ${atAndroid && !OP_ANDROID ? `<details id="s-apk-row"><summary>App para Android</summary>
+      <p class="meta">Para usar el widget, abre «Organización Personal» desde la lista de aplicaciones del teléfono.</p>
+      <a class="link" id="s-apk" href="${OP_APK}" target="_blank" rel="noopener">Obtener el instalador de Android</a></details>` : ''}
     </details>
     </div>
     <div class="actions"><button class="primary" id="s-ok">Listo</button></div>`);
@@ -11330,7 +11320,6 @@ function settings() {
   { const b = $('#s-av'); if (b) b.onclick = () => avPersonal(); }
   $('#s-tson')?.addEventListener('change', e => { const on = !!e.target.checked; tempSonidoPoner(on); if (on) { tempPreparar(); tempSonar(); } toast(on ? 'Sonará al terminar el temporizador.' : 'El temporizador termina sin sonido. La vibración sigue.'); try { tempNativo('cambio'); } catch {} });   // 2.21.9 (T)
   $('#s-texacto')?.addEventListener('click', () => { try { window.OrgAndroid?.permitirExacto?.(); } catch {} });
-  if (OP_CHROME_ANDROID && !opApkSi()) opApkVer().then(si => { if (si) ['#s-apk-row', '#s-apk-nota'].forEach(k => { const e = $(k); if (e) e.style.display = ''; }); });   // 2.21.7 (A)
   // 2.20.1 (N) · lo cambiado en Ajustes se aplica antes de pasar a Notion (si no, se perdía sin aviso).
   $('#s-nt').onclick = () => { aplicarAjustes(); renderE(); window.xmBono?.(); cxAbrirNotion(); };
   const aplicarAjustes = () => {   // 2.20.1 (N) · lo de «Listo», también al pasar a Notion
@@ -11407,7 +11396,6 @@ function welcome(ayuda) {
     if (CONFIG.some(([k]) => ES.config[k])) return;
     showSheet(`<h2>Menos teléfono, más de lo que importa</h2>
       <p class="note" id="w-txt">Antes de empezar, un cambio de un minuto: quita las redes de la pantalla de inicio (mantén pulsado el icono → Quitar, sin desinstalar) y pon Organización Personal en su sitio. Así el pulgar encuentra la pregunta y no el feed.</p>
-      ${OP_ANDROID ? '' : `<p class="meta" id="w-inst">${OP_CHROME_ANDROID && opApkSi() ? 'Si aún no la instalaste: descarga la app para Android en Ajustes › App para Android. Así el teléfono cuenta tu tiempo de uso.' : 'Si aún no la instalaste: Chrome → ⋮ → «Instalar aplicación».'}</p>`}
       <div class="actions"><button class="link" id="w-go">Más tarde</button><button class="primary" id="w-hecho">Hecho</button></div>`);
     // «Más tarde»: la bienvenida no vuelve; la revisión semanal propone el paso, uno por semana.
     $('#w-go').onclick = () => { ES.bienvenida = true; guardar(); closeSheet(); renderE(); };
@@ -11422,7 +11410,7 @@ function welcome(ayuda) {
     <p class="note">Enfoque es la pestaña que se pone entre tú y las apps que te roban tiempo. Tres pasos, una sola vez:</p>
     <ol class="pros" style="padding-left:20px">
       <li style="margin-bottom:8px" id="w-paso1">${OP_ANDROID ? '<b>Ya usas la app para Android.</b> El teléfono cuenta tu tiempo de uso en Organización Personal, no en Chrome.'
-        : OP_CHROME_ANDROID && opApkSi() ? '<b>Instala la app para Android</b> (Ajustes › App para Android). Así el teléfono cuenta tu tiempo de uso, y Bienestar digital y StayFocused la ven.'
+        : atAndroid || opDesdeInicio() ? '<b>Abre Organización Personal</b> desde la lista de aplicaciones de tu teléfono.'
         : '<b>Instala Organización Personal</b> en la pantalla de inicio (Chrome → ⋮ → «Instalar aplicación»). Se abre en esta pestaña.'}</li>
       <li style="margin-bottom:8px"><b>Quita Instagram, TikTok y demás de la pantalla de inicio</b>: mantén pulsado el icono → «Quitar» (no desinstalar). Siguen en el cajón de apps, pero ya no a un toque.</li>
       <li><b>Pon Organización Personal en su lugar.</b> Cuando el pulgar vaya solo a ese rincón, abrirás esta pregunta en vez del feed.</li>
@@ -38339,7 +38327,12 @@ window.mtAccionHtml = (tipo, ref, cls, style) => mtAccion(tipo, ref, cls, style)
 // Avisos del dispositivo y Web Push. El navegador solo recibe la clave pública de Supabase Cron.
 // Android · El widget y la notificación de Hoy comparten los datos de Agenda.
 // No se envían identificadores, detalles privados, notas, ubicaciones ni credenciales.
-const atCompatible = () => OP_ANDROID && typeof window.OrgAndroid?.agendaTelefono === 'function';
+const atCompatible = () => typeof window.OrgAndroid?.agendaTelefono === 'function';
+const atAlarmas = () => typeof window.OrgAndroid?.programarAviso === 'function';
+function atAcceso() {
+  if (opPuenteAndroid()) OP_ANDROID = true;
+  return atCompatible() ? 'agenda' : atAlarmas() ? 'avisos' : OP_ANDROID ? 'espera' : 'web';
+}
 let atEspera, atCopia = '', atFecha = '';
 function atTexto(valor, limite) {
   const texto = String(valor || '').replace(/\s+/g,' ').trim();
@@ -38406,7 +38399,7 @@ function atRetirar() {
 function atSalirDePantalla() {
   if (atEspera) atEnviar();
 }
-if (OP_ANDROID) {
+if (atAndroid) {
   window.addEventListener('pagehide', atSalirDePantalla);
   document.addEventListener('visibilitychange', () => document.hidden ? atSalirDePantalla() : atProgramar());
 }
@@ -38437,14 +38430,19 @@ function atClave(it, c, fecha) {
   return agQuitClave(it) || 'item:' + it.id;
 }
 function atValor(n) { return atMargenes.some(([m]) => n === m) ? n : null; }
+function atUsaReglas(cfg) {
+  // En el acceso web se personalizan las alertas en pantalla, sin modificar
+  // la suscripción Web Push ni los permisos del teléfono.
+  return OP_ANDROID ? cfg.agendaNativa : atAndroid && cfg.app !== false && !!cfg.reglasAgenda;
+}
 function atRegla(cfg, it, c, fecha) {
   const r = cfg.reglasAgenda;
-  if (!OP_ANDROID || !cfg.agendaNativa || !r) return null;
+  if (!r || !atUsaReglas(cfg)) return null;
   return atValor(r.elementos?.[atClave(it,c,fecha)]) ?? atValor(r.tipos?.[atTipo(it,c)]) ?? atValor(r.antes);
 }
 function atExcepcion(cfg, it, c) {
   const valor = atValor(cfg.reglasAgenda?.elementos?.[atClave(it,c)]);
-  return OP_ANDROID && cfg.agendaNativa && valor != null && valor >= 0;
+  return atUsaReglas(cfg) && valor != null && valor >= 0;
 }
 function atMetaHora(c, incluirDespues) {
   const r = csCb(c) ? c.comb : c;
@@ -38467,7 +38465,8 @@ function atReprogramar() {
   avActualizar();
 }
 function atPreferencias() {
-  const panel = $('#at-reglas'), r = avCfg().reglasAgenda || {};
+  const panel = $('#at-reglas'), cfg = avCfg(), r = cfg.reglasAgenda || {};
+  const predeterminado = OP_ANDROID ? 0 : avAnticipo(cfg);
   const tipos = new Map(atTipos), fecha = today();
   panel.innerHTML = `<label class="at-regla"><span>Aviso general</span>
     <select id="at-antes">${atOpciones(r.antes,'Automático')}</select></label>
@@ -38479,7 +38478,7 @@ function atPreferencias() {
     <p id="at-mensaje" role="status"></p>`;
   const lista = $('#at-elementos'), categorias = $('#at-tipos');
   function pintarTipos() {
-    categorias.innerHTML = `<small>Automático avisa al inicio y 15 min antes de las metas con límite.</small>` +
+    categorias.innerHTML = `<small>Automático avisa ${predeterminado ? predeterminado + ' min antes' : 'al inicio'} y 15 min antes de las metas con límite.</small>` +
       atTipos.map(([k,t]) => `<label class="at-regla" data-at-tipo="${k}"><span>${t}</span>
       <select>${atOpciones(r.tipos?.[k],'General')}</select></label>`).join('');
   }
@@ -38489,7 +38488,7 @@ function atPreferencias() {
       const tipo = atTipo(it,c), clave = atClave(it,c), h = c ? atMetaHora(c,true) : it.h;
       const nombre = c ? c.t : agTituloEst(it,fecha);
       const base = (c ? !c.aviso : it.tipo === 'habito' && agFuente(it)?.sinAviso)
-        ? -1 : atValor(r.tipos?.[tipo]) ?? atValor(r.antes) ?? (c ? 15 : 0);
+        ? -1 : atValor(r.tipos?.[tipo]) ?? atValor(r.antes) ?? (c ? 15 : it.tipo === 'sueno' ? 0 : predeterminado);
       const hora = avHm(h) ? fmtHora(h) : 'Sin hora';
       filas.push({orden:avHm(h) ? toMin(h) : 1440, html:`<label class="at-regla" data-at-elemento="${esc(clave)}">
         <span title="${esc(nombre)}">${esc(atTexto(nombre,90))}<small>${hora} · ${tipos.get(tipo)}</small></span>
@@ -38533,68 +38532,108 @@ function atPreferencias() {
   };
 }
 
+// Android puede volver a conectar el puente al reanudar. Solo sustituimos el
+// panel hijo cuando cambian sus funciones, sin tocar el formulario de la campana.
+function atRevisar() {
+  const panel = $('#at-panel');
+  if (!sheet.open || !panel || panel.dataset.acceso === atAcceso()) return false;
+  panel.remove();
+  atAbrir();
+  if (atCompatible()) atEnviar();
+  return true;
+}
 function atEstado() {
-  if (!$('#at-panel') || !atCompatible()) return;
-  const c = avCfg(), puente = window.OrgAndroid, permiso = avNativo();
-  const panel = c.panelAgenda && (!permiso || puente.canalAgendaPermitido?.() === false);
-  const citas = c.agendaNativa && (!permiso || puente.canalActividadPermitido?.() === false);
-  $('#at-personalizar').hidden = !c.agendaNativa;
-  if (!c.agendaNativa) {
+  if (!sheet.open || !$('#at-panel') || atRevisar()) return;
+  const c = avCfg(), puente = window.OrgAndroid;
+  const activo = atAlarmas() ? c.agendaNativa : $('#at-local') && c.app !== false;
+  $('#at-personalizar').hidden = !activo;
+  if (!activo) {
     $('#at-personalizar').setAttribute('aria-expanded','false');
     $('#at-reglas').hidden = true;
   }
+  if (!atAlarmas() && !atCompatible()) return;
+  const permiso = avNativo();
+  const panel = atCompatible() && c.panelAgenda && (!permiso || puente.canalAgendaPermitido?.() === false);
+  const citas = atAlarmas() && c.agendaNativa && (!permiso || puente.canalActividadPermitido?.() === false);
   const b = $('#at-permiso');
   b.hidden = !(panel || citas);
   b.textContent = !permiso ? 'Permitir notificaciones' : panel ? 'Permitir el resumen de hoy' : 'Permitir avisos de actividades';
-  b.onclick = () => puente.activarAgenda(!!panel);
+  b.onclick = () => atPermitir(!!panel);
   $('#at-exacto').hidden = !(c.panelAgenda || c.agendaNativa) || puente.avisoExacto?.() !== false;
   $('#at-ayuda').textContent = panel || citas ? 'Android está bloqueando los avisos. Revisa los permisos.' :
     (c.panelAgenda || c.agendaNativa) && !vacAdmiteEntrega() ? 'Los avisos están en pausa por vacaciones.' : '';
 }
+function atPermitir(resumen) {
+  const puente = window.OrgAndroid;
+  if (typeof puente?.activarAgenda === 'function') puente.activarAgenda(resumen);
+  else if (typeof puente?.activarAvisos === 'function') puente.activarAvisos();
+  else $('#at-ayuda').textContent = 'En Ajustes de Android, abre Aplicaciones → Organización Personal → Notificaciones.';
+}
+function atAccesoAlternativo(acceso) {
+  const web = acceso === 'web';
+  const contexto = web ? (opDesdeInicio() ? 'Estás en el acceso web de la pantalla de inicio.' : 'Estás en el navegador.')
+    : 'Aún no se ha conectado el widget de Android.';
+  // Un destino fijo sin datos de cuenta. Las versiones anteriores abren la ayuda
+  // en el navegador en lugar de ir a la tienda o descargar otro instalador.
+  const ayuda = 'https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=agenda&android=manual';
+  const abrir = 'intent://agenda/telefono#Intent;scheme=organizacionpersonal;package=io.github.gads4532.organizacion;S.browser_fallback_url=' + encodeURIComponent(ayuda) + ';end';
+  const manual = new URL(location.href).searchParams.get('android') === 'manual';
+  return `<p>${contexto} Abre <b>Organización Personal</b> desde la lista de aplicaciones del teléfono.</p>
+    ${web && !manual ? `<a id="at-abrir-app" class="primary" href="${abrir}" rel="noopener" target="_blank">Abrir en Android</a>` : ''}
+    <p>Para añadir el widget, mantén pulsado un espacio libre en la pantalla de inicio y elige <b>Widgets → Agenda de hoy</b>.</p>
+    <div class="av-botones"><button id="at-reintentar">Volver a comprobar</button>
+    <button id="at-ajustes">Ajustes de avisos</button></div>`;
+}
 function atAbrir() {
   const origen = $('#av-personal');
   if (!origen || $('#at-panel')) return;
-  const c = avCfg(), puente = window.OrgAndroid;
+  const c = avCfg(), acceso = atAcceso(), puente = window.OrgAndroid;
+  const widget = atCompatible(), alarmas = atAlarmas();
   origen.hidden = true;
-  origen.insertAdjacentHTML('afterend', `<section id="at-panel" class="av-panel" data-sin-hecho>
+  origen.insertAdjacentHTML('afterend', `<section id="at-panel" data-acceso="${acceso}" class="av-panel" data-sin-hecho>
     <div class="av-botones"><button id="at-volver">‹ Atrás</button><button id="at-cerrar">Cerrar</button></div>
     <h2>Agenda en el teléfono</h2>
-    ${atCompatible() ? `<p>Consulta todo el día en la pantalla de inicio. Toca el widget para abrir Hoy.</p>
-    <button class="primary" id="at-anadir">Añadir widget de Agenda</button>
+    ${widget ? `<p>Consulta todo el día en la pantalla de inicio. Toca el widget para abrir Hoy.</p>
+    <button class="primary" id="at-anadir">Añadir widget de Agenda</button>` : atAccesoAlternativo(acceso)}
     <p id="at-estado" role="status"></p>
-    <label class="av-fila"><input type="checkbox" id="at-visible" ${c.panelAgenda ? 'checked' : ''}>
-      <span>Mostrar la agenda en notificaciones<small>Resumen silencioso de lo actual y lo próximo. Android controla qué se ve con la pantalla bloqueada.</small></span></label>
-    <label class="av-fila"><input type="checkbox" id="at-avisos" ${c.agendaNativa ? 'checked' : ''}>
-      <span>Avisos por actividad<small>Elige qué avisos recibir y cuánto antes.</small></span></label>
+    ${widget ? `<label class="av-fila"><input type="checkbox" id="at-visible" ${c.panelAgenda ? 'checked' : ''}>
+      <span>Mostrar la agenda en notificaciones<small>Resumen silencioso de lo actual y lo próximo. Android controla qué se ve con la pantalla bloqueada.</small></span></label>` : ''}
+    ${alarmas ? `<label class="av-fila"><input type="checkbox" id="at-avisos" ${c.agendaNativa ? 'checked' : ''}>
+      <span>Avisos por actividad<small>Elige qué avisos recibir y cuánto antes.</small></span></label>` :
+      acceso === 'web' ? `<label class="av-fila"><input type="checkbox" id="at-local" ${c.app !== false ? 'checked' : ''}>
+      <span>Avisos en esta pantalla<small>Se aplican mientras usas la versión web. Los avisos del teléfono se configuran aparte.</small></span></label>` : ''}
     <p role="status" id="at-ayuda"></p>
     <button id="at-permiso" class="primary" hidden></button>
     <button id="at-exacto" class="link" hidden>Permitir alarmas a la hora exacta ›</button>
     <button id="at-personalizar" aria-expanded="false" aria-controls="at-reglas">Personalizar avisos</button>
     <div id="at-reglas" hidden></div>
-    ${puente.ajustesNotificaciones ? `<button id="at-sistema">Ajustes de Android</button>
+    ${puente?.ajustesNotificaciones ? `<button id="at-sistema">Ajustes de Android</button>
     <details id="at-canales"><summary>Sonido y vibración</summary>
       ${[['agenda','Actividades'],['resumen','Resumen de hoy'],['sueno','Sueño'],['desconexion','Desconexión'],['temporizador','Temporizador']]
         .map(([k,t]) => `<button data-at-canal="${k}">${t}</button>`).join('')}
-    </details>` : ''}` :
-    `<p>Para ver la agenda en tu pantalla de inicio, instala la versión más reciente de la app para Android. Ábrela y entra en la campana.</p>
-    <a class="primary" href="https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk" target="_blank" rel="noopener">Descargar para Android</a>`}
+    </details>` : ''}
   </section>`);
   sheet.scrollTop = 0; $('#sheet-body').scrollTop = 0;
   $('#at-volver').onclick = () => {
     $('#at-panel').remove(); origen.hidden = false;
-    $('#at-abrir').focus({preventScroll:true});
+    $('#at-abrir')?.focus({preventScroll:true});
   };
   $('#at-cerrar').onclick = closeSheet;
   $('#at-volver').focus({preventScroll:true});
-  if (!atCompatible()) return;
   const estado = $('#at-estado');
-  $('#at-anadir').onclick = () => {
-    if (!atEnviar()) return;
-    estado.textContent = puente.fijarAgenda?.()
+  $('#at-reintentar')?.addEventListener('click', () => {
+    if (atRevisar()) return;
+    estado.textContent = acceso === 'web' ? 'Sigues en la versión web. También puedes abrir la app tocando el widget.' :
+      'Cierra y vuelve a abrir Organización Personal desde la lista de aplicaciones.';
+  });
+  $('#at-ajustes')?.addEventListener('click', () => avisosSheet());
+  $('#at-anadir')?.addEventListener('click', () => {
+    if (atRevisar() || !atEnviar()) return;
+    estado.textContent = window.OrgAndroid?.fijarAgenda?.()
       ? 'Confirma en Android. También puedes buscar «Agenda de hoy» en Widgets.'
       : 'Mantén pulsado un espacio libre en la pantalla de inicio. En Widgets, elige «Agenda de hoy».';
-  };
-  $('#at-exacto').onclick = () => puente.permitirExacto?.();
+  });
+  $('#at-exacto').onclick = () => window.OrgAndroid?.permitirExacto?.();
   $('#at-sistema')?.addEventListener('click', () => puente.ajustesNotificaciones('todos'));
   $('#at-canales')?.addEventListener('click', e => {
     const canal = e.target.closest('[data-at-canal]')?.dataset.atCanal;
@@ -38607,9 +38646,11 @@ function atAbrir() {
     e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
     if (!panel.hidden) e.currentTarget.scrollIntoView({block:'start'});
   };
-  for (const [id,clave] of [['at-visible','panelAgenda'],['at-avisos','agendaNativa']]) {
+  for (const [id,clave] of [['at-visible','panelAgenda'],['at-avisos','agendaNativa'],['at-local','app']]) {
+    if (!$('#' + id)) continue;
     const resumen = clave === 'panelAgenda';
     $('#' + id).onchange = e => {
+      if (atRevisar()) return;
       const campo = e.target, activo = campo.checked, anterior = avCfg();
       estado.textContent = '';
       try {
@@ -38623,8 +38664,9 @@ function atAbrir() {
         return;
       }
       atEstado();
+      if (clave === 'app') return;
       const canal = resumen ? puente.canalAgendaPermitido?.() : puente.canalActividadPermitido?.();
-      if (activo && (!avNativo() || canal === false)) puente.activarAgenda(resumen);
+      if (activo && (!avNativo() || canal === false)) atPermitir(resumen);
     };
   }
   atEstado();
@@ -39146,7 +39188,20 @@ document.addEventListener('click', e => {
   avPersonal();
   if (accion.hasAttribute('data-widget-telefono')) atAbrir();
 });
+window.opAbrirAgendaTelefono = () => {
+  if (cambioPerfil || saliendoPerfil || !atCompatible()) return;
+  if (!sheet.open) avPersonal();
+  if ($('#av-personal') && !$('#dc-panel')) {
+    if ($('#at-panel')) atEstado();
+    else atAbrir();
+  } else toast('Abre Agenda en el teléfono desde la campana al terminar.');
+};
+if (atAndroid) {
+  window.addEventListener('focus', atEstado);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) atEstado(); });
+}
 window.opActualizarAvisos = () => {
+  atAcceso();
   atEstado();
   if (sheet.open && $('#av-telefono-nativo')) avisosSheet();
   avIndicador();
@@ -39395,7 +39450,7 @@ async function avPasada() {
     // Los personales se envían por Web Push o por la alarma nativa, sin una segunda banda en la app.
     const lista = avisos(HT(), avZona(), {...cfg.prefs, personales:[], desconexion:null}, inicio, hasta, ahora);
     const ids = [], anteriores = avNatIds();
-    const usarAgenda = OP_ANDROID && cfg.agendaNativa;
+    const usarAgenda = atUsaReglas(cfg);
     const consultar = usarAgenda || (!nativo && cfg.app !== false);
     const items = consultar ? avItemsHoy() : [];
     const citas = consultar ? avRecordatoriosHoy(items, nativo ? {...cfg,antesApp:0} : cfg) : [];
@@ -39484,9 +39539,9 @@ function avAgendaNativa() {
   avAgendaAnterior = alarmas;
   if (JSON.stringify(anterior) !== JSON.stringify(alarmas)) avSetCfg({...cfg, alarmasAgenda:alarmas});
 }
-if (OP_ANDROID) {
+if (atAndroid) {
   window.addEventListener('focus', avAgendaNativa);
-  setTimeout(() => { avAgendaNativa(); suNat(); }, 0);
+  setTimeout(() => { atAcceso(); avAgendaNativa(); suNat(); }, 0);
 }
 
 // El plan automático de Android cubre las próximas 24 h. Respeta las mismas
@@ -39620,7 +39675,7 @@ function avPersonal(id = '', confirmacion = '') {
     <div id="av-personal-estado" role="status">${esc(confirmacion)}</div>
     ${!original && atAndroid ? `<button type="button" id="at-abrir">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M7 13h10M7 17h6"/></svg>
-      <span><b>Agenda en el teléfono</b><small>Widget y pantalla de bloqueo</small></span><span aria-hidden="true">›</span></button>` : ''}
+      <span><b>Agenda en el teléfono</b><small>${atCompatible() ? 'Widget y pantalla de bloqueo' : 'Avisos y acceso al widget'}</small></span><span aria-hidden="true">›</span></button>` : ''}
     ${original ? '' : `<button type="button" id="dc-abrir">${icon('movil')}<span><b>Hora de desconexión</b>
       <small id="dc-resumen">Configurar horario</small></span><span aria-hidden="true">›</span></button>`}
     <form>
@@ -44781,7 +44836,7 @@ function cxAjustesHtml(directo = false) {
         ${gc.ok ? `<p class="cx-det" id="cx-g-cuenta">${esc(gc.cuenta || '')}${gc.ultima ? ` · Última sincronización de Tasks: ${esc(new Date(gc.ultima).toLocaleString('es', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }))}` : ''}</p>
           <div class="cx-acc"><button class="link red" id="s-g-off">Desconectar Google</button></div>` : ''}
       </details>
-      ${viejo ? `<p class="cx-paso">${esc(OP_G_MSG)} <a class="link" href="${OP_APK}" rel="noopener">Descargar la app</a></p>` : ''}
+      ${viejo ? `<p class="cx-paso">${esc(OP_G_MSG)}</p>` : ''}
     </div>
     <div class="cx-blq" id="cx-nt" data-cxk="notion">
       <div class="set-row"><span>Notion${st(n, nEstado)}</span><button class="link" id="s-nt" aria-label="${nAccion} · Notion">${nAccion}</button></div>

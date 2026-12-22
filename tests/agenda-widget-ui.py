@@ -2,7 +2,7 @@
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from shutil import which
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -12,6 +12,8 @@ APP = 'https://app.test/?v=agenda'
 HTML = (ROOT / 'index.html').read_bytes()
 PLAN = (ROOT / 'plan-avisos.mjs').read_bytes()
 HOY = date(2026, 12, 31)
+CHROME_ANDROID = ('Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 '
+                  '(KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36')
 
 
 def responder(r):
@@ -23,21 +25,32 @@ def responder(r):
     return r.fulfill(json=[] if '/rest/v1/' in ruta.path else {})
 
 
-def abrir(browser, ancho, permiso=True):
+def abrir(browser, ancho, permiso=True, *, ua='Android OrgPersonalAndroid/1', puente=True, pwa=False):
     p = browser.new_page(viewport={'width': ancho, 'height': 820}, has_touch=True, is_mobile=True,
                          timezone_id='America/Caracas', service_workers='block',
-                         user_agent='Android OrgPersonalAndroid/1.0', color_scheme='dark')
+                         user_agent=ua, color_scheme='dark')
     p.set_default_timeout(7000)
     errores = []
     p.on('pageerror', lambda e: errores.append(str(e)))
     p.route('**/*', responder)
     p.clock.set_fixed_time('2026-12-31T09:00:00-04:00')
+    if pwa:
+        p.add_init_script("""
+            const media = window.matchMedia.bind(window);
+            window.matchMedia = query => {
+              const lista = media(query);
+              if (query.includes('display-mode')) {
+                Object.defineProperty(lista, 'matches', {value:query.includes('standalone')});
+              }
+              return lista;
+            };
+        """)
     p.add_init_script("""
         window.permiso = %s;
         window.peticiones = 0;
         window.fijadas = 0;
         window.avisos = {};
-        window.OrgAndroid = {
+        window.puentePrueba = {
           agendaTelefono(json) {
             if (!json) sessionStorage.limpiezas = Number(sessionStorage.limpiezas || 0) + 1;
             sessionStorage.agenda = json;
@@ -53,8 +66,9 @@ def abrir(browser, ancho, permiso=True):
           programarAviso:(id,t,titulo,body) => { avisos[id] = {t,titulo,body}; },
           cancelarAviso:id => { delete avisos[id]; }, avisoDado:() => false
         };
+        if (%s) window.OrgAndroid = puentePrueba;
         window.leerAgenda = () => JSON.parse(sessionStorage.agenda || 'null');
-    """ % ('true' if permiso else 'false'))
+    """ % (str(permiso).lower(), str(puente).lower()))
     p.goto(APP)
     return p, errores
 
@@ -142,6 +156,92 @@ def panel(p):
     p.locator('#at-abrir').tap()
     expect(p.locator('#at-panel')).to_be_visible()
     assert p.locator('#at-panel').evaluate('e => e.scrollWidth <= e.clientWidth+1')
+
+
+def comprobar_acceso(browser):
+    # La APK conserva los métodos nativos aunque el navegador omita el sufijo de la app.
+    p, errores = abrir(browser, 320, ua=CHROME_ANDROID)
+    panel(p)
+    expect(p.locator('#at-panel a[href$=".apk"]')).to_be_hidden()
+    p.locator('#at-anadir').tap()
+    assert p.evaluate('fijadas === 1 && peticiones === 0 && leerAgenda()?.dias.length === 7')
+    p.locator('#at-avisos').tap()
+    expect(p.locator('#at-personalizar')).to_be_visible()
+    p.locator('#at-cerrar').tap()
+    p.evaluate('window.opAbrirAgendaTelefono()')
+    expect(p.locator('#at-avisos')).to_be_checked()
+    expect(p.locator('#at-anadir')).to_be_visible()
+    assert not errores, errores
+    p.close()
+
+    # El puente llega después del primer render. Reintentar debe conservar el borrador.
+    p, errores = abrir(browser, 390, puente=False)
+    p.locator('#av-campana').tap()
+    p.locator('#av-texto').fill('Recordatorio en curso')
+    p.locator('#at-abrir').tap()
+    expect(p.locator('#at-panel a[href$=".apk"]')).to_be_hidden()
+    expect(p.locator('#at-anadir')).to_be_hidden()
+    p.locator('#at-reintentar').tap()
+    expect(p.locator('#at-reintentar')).to_be_visible()
+    p.evaluate('window.OrgAndroid = puentePrueba')
+    p.locator('#at-reintentar').tap()
+    p.locator('#at-anadir').tap()
+    assert p.evaluate('fijadas === 1 && peticiones === 0')
+    p.locator('#at-volver').tap()
+    expect(p.locator('#av-texto')).to_have_value('Recordatorio en curso')
+    p.evaluate('delete window.OrgAndroid')
+    p.locator('#at-abrir').tap()
+    expect(p.locator('#at-reintentar')).to_be_visible()
+    p.evaluate('window.OrgAndroid = puentePrueba; window.opActualizarAvisos()')
+    expect(p.locator('#at-anadir')).to_be_visible()
+    expect(p.locator('#at-panel')).to_have_count(1)
+    p.locator('#at-volver').tap()
+    expect(p.locator('#av-texto')).to_have_value('Recordatorio en curso')
+    assert not errores, errores
+    p.close()
+
+    # Ni Chrome ni el acceso instalado desde Chrome saben si también está la APK.
+    for pwa in (False, True):
+        p, errores = abrir(browser, 320, ua=CHROME_ANDROID, puente=False, pwa=pwa)
+        if pwa:
+            preparar(p)
+        panel(p)
+        expect(p.locator('#at-panel a[href$=".apk"]')).to_be_hidden()
+        expect(p.locator('#at-panel')).to_contain_text('Organización Personal')
+        expect(p.locator('#at-panel')).to_contain_text('Widgets')
+        expect(p.locator('#at-anadir')).to_be_hidden()
+        expect(p.locator('#at-ajustes')).to_be_visible()
+        enlace = p.locator('#at-abrir-app')
+        expect(enlace).to_be_visible()
+        inicio, destino = enlace.get_attribute('href').split('S.browser_fallback_url=')
+        assert inicio == ('intent://agenda/telefono#Intent;scheme=organizacionpersonal;'
+                          'package=io.github.gads4532.organizacion;')
+        assert destino.endswith(';end')
+        vuelta = unquote(destino[:-4])
+        assert vuelta == 'https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=agenda&android=manual'
+        if pwa:
+            p.locator('#at-personalizar').tap()
+            tareas = p.locator('#at-tipos [data-at-tipo="tarea"] select')
+            tareas.select_option('-1')
+            p.reload()
+            panel(p)
+            p.locator('#at-personalizar').tap()
+            expect(tareas).to_have_value('-1')
+            p.locator('#at-volver').tap()
+            p.locator('#av-historial').tap()
+            expect(p.locator('#av-lista')).to_contain_text('Repasar álgebra')
+            expect(p.locator('#av-lista')).not_to_contain_text('Enviar informe')
+        else:
+            p.locator('#at-ajustes').tap()
+            expect(p.locator('#av-app')).to_be_visible()
+            # Si el teléfono no resolvió el enlace, la ayuda no debe volver a enviarlo a la app.
+            p.goto('https://app.test/?' + urlparse(vuelta).query)
+            expect(p.locator('#at-panel')).to_be_visible()
+            expect(p.locator('#at-panel')).to_contain_text('Widgets')
+            expect(p.locator('#at-abrir-app, #at-panel a[href$=".apk"]')).to_have_count(0)
+        assert p.evaluate('!peticiones && !fijadas && !leerAgenda()')
+        assert not errores, errores
+        p.close()
 
 
 def comprobar_panel(p):
@@ -400,7 +500,12 @@ if __name__ == '__main__':
         expect(p.locator('#av-texto')).to_have_value('Recordatorio en curso')
         p.evaluate('delete OrgAndroid.agendaTelefono')
         p.locator('#at-abrir').tap()
-        expect(p.locator('#at-panel a[href$=".apk"]')).to_be_visible()
+        expect(p.locator('#at-panel a[href$=".apk"]')).to_be_hidden()
+        expect(p.locator('#at-reintentar')).to_be_visible()
+        expect(p.locator('#at-avisos')).to_be_visible()
         assert not errores, errores
         p.close()
         print('Enlace directo, colocación manual, borrador y versión anterior')
+
+        comprobar_acceso(browser)
+        print('APK sin identificador, conexión tardía, Chrome y acceso desde la pantalla de inicio')

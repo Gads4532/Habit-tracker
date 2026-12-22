@@ -2,15 +2,21 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
-## Agenda en Android en la versión 2.44.0
+## Agenda en Android en la versión 2.44.1
 
-- [Actualiza la app de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). En la campana, abre **Agenda en el teléfono** y toca **Añadir widget de Agenda**. También puedes abrirlo desde **Agenda → Detalles → Opciones → Widget de Agenda**.
+Si tienes la app de Android 1.0.24, ya puedes usar el widget. Ábrela desde la lista de aplicaciones del teléfono. Si usas el acceso que creó Chrome, puedes personalizar los avisos que ves en esa pantalla y abrir **Ajustes de avisos** para gestionar las notificaciones web.
+
+- **Abrir en Android** abre el panel directamente en las versiones que admiten ese enlace. Si tu versión todavía no lo admite, verás las instrucciones para acceder desde el icono o el widget.
+- Si Android tarda en conectarse, toca **Volver a comprobar**. El panel también se actualiza al volver a la app y conserva el borrador del recordatorio.
+
+- En la campana, abre **Agenda en el teléfono** y toca **Añadir widget de Agenda**. También puedes abrirlo desde **Agenda → Detalles → Opciones → Widget de Agenda**.
 - Confirma la colocación en Android. Si el teléfono no ofrece ese botón, mantén pulsado un espacio libre en la pantalla de inicio y busca **Agenda de hoy** en **Widgets**. Puedes cambiar el tamaño y desplazarte por la lista. Toca una fila para abrir Hoy.
 - El widget incluye las actividades del día, los pasos de las rutinas y las metas de consistencia. Agrupa aparte lo que está sin hora y lo que ya hiciste. Funciona sin permiso de notificaciones.
 - **Mostrar la agenda en notificaciones** activa un resumen silencioso de la actividad actual y las siguientes. **Avisos por actividad** activa las alertas para los elementos con hora de hoy, incluso si cierras la app.
 - En **Personalizar avisos**, elige el aviso general y ajusta **Por tipo** o **Por actividad**. La actividad tiene prioridad sobre el tipo y el tipo sobre el ajuste general. Puedes silenciar, avisar a la hora o adelantar 5, 10, 15, 30 o 60 minutos. La opción **Auto** vuelve a usar el ajuste del tipo. Silenciar conserva la actividad en el widget y el resumen.
 - Los cambios se guardan automáticamente en este teléfono para tu cuenta. Los hábitos conservan sus excepciones al cambiar de día. **Ajustes de Android** abre los permisos del sistema. En **Sonido y vibración** puedes abrir cada canal. Android controla qué se muestra con el teléfono bloqueado y la puntualidad de las alarmas.
 - La app actualiza en el teléfono una copia de hoy y los seis días siguientes. Se renueva al usar la app. Para traer cambios de otro dispositivo, abre la app en el teléfono y deja que se sincronice. Al cerrar sesión se borra esa copia.
+- Si necesitas instalar la app por primera vez, puedes [obtener el instalador de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk).
 
 ## Desconexión y rutina matutina en la versión 2.43.0
 
