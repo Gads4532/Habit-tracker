@@ -2,6 +2,15 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Pausa en Android · 2.45.0
+
+1. [Actualiza Organización Personal para Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). Abre **Pausa** desde la lista de aplicaciones del teléfono o desde los ajustes de Organización Personal.
+2. En **Elegir aplicaciones**, marca las apps que quieras y toca **Guardar selección**. Puedes cambiar la espera tocando el tiempo de la esquina superior. Empieza en cinco segundos.
+3. Pulsa **+ Inicio** junto a la app y confirma el acceso en Android. Quita solo el icono original de la pantalla de inicio y pon en su lugar el que lleva la marca de pausa. También puedes añadir **Pausa · Aplicaciones** desde Widgets.
+4. Cuando toques el nuevo acceso, una fila del widget o una app de la lista de Pausa, verás primero una pantalla opaca. La espera solo habilita **Continuar**. El destino se abre cuando lo pulsas. Con **Volver al inicio** o Atrás se cancela.
+
+Los iconos originales, los enlaces externos, las notificaciones y Recientes pueden abrir la aplicación directamente. Pausa no intercepta esas rutas. Los accesos individuales requieren Android 8 o posterior y un lanzador compatible. La lista y el widget funcionan desde Android 7. No se requieren permisos de accesibilidad, uso ni superposición. La selección se guarda en el perfil de Android del teléfono.
+
 ## Agenda en Android en la versión 2.44.1
 
 Si tienes la app de Android 1.0.24, ya puedes usar el widget. Ábrela desde la lista de aplicaciones del teléfono. Si usas el acceso que creó Chrome, puedes personalizar los avisos que ves en esa pantalla y abrir **Ajustes de avisos** para gestionar las notificaciones web.
