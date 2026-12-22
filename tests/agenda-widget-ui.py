@@ -1,5 +1,5 @@
 """Agenda de Android. Se simulan el teléfono, la cuenta y todo el tráfico."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from shutil import which
 from urllib.parse import urlparse
@@ -48,6 +48,7 @@ def abrir(browser, ancho, permiso=True):
           canalSuenoPermitido:() => true, canalDesconexionPermitido:() => true,
           activarAgenda:resumen => { peticiones++; window.canalSolicitado = resumen; },
           activarAvisos:() => { peticiones++; },
+          ajustesNotificaciones:canal => { window.ajusteAbierto = canal; return true; },
           avisoExacto:() => true, configurarDesconexion:() => true,
           programarAviso:(id,t,titulo,body) => { avisos[id] = {t,titulo,body}; },
           cancelarAviso:id => { delete avisos[id]; }, avisoDado:() => false
@@ -166,6 +167,167 @@ def comprobar_panel(p):
     p.locator('#av-vuelve').tap()
 
 
+def comprobar_personalizacion(p):
+    preparar(p)
+    p.evaluate("""() => {
+      state.tareas.items.push({id:'presupuesto',titulo:'Calcular presupuesto',fecha:today(),
+        hora:'15:45',min:20,lista:'inbox',hecha:false});
+      save();
+      renderAll();
+    }""")
+    p.wait_for_function("leerAgenda()?.dias[0].filas.some(f => f.titulo.includes('Calcular presupuesto'))")
+    panel(p)
+    p.locator('#at-visible').tap()
+    p.wait_for_function('leerAgenda()?.panel')
+    widget = p.evaluate('leerAgenda()')
+    p.evaluate("""() => {
+      OrgAndroid.programarAviso('timer-prueba',Date.now()+900000,'Temporizador','Pausa');
+      OrgAndroid.programarAviso('agenda|personal-prueba',Date.now()+1200000,'Personal','Llamar');
+    }""")
+    otras = p.evaluate("Object.entries(avisos).filter(([id]) => id.endsWith('-prueba'))")
+
+    def comprobar_hora(nombre, hora=None):
+        # Comparamos los avisos entregados al puente, incluidos los cambios y cancelaciones.
+        esperadas = []
+        if hora:
+            instante = datetime.fromisoformat(f'{HOY}T{hora}:00-04:00')
+            esperadas.append(int(instante.timestamp() * 1000))
+        p.wait_for_function("""([nombre, esperadas]) => {
+          const horas = Object.values(avisos).filter(a => a.body.includes(nombre)).map(a => a.t);
+          return JSON.stringify(horas) === JSON.stringify(esperadas);
+        }""", arg=[nombre, esperadas])
+
+    p.locator('#at-avisos').tap()
+    comprobar_hora('Calcular presupuesto', '15:45')
+    expect(p.locator('#at-sistema')).to_be_visible()
+    p.locator('#at-personalizar').tap()
+    antes = p.locator('#at-antes')
+    tareas = p.locator('#at-tipos [data-at-tipo="tarea"] select')
+    elementos = p.locator('#at-elementos [data-at-elemento]')
+    presupuesto = elementos.filter(has_text='Calcular presupuesto').locator('select')
+    expect(antes).to_be_visible()
+    assert p.locator('#at-panel').evaluate('e => e.scrollWidth <= e.clientWidth+1')
+    p.locator('#at-ver-elementos').tap()
+    expect(presupuesto).to_be_visible()
+    expect(elementos).to_have_count(len(widget['dias'][0]['filas']))
+    assert p.locator('#at-panel').evaluate('e => e.scrollWidth <= e.clientWidth+1')
+    for selector in (antes, tareas, presupuesto):
+        opciones = selector.locator('option').evaluate_all('xs => xs.map(x => x.value)')
+        assert {'-1', '0', '5', '10', '15', '30', '60'}.issubset(opciones)
+    expect(tareas).to_have_value('')
+    expect(presupuesto).to_have_value('')
+    p.locator('#at-ver-tipos').tap()
+    antes.select_option('15')
+    comprobar_hora('Calcular presupuesto', '15:30')
+    comprobar_hora('Repasar álgebra', '09:30')
+    comprobar_hora('Caminar')
+    comprobar_hora('Cerrar la lectura')
+    tareas.select_option('-1')
+    comprobar_hora('Calcular presupuesto')
+    comprobar_hora('Enviar informe')
+    comprobar_hora('Repasar álgebra', '09:30')
+    p.locator('#at-ver-elementos').tap()
+    caminar = elementos.filter(has_text='Caminar').locator('select')
+    caminar.select_option('0')
+    comprobar_hora('Caminar', '13:25')
+    caminar.select_option('')
+    comprobar_hora('Caminar')
+    elementos.filter(has_text='Dibujar').locator('select').select_option('5')
+    comprobar_hora('Dibujar')
+    presupuesto.select_option('30')
+    comprobar_hora('Calcular presupuesto', '15:15')
+    comprobar_hora('Enviar informe')
+    p.locator('#at-ver-tipos').tap()
+    tareas.select_option('10')
+    comprobar_hora('Enviar informe', '14:05')
+    comprobar_hora('Calcular presupuesto', '15:15')
+    p.locator('#at-ver-elementos').tap()
+    presupuesto.select_option('-1')
+    comprobar_hora('Calcular presupuesto')
+    presupuesto.select_option('')
+    comprobar_hora('Calcular presupuesto', '15:35')
+    p.locator('#at-ver-tipos').tap()
+    tareas.select_option('')
+    comprobar_hora('Calcular presupuesto', '15:30')
+    antes.select_option('-1')
+    comprobar_hora('Calcular presupuesto')
+    comprobar_hora('Repasar álgebra')
+    tareas.select_option('5')
+    comprobar_hora('Calcular presupuesto', '15:40')
+    p.locator('#at-ver-elementos').tap()
+    presupuesto.select_option('60')
+    comprobar_hora('Calcular presupuesto', '14:45')
+    assert p.evaluate('leerAgenda()') == widget
+    assert p.evaluate("Object.entries(avisos).filter(([id]) => id.endsWith('-prueba'))") == otras
+    assert not p.evaluate('window.ajusteAbierto || peticiones')
+    p.locator('#at-sistema').tap()
+    assert p.evaluate("window.ajusteAbierto === 'todos'")
+    p.locator('#at-canales summary').tap()
+    for canal in ('agenda', 'resumen', 'sueno', 'desconexion', 'temporizador'):
+        p.locator(f'[data-at-canal="{canal}"]').tap()
+        assert p.evaluate('window.ajusteAbierto') == canal
+
+    p.reload()
+    panel(p)
+    p.locator('#at-personalizar').tap()
+    expect(antes).to_have_value('-1')
+    expect(tareas).to_have_value('5')
+    p.locator('#at-ver-elementos').tap()
+    expect(presupuesto).to_have_value('60')
+    comprobar_hora('Calcular presupuesto', '14:45')
+    comprobar_hora('Repasar álgebra')
+    p.locator('#at-cerrar').tap()
+    p.evaluate("""() => {
+      state.tareas.items.find(t => t.id === 'presupuesto').hora = '16:20';
+      save();
+      renderAll();
+    }""")
+    comprobar_hora('Calcular presupuesto', '15:20')
+    p.wait_for_function("""leerAgenda().dias[0].filas.some(f =>
+      f.titulo.includes('Calcular presupuesto') && f.hora === '16:20')""")
+    panel(p)
+    p.locator('#at-avisos').tap()
+    comprobar_hora('Calcular presupuesto')
+    assert p.evaluate('leerAgenda().panel')
+
+
+def comprobar_automaticos(p):
+    # A las 9, las dos citas de las próximas 24 h son las 12 de hoy y las 7 de mañana.
+    p.evaluate("""() => {
+      state.habits = [{id:'lectura',nombre:'Leer',modo:'check',meta:1,dias:[0,1,2,3,4,5,6],
+        horas:['07:00','12:00'],min:10,creado:today(),beneficios:[],contras:[]}];
+      state.enfoque.agendaHoy.organizado = Date.now();
+      const personales = [{id:'nota',texto:'Llamar',fecha:today(),hora:'12:00',dias:[],desde:Date.now()}];
+      const prefs = {personales,habitos:true,manana:false,agenda:false,planes:false,
+        constantes:false,proyectos:false,mediodia:false,noche:false,semana:false};
+      localStorage.setItem(claveCuenta('rumbo-avisos'),
+        JSON.stringify({on:true,modo:'android',prefs,desde:Date.now()}));
+      save();
+      renderAll();
+    }""")
+
+    def comprobar(*horas):
+        esperadas = [int(datetime.fromisoformat(f'{HOY + timedelta(days=i)}T{h}:00-04:00').timestamp() * 1000)
+                     for i, h in enumerate(horas)]
+        p.wait_for_function("""esperadas => {
+          const filas = Object.entries(avisos).filter(([id]) => id.includes('lectura'));
+          return filas.length === esperadas.length && esperadas.every(t => filas.some(([,a]) => a.t === t));
+        }""", arg=esperadas)
+        assert p.evaluate("Object.keys(avisos).filter(id => id.startsWith('agenda|personal-nota|')).length") == 1
+
+    comprobar('12:00', '07:00')
+    panel(p)
+    p.locator('#at-avisos').tap()
+    p.locator('#at-personalizar').tap()
+    habitos = p.locator('#at-tipos [data-at-tipo="habito"] select')
+    habitos.select_option('15')
+    comprobar('11:45', '06:45')
+    habitos.select_option('-1')
+    comprobar()
+    habitos.select_option('0')
+    comprobar('12:00', '07:00')
+
+
 def comprobar_cuentas(p):
     limpiezas = p.evaluate("Number(sessionStorage.limpiezas || 0)")
     p.evaluate("""saveAuth({uid:'00000000-0000-4000-8000-000000000001',
@@ -212,6 +374,18 @@ if __name__ == '__main__':
         assert not errores, errores
         p.close()
         print('Añadir el widget no pide permiso de notificaciones')
+
+        p, errores = abrir(browser, 320)
+        comprobar_personalizacion(p)
+        assert not errores, errores
+        p.close()
+        print('Anticipo general, por tipo y por actividad, silencio, persistencia y cambio de hora')
+
+        p, errores = abrir(browser, 390)
+        comprobar_automaticos(p)
+        assert not errores, errores
+        p.close()
+        print('Sin duplicados ni avisos silenciados de mañana, con el recordatorio personal intacto')
 
         p, errores = abrir(browser, 320)
         p.goto(APP + '&avisos=agenda')

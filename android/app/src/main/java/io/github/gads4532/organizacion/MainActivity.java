@@ -572,6 +572,23 @@ public class MainActivity extends Activity {
             activarAvisosPara(AvisoReceptor.CANAL_SILENCIO);
         }
 
+        // El botón de ajustes nunca pide permisos. La web solo puede elegir estos canales de la app.
+        @JavascriptInterface
+        public void ajustesNotificaciones(String tipo) {
+            if (!enLaApp || tipo == null) return;
+            final String canal;
+            switch (tipo) {
+                case "agenda": canal = "agenda"; break;
+                case "resumen": canal = AgendaTelefono.CANAL; break;
+                case "desconexion": canal = DesconexionReceptor.CANAL; break;
+                case "temporizador": canal = AvisoReceptor.CANAL; break;
+                case "sueno": canal = AvisoReceptor.CANAL_SILENCIO; break;
+                case "todos": canal = null; break;
+                default: return;
+            }
+            runOnUiThread(() -> abrirAjustesNotificaciones(canal));
+        }
+
         private void activarAvisosPara(String canal) {
             if (!enLaApp) return;
             runOnUiThread(() -> {
@@ -583,19 +600,27 @@ public class MainActivity extends Activity {
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_AVISOS);
                     return;
                 }
-                Intent ajustes = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
-                if (Build.VERSION.SDK_INT >= 26) {
-                    Intent avisos = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                    boolean permitido = canalPermitido(canal);
-                    if (avisosPermitidos() && !permitido) {
-                        avisos.setAction(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
-                        avisos.putExtra(Settings.EXTRA_CHANNEL_ID, canal);
-                    }
-                    avisos.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-                    try { startActivity(avisos); return; } catch (ActivityNotFoundException ignored) { }
-                }
-                try { startActivity(ajustes); } catch (ActivityNotFoundException e) { aviso(getString(R.string.sin_app)); }
+                abrirAjustesNotificaciones(avisosPermitidos() && !canalPermitido(canal) ? canal : null);
             });
+        }
+
+        private void abrirAjustesNotificaciones(String canal) {
+            if (!enLaApp) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                if (canal != null && nm != null && nm.getNotificationChannel(canal) != null) {
+                    Intent detalle = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, canal);
+                    try { startActivity(detalle); return; } catch (ActivityNotFoundException | SecurityException ignored) { }
+                }
+                Intent avisos = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                try { startActivity(avisos); return; } catch (ActivityNotFoundException | SecurityException ignored) { }
+            }
+            Intent ajustes = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+            try { startActivity(ajustes); }
+            catch (ActivityNotFoundException | SecurityException e) { aviso(getString(R.string.sin_app)); }
         }
 
         @JavascriptInterface
