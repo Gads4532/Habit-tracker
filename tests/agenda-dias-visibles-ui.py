@@ -40,6 +40,18 @@ def probar(browser, ancho):
         expect(semana.locator('[aria-pressed=true]')).to_have_attribute('data-agd-fecha', fecha)
         assert semana.evaluate('n => n.scrollWidth <= n.clientWidth+1')
         assert dias.evaluate_all('ns => ns.every(n => n.getBoundingClientRect().height >= 44)')
+        if fecha != HOY:
+            nav = p.locator('.agd-nav')
+            expect(nav).to_be_visible()
+            assert nav.evaluate("""n => {
+                const marco = n.getBoundingClientRect();
+                const dia = n.querySelector('.agd-dia').getBoundingClientRect();
+                const botones = [...n.querySelectorAll('button')].map(b => b.getBoundingClientRect());
+                return Math.abs(dia.left + dia.right - marco.left - marco.right) <= 2
+                    && n.scrollWidth <= n.clientWidth + 1
+                    && botones.every(b => b.width >= 44 && b.height >= 44 &&
+                        (b.right <= dia.left || b.left >= dia.right || b.top >= dia.bottom));
+            }"""), (ancho, fecha)
         for nombre in ['Mañana', 'Tarde', 'Noche']:
             grupo = p.get_by_role('region', name=nombre, exact=True)
             expect(grupo.locator('h3')).to_be_visible()
@@ -59,12 +71,19 @@ def probar(browser, ancho):
     expect(p.locator('.ag-terminadas summary')).to_have_text('Completadas (1)')
     expect(p.locator('[data-id=n]')).to_be_visible()
     ir('2026-12-28')
+    if ancho == 320:
+        p.evaluate("document.documentElement.style.fontSize = '200%'")
+        ver('2026-12-28')
+        assert dias.evaluate_all('ns => ns.every(n => n.scrollWidth <= n.clientWidth+1)')
+        p.evaluate("document.documentElement.style.fontSize = ''")
     ir('2027-01-03')
     expect(p.locator('[data-ag-confirmar]')).to_be_visible()
     p.locator('.agd-nav [data-agd="1"]').click()
     ver('2027-01-04')
     expect(dias.locator('strong')).to_have_text(['4','5','6','7','8','9','10'])
     expect(semana.locator('[aria-current=date]')).to_have_count(0)
+    p.locator('.agd-nav [data-agd="-1"]').click()
+    ver('2027-01-03')
     p.locator('.agd-nav [data-agd="0"]').click()
     ver(HOY)
     ir('2026-12-31')
