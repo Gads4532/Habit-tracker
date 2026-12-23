@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Identidad e historial de ejercicios · 2.56.0
+
+**Identidad → Nueva identidad** permite escribir cómo te identificas y cómo actúa esa persona. El envío automático se controla en Conexiones. Para usarlo, comparte con la integración la base **Identidad** junto a Journaling. El título se llama «Cómo me identifico» y las columnas de texto son «Cómo actúa esa persona» e «ID de la app». Esta última se puede ocultar en Notion. Un envío pendiente se puede reintentar sin crear otra fila.
+
+En **Estudio** y **Agenda**, abre **Revisar hechos** para buscar un ejercicio, ver su enunciado o corregir una fecha. Pulsa **Repetir** para anotar cada intento. Se cuenta un ejercicio distinto para el objetivo aunque se practique varias veces. Las cantidades manuales se corrigen en **Historial de sesiones**.
+
 ## Sesiones preparadas · 2.55.0
 
 En **Estudio → Mis sesiones** puedes consultar el plan completo. En **Agenda**, cada sesión abre sus ejercicios. Al pulsar **Editar o mover**, puedes cambiar el día y la hora. En **Cambiar objetivos** puedes ajustar los minutos y la cantidad de ejercicios. Al arrastrar una sesión, el tiempo reservado en Agenda puede cambiar y los objetivos quedan intactos.
