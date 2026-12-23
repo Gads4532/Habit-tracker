@@ -1544,7 +1544,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.57.0';
+const APP_VERSION = '2.58.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -9007,7 +9007,20 @@ const HORA12_CSS = `
   .hora12[role=group] > select:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
   .hora12[role=group] > select:disabled { opacity:.55; cursor:default; }
 `;
-const ENFOQUE_CSS = `
+const VOZ_CSS = `
+  .op-voz {display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;min-width:0;max-width:100%;margin:1px 0 3px;grid-column:1/-1}
+  .op-voz button.link {display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;min-height:44px;
+    color:var(--text);font-size:.88rem;font-weight:600;white-space:normal;overflow-wrap:anywhere;line-height:1.35;
+    border:0;background:transparent;padding:4px 6px;margin:0;cursor:pointer;text-decoration:none}
+  .op-voz button[aria-pressed=true] {color:var(--red);opacity:1}
+  .op-voz svg {flex:none}
+  .op-voz-msg {display:block;flex:1 0 100%;font-size:.85rem;line-height:1.42;font-weight:400;
+    color:var(--muted);overflow-wrap:anywhere;white-space:normal}
+  .op-voz [hidden],.op-voz-msg:empty {display:none!important}
+  :is(input,textarea):is([hidden],:disabled,[readonly])+.op-voz {display:none}
+`;
+const vozStyle=document.createElement('style');vozStyle.textContent=VOZ_CSS;document.head.append(vozStyle);
+const ENFOQUE_CSS = `${VOZ_CSS}
   .seg-panel,.seg-hoja {min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.4;color:var(--text)}
   .seg-panel {border:1px solid var(--line);border-radius:16px;margin:6px 0 14px;padding:0 12px}
   .seg-bar,.seg-bts {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
@@ -9033,6 +9046,10 @@ const ENFOQUE_CSS = `
   .seg-hoja #seg-form label {display:block;margin:14px 0}
   .seg-hoja #seg-form :is(textarea,input,select) {display:block;box-sizing:border-box;width:100%;margin-top:7px;min-height:44px;font-size:1rem}
   .seg-hoja #seg-form textarea {resize:vertical;min-height:92px}
+  button.be-acceso {background:var(--soft);border:1px solid var(--line);border-radius:14px;min-height:48px;
+    width:100%;margin-bottom:12px;padding:8px 14px;display:flex;align-items:center;gap:12px;font-size:1rem;
+    color:var(--text);text-align:left;font-weight:600}
+  button.be-acceso:hover,button.be-acceso:focus-visible {border-color:var(--accent)}
   button.ri-auditar {display:flex;align-items:center;justify-content:space-between;gap:8px;
     color:var(--text);background:transparent;font-size:.88rem;font-weight:600;min-height:44px;
     width:100%;margin:-10px 0 12px;padding:8px 14px;text-align:left;border:0;border-radius:12px}
@@ -10205,15 +10222,142 @@ function hechoTocar(dlg, body) {
   }
   if (dlg.open) dlg.close();
 }
+// Dictado opcional de notas y explicaciones. Una solicitud pertenece a una cuenta,
+// un documento y un campo concretos, incluso tras volver de la pantalla de Android.
+const vozCampos=[
+  '#seg-nota','#seg-paso','#ai-ex','#ai-por','#ai-minima','#motivo','#reason',
+  '#t-title','#t-detail','#bt-e-nota','#exc-nota','#eu-t-nota','#fr-nota','#fr-primero','#f-meta',
+  '#hb-ropa-prendas','#hb-pl-si','#hb-pl-ent','#ob-por','#ag-hab-hora input[name]',
+  '[data-hbq-n]','[data-hbq-propio]','[data-hbq-dd]','[data-hbq-min]','[data-voz-campo]',
+  ...['nombre','identidad','minima','lugar','despuesDe','entorno','disfrute','soloMientras',
+      'recompensa','celebracion','beneficios','contras'].map(k=>'#form [name="'+k+'"]')
+].join(',');
+const vozIcono='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="17" height="17" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></svg>';
+let vozActiva=null;
+const vozControles=new WeakMap();
+function vozPermanece(v) {
+  return v.dlg.open && v.dlg.contains(v.campo) && v.campo.isConnected && !v.campo.disabled &&
+    !v.campo.readOnly && v.uid===auth?.uid && v.perfil===conexionPerfil && !saliendoPerfil && comprobarPerfil();
+}
+function vozSoltar(v) {
+  if(v!==vozActiva) return;
+  vozActiva=null;window.opDictado.id='';
+  clearTimeout(v.reloj);
+  if(v.web) {
+    v.web.onresult=v.web.onend=v.web.onerror=null;
+    try{v.web.abort()}catch{}
+  }
+  v.boton.innerHTML=vozIcono+'Dictar';v.boton.disabled=false;
+  v.cancelar.hidden=true;
+  v.boton.setAttribute('aria-pressed','false');
+}
+function vozTerminar(v,texto='',estado='cancelado') {
+  if(!v || vozActiva!==v) return;
+  vozSoltar(v);
+  if(!vozPermanece(v)) return;
+  const {campo,aviso}=v;
+  const limpio=String(texto || '').replace(/\s+/g,' ').trim();
+  if(estado!=='ok' || !limpio) {
+    aviso.textContent=({
+      cancelado:'Dictado cancelado.',
+      permiso:'Permite el micrófono en los ajustes del navegador o usa el teclado.',
+      red:'No se pudo conectar al servicio de voz. Puedes escribir o reintentar.',
+      ocupado:'Hay otro dictado en curso. Inténtalo de nuevo.',
+      no_disponible:'Usa el micrófono del teclado para dictar aquí.',
+      espera:'Se agotó el tiempo de escucha. Vuelve a tocar Dictar.'
+    })[estado] || 'No se pudo reconocer tu voz. Inténtalo de nuevo.';
+    if(estado==='no_disponible') campo.focus();
+    return;
+  }
+  const previo=campo.value;
+  const nuevo=previo+(!previo || /\s$/.test(previo)?'':' ')+limpio;
+  if(campo.maxLength>=0 && nuevo.length>campo.maxLength) {
+    aviso.textContent='El dictado supera el límite. Quedan '+Math.max(0,campo.maxLength-previo.length)+' caracteres. Prueba con una frase más corta.';
+    return;
+  }
+  campo.value=nuevo;
+  aviso.textContent='Texto añadido. Puedes corregirlo.';
+  campo.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+  if(vozPermanece(v)) campo.dispatchEvent(new Event('change',{bubbles:true}));
+  if(campo.isConnected && v.dlg.open) campo.setSelectionRange?.(nuevo.length,nuevo.length);
+}
+window.opDictado=(id,texto,estado)=>{
+  const v=vozActiva;
+  if(v?.nativo && v.id===id) vozTerminar(v,texto,estado);
+};
+window.opDictado.id='';
+function vozIniciar(control) {
+  const {campo,boton,cancelar,aviso}=control;
+  if(vozActiva) vozTerminar(vozActiva);
+  const nativo=typeof window.OrgAndroid?.dictar==='function';
+  const v={...control,id:crypto.randomUUID(),uid:auth?.uid,perfil:conexionPerfil,nativo};
+  if(!vozPermanece(v)) return;
+  vozActiva=v;
+  v.reloj=setTimeout(()=>vozTerminar(v,'','espera'),120000);
+  cancelar.hidden=false;boton.disabled=true;boton.setAttribute('aria-pressed','true');
+  boton.innerHTML=vozIcono+'Escuchando…';
+  aviso.textContent='Habla en español. La app solo recibe texto.';
+  try {
+    if(nativo) {
+      window.opDictado.id=v.id;
+      window.OrgAndroid.dictar(v.id);
+      return;
+    }
+    const Motor=window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!Motor) return vozTerminar(v,'','no_disponible');
+    const motor=v.web=new Motor();
+    motor.lang='es-VE';motor.continuous=false;motor.interimResults=true;motor.maxAlternatives=1;
+    motor.onresult=e=>{
+      if(vozActiva!==v || !vozPermanece(v)) return;
+      const lista=Array.from(e.results||[]);
+      const texto=lista.map(x=>x[0]?.transcript||'').join(' ').trim();
+      if(lista.length && lista.every(x=>x.isFinal)) vozTerminar(v,texto,'ok');
+      else aviso.textContent=texto || 'Escuchando…';
+    };
+    motor.onerror=e=>vozTerminar(v,'',({
+      'not-allowed':'permiso','service-not-allowed':'permiso',network:'red',aborted:'cancelado',
+      'audio-capture':'no_disponible','language-not-supported':'no_disponible'
+    })[e.error] || 'error');
+    motor.onend=()=>vozTerminar(v,'','error');
+    motor.start();
+  } catch {vozTerminar(v,'','no_disponible')}
+}
+function vozMontar(dlg,body) {
+  if(vozActiva?.dlg===dlg && !vozPermanece(vozActiva)) vozSoltar(vozActiva);
+  if(!dlg.open) return;
+  for(const campo of body.querySelectorAll(vozCampos)) {
+    if(!campo.matches('textarea,input[type=text],input:not([type])') || campo.readOnly || campo.disabled ||
+       vozControles.get(campo)?.isConnected) continue;
+    const caja=document.createElement('span');
+    caja.className='op-voz';
+    const id=campo.id||campo.name;
+    caja.innerHTML=`<button type="button" class="link" data-dictar="${esc(id)}" aria-pressed="false" title="Dictar en español con el servicio de voz del dispositivo">${vozIcono}Dictar</button>
+      <button type="button" class="link" data-voz-cancelar hidden>Cancelar</button>
+      <span class="op-voz-msg" role="status" aria-live="polite"></span>`;
+    const control={dlg,campo,boton:caja.firstElementChild,cancelar:caja.children[1],aviso:caja.lastElementChild};
+    control.boton.onclick=e=>{e.preventDefault();e.stopPropagation();vozIniciar(control)};
+    control.cancelar.onclick=e=>{e.preventDefault();e.stopPropagation();if(vozActiva?.campo===campo) vozTerminar(vozActiva)};
+    campo.after(caja);vozControles.set(campo,caja);
+  }
+}
+const vozRopa=document.getElementById('hb-ropa-dialog');
+if(vozRopa) new MutationObserver(()=>vozMontar(vozRopa,vozRopa)).observe(vozRopa,{attributes:true,attributeFilter:['open']});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden && vozActiva && !vozActiva.nativo) vozTerminar(vozActiva);
+});
+window.addEventListener('pagehide',()=>{if(vozActiva) vozSoltar(vozActiva)});
+
+
 // Montaje: al abrir (la referencia de cada campo), al volver a pintar (los campos nuevos) y lo que se guarda al momento deja de contar.
 for (const [dlg, body] of [[sheet, $('#sheet-body')], [document.getElementById('msg-dialog'), document.getElementById('msg')], [document.getElementById('form-dialog'), document.getElementById('form')]]) {
   if (!dlg || !body) continue;
   new MutationObserver(() => {
+    vozMontar(dlg,body);
     if (!dlg.open) return;
     hechoTomar(body, true); if (dlg.id === 'form-dialog') hechoHoras0 = JSON.stringify(typeof formHoras !== 'undefined' ? formHoras : []);
     hechoMontar(dlg, body);
   }).observe(dlg, { attributes: true, attributeFilter: ['open'] });
-  new MutationObserver(() => { if (!dlg.open) return; hechoMontar(dlg, body, true); hechoTomar(body); }).observe(body, { childList: true, subtree: true });
+  new MutationObserver(() => { if (!dlg.open) return; vozMontar(dlg,body); hechoMontar(dlg, body, true); hechoTomar(body); }).observe(body, { childList: true, subtree: true });
   (dlg === sheet ? body : dlg).addEventListener('scroll', () => hechoSombra(dlg, body), { passive: true });
   let n0 = 0;
   for (const ev of ['input', 'change', 'click']) {
@@ -17456,7 +17600,7 @@ function habFormHtml(p) {
       <div id="${p}-op-hora" style="margin-top:10px">${horaInput(p + '-h', '')}${campoFin(p + '-fin')}${franjaChips(p + '-h', '')}</div>
       <p class="meta" style="margin:8px 0 0">Después de algo que ya haces o a una hora fija: las dos funcionan igual. Lo que cuenta es repetir ante la misma señal.</p>
       <p class="meta amber" id="${p}-sincuando" hidden style="margin:6px 0 0">Sin un cuándo, las ganas suelen quedarse en ganas. <button type="button" class="link" data-hbq-sc="${p}">¿Lo atamos a algo que ya haces?</button></p></div>
-    <div class="times"><div class="field"><label>Versión de 2 minutos</label><input id="${p}-min" maxlength="60" placeholder="Leer 1 página" data-hbq-min="${p}"></div><div class="field"><label>Para qué</label><input id="${p}-por" maxlength="80" placeholder="Pensar con más calma"></div></div>
+    <div class="times"><div class="field"><label>Versión de 2 minutos</label><input id="${p}-min" maxlength="60" placeholder="Leer 1 página" data-hbq-min="${p}"></div><div class="field"><label>Para qué</label><input id="${p}-por" data-voz-campo maxlength="80" placeholder="Pensar con más calma"></div></div>
     <p class="meta" id="${p}-minnota" hidden style="margin-top:-8px">La versión de 2 minutos ya está puesta: cámbiala si quieres.</p>
     ${jdChipsHtml(p + '-jd')}${window.cat?.chips?.(p + '-cat', '') || ''}
     </details><p class="meta red" id="${p}-err"></p>`;
@@ -17481,11 +17625,11 @@ function habFormLeer(body, p) {
   return d;
 }
 function tarFormHtml(p, conHora, simple = false) {
-  return `<div class="field"><label for="${p}-n">${simple ? 'Nombre de la tarea' : 'S · Qué (verbo + qué + a quién)'}</label><input id="${p}-n" maxlength="100" placeholder="Enviar la propuesta a Luis · Pagar la luz · Llamar al dentista"></div>
+  return `<div class="field"><label for="${p}-n">${simple ? 'Nombre de la tarea' : 'S · Qué (verbo + qué + a quién)'}</label><input id="${p}-n" data-voz-campo maxlength="100" placeholder="Enviar la propuesta a Luis · Pagar la luz · Llamar al dentista"></div>
     <div class="field"><label for="${p}-h">Hora de inicio${conHora ? '' : ' <span class="meta">(si no, se pone sola)</span>'}</label>${horaInput(p + '-h', '', p === 'at' || p === 'al' ? 'required' : '')}${campoFin(p + '-fin')}</div>
     ${simple ? '<details><summary>Otros detalles</summary>' : ''}<div class="field"><label>A · Duración</label>${minSelect(p + '-m')}</div>
     ${conHora ? franjaChips(p + '-h', '') : ''}
-    <div class="field"><label>M · Hecha cuando <span class="meta">(si el verbo no lo dice)</span></label><input id="${p}-ex" maxlength="80" placeholder="Enviada · pagada · cita agendada · 3 páginas escritas"></div>
+    <div class="field"><label>M · Hecha cuando <span class="meta">(si el verbo no lo dice)</span></label><input id="${p}-ex" data-voz-campo maxlength="80" placeholder="Enviada · pagada · cita agendada · 3 páginas escritas"></div>
     ${jdChipsHtml(p + '-jd')}${window.cat?.chips?.(p + '-cat', '') || ''}
     ${simple ? '</details>' : ''}<p class="meta red" id="${p}-err" role="status"></p>`;
 }
@@ -22452,6 +22596,8 @@ agStyle.textContent += `
   .ag-enlaces-dia {display:flex;align-items:stretch;gap:6px;margin:6px 0 10px}
   .ag-enlaces-dia button {flex:1;min-width:0;min-height:44px;background:var(--soft);border-radius:13px;
     font-size:.91rem;line-height:1.2;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px;padding:6px;color:var(--text)}
+  .ag-enlaces-dia:has([data-buscar-ejercicios]) button {padding:5px 2px;font-size:.84rem;overflow-wrap:anywhere}
+  @media(max-width:440px){.ag-enlaces-dia:has([data-buscar-ejercicios]) button svg{display:none}}
   .ag-enlaces-dia svg {width:17px;height:17px;flex-shrink:0}
   .ag-cabecera:has(>[data-ag-panel]:not([hidden])) ~ .ag-enlaces-dia {display:none}
   @media(max-width:370px){.ag-enlaces-dia button:first-child {flex:1.3}.ag-enlaces-dia svg{display:none}}
@@ -22460,6 +22606,7 @@ function agEnlacesDia() {
   return `<nav class="ag-enlaces-dia" aria-label="Accesos del día">
     <button type="button" data-ag-avisos><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 3 1 5 2 7H3c1-2 2-4 2-7m5 10a2.4 2.4 0 0 0 4 0"/></svg>${atAndroid ? 'Avisos y widgets' : 'Notificaciones'}</button>
     <button type="button" data-ag-meditar><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 20C3 20 2 14 2 9c6 0 10 5 10 11Zm0 0c9 0 10-6 10-11-6 0-10 5-10 11ZM7 10c1-3 3-6 5-8 2 2 4 5 5 8"/></svg>Meditación</button>
+    ${riBotonBuscar(true)}
   </nav>`;
 }
 function segPregunta(it, fase, contexto={}) {
@@ -29719,7 +29866,45 @@ function riAcceso(ruta,bloqueId='') {
       </button>`;
   }).join('');
 }
-async function riAbrir(id, directo, bloqueId='', auditoria=false) {
+function riBotonBuscar(breve=false) {
+  if(!Object.keys(ES.revisionEstudio||{}).length) return '';
+  const icono='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>';
+  return breve?`<button type="button" data-buscar-ejercicios aria-label="Buscar ejercicios">${icono}Ejercicios</button>`:
+    `<button type="button" class="be-acceso" data-buscar-ejercicios>${icono}Buscar ejercicios</button>`;
+}
+async function riPedirMaterial(uid,id,curso,clave,vigente) {
+  if(clave==='indice' && curso.indice) clave=curso.indice;
+  if(!/^[a-z0-9_-]+$/.test(clave) || !vigente() || !await ensureToken() || !vigente()) throw Error();
+  const [dato]=await supa('/rest/v1/estudio_material?select=contenido&user_id=eq.' + encodeURIComponent(uid)
+    + '&curso=eq.' + encodeURIComponent(id) + '&clave=eq.' + clave);
+  if(!dato?.contenido || !vigente()) throw Error();
+  return dato.contenido;
+}
+async function riBuscar(cursoInicial='',temaInicial='') {
+  const uid=auth?.uid;
+  if(!uid || !comprobarPerfil()) return toast('Entra en tu cuenta para buscar en tus materiales.');
+  const cursos=Object.entries(ES.revisionEstudio||{}).map(([id,c])=>({id,nombre:c.nombre,ruta:c.ruta,indice:c.indice}));
+  const perfil=conexionPerfil;
+  const vigente=()=>auth?.uid===uid && !saliendoPerfil && perfil===conexionPerfil && comprobarPerfil() &&
+    cursos.every(c=>ES.revisionEstudio?.[c.id]?.ruta===c.ruta && ES.revisionEstudio[c.id].indice===c.indice);
+  const origen=view;
+  try {
+    const {buscarEjercicios}=await import('./buscar-ejercicios.mjs');
+    if(!vigente() || !cursos.length) return;
+    buscarEjercicios({cursos,cursoInicial,temaInicial,vigente,
+      pedir:(id,k)=>riPedirMaterial(uid,id,cursos.find(c=>c.id===id),k,vigente),
+      intentos:(id,k)=>{
+        const m=ES.revisionEstudio[id].hechos?.[k];
+        return m?.d?riIntentosActivos(m).length:0;
+      },
+      abrir:(id,ejercicio,indice,volver)=>vigente() && riAbrir(id,false,'',false,{ejercicio,indice,volver}),
+      alCerrar:()=>{
+        if(vigente() && view===origen) (origen==='estudio'?euW:agW).querySelector('[data-buscar-ejercicios]')?.focus({preventScroll:true});
+      }
+    });
+  } catch {toast('No se pudo abrir la búsqueda. Comprueba tu conexión.')}
+}
+async function riAbrir(id, directo, bloqueId='', auditoria=false, busqueda=null) {
   const curso = ES.revisionEstudio?.[id], uid = auth?.uid;
   if (!curso || !uid || !comprobarPerfil()) { toast('Entra en tu cuenta para consultar el material.'); return; }
   const vigente = () => auth?.uid === uid && !saliendoPerfil && comprobarPerfil() && ES.revisionEstudio?.[id]?.ruta === curso.ruta;
@@ -29746,20 +29931,15 @@ async function riAbrir(id, directo, bloqueId='', auditoria=false) {
     return anotarIntento(k,extra,{id:ultima?.id,d:fecha ?? (ultima ? '' : today())});
   }
 
-  const pedir = async clave => {
-    if (!/^[a-z0-9_-]+$/.test(clave) || !vigente() || !await ensureToken() || !vigente()) throw Error();
-    if (clave === 'indice' && curso.indice) clave = curso.indice;
-    const [dato] = await supa('/rest/v1/estudio_material?select=contenido&user_id=eq.' + encodeURIComponent(uid)
-      + '&curso=eq.' + encodeURIComponent(id) + '&clave=eq.' + clave);
-    if (!dato?.contenido || !vigente()) throw Error();
-    return dato.contenido;
-  };
+  const pedir=clave=>riPedirMaterial(uid,id,curso,clave,vigente);
   try {
     const {abrirRevision} = await import('./revision-estudio.mjs');
     if (!vigente()) return;
     const sesion = estRuta(curso.ruta)?.plan.find(b=>b.id===bloqueId)?.preparada;
     const seleccion = sesion?.curso === id ? spClaves(sesion) : [];
     abrirRevision({nombre:curso.nombre, directo, pedir, vigente, auditoria, hoy:today(), intentos, anotarIntento, marcar,
+      ejercicioInicial:busqueda?.ejercicio, indiceInicial:busqueda?.indice,
+      buscar:busqueda?null:tema=>riBuscar(id,tema?id+':'+tema:''),
       ...(seleccion.length ? {seleccion,tituloSesion:sesion.titulo} : {}),
       marcas:()=> ES.revisionEstudio?.[id]?.hechos || {},
       salir() {
@@ -29772,11 +29952,14 @@ async function riAbrir(id, directo, bloqueId='', auditoria=false) {
           medallasRevisar(r.id); guardar();
         }
         renderAll();
+        busqueda?.volver();
       }
     });
+    return true;
   } catch { toast('No se pudo abrir la revisión. Comprueba tu conexión e inténtalo otra vez.'); }
 }
 for (const el of [agW,euW]) el?.addEventListener('click', e => {
+  if(e.target.closest('[data-buscar-ejercicios]')) return riBuscar();
   const auditoria = e.target.closest('[data-auditar]');
   if (auditoria) return riAbrir(auditoria.dataset.auditar,false,'',true);
   const b = e.target.closest('[data-revisar]');
@@ -29802,7 +29985,7 @@ function renderEstudio() {
 }
 function euWireTab() {
   const W = euW, pintar = () => renderEstudio();
-  W.insertAdjacentHTML('afterbegin', `<button type="button" class="ri-acceso" id="eu-historial">
+  W.insertAdjacentHTML('afterbegin', `${riBotonBuscar()}<button type="button" class="ri-acceso" id="eu-historial">
     <span class="ri-icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg></span>
     <b>Historial de sesiones</b><span aria-hidden="true">›</span></button>${riAcceso()}`);
   W.querySelector('#eu-historial').onclick = () => euHistorial();
@@ -35354,6 +35537,10 @@ let atrasIgnora = false, atrasIgnoraT = 0;
 let atrasToque = false, atrasCW = null, atrasVigiaOn = false;   // 2.15.1 · un toque desde el último recorrido del historial; el vigía de Atrás
 const atrasTiene = () => history.state?.op === 'app';
 function atrasArriba() {
+  for(const tag of ['revision-privada','buscador-ejercicios']){
+    const dialogo=document.querySelector(tag)?.shadowRoot?.querySelector('dialog[open]');
+    if(dialogo) return {k:'material',el:dialogo};
+  }
   if (relPop) return { k: 'relpop' };   // 2.21.7 (R) · el selector de relevancia, encima de todo
   for (let i = atrasPila.length - 1; i >= 0; i--) if (atrasPila[i].open) return { k: 'dialogo', el: atrasPila[i] };
   const d = atrasDialogos.find(x => x.open); if (d) return { k: 'dialogo', el: d };
@@ -35383,6 +35570,10 @@ function atrasSync() {
 // vuelve a Inicio.
 function atrasPaso() {
   const x = atrasArriba();
+  if(x?.k==='material') {
+    if(x.el.dispatchEvent(new Event('cancel',{cancelable:true}))) x.el.close();
+    return;
+  }
   if (x?.el === finanzas) return cerrarFinanzas();
   if (x?.el === sheet && $('#at-volver')) { $('#at-volver').click(); return; }
   if (x?.el === sheet && qaVolver()) return;

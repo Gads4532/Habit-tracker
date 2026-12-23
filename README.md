@@ -2,6 +2,16 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Buscar ejercicios y dictar explicaciones · 2.58.0
+
+En **Estudio → Buscar ejercicios** o **Agenda → Ejercicios**, escribe un tema, el número que aparece en el libro, la referencia de la sección o palabras del enunciado. Por ejemplo, prueba con `7.1 12`, `Bayes 2` o `pág. 365 3`. Puedes combinar materia, tema y estado. Desde un resultado, usa Volver para conservar la consulta y los filtros. La lupa del lector permite buscar dentro de la materia.
+
+El buscador consulta el índice privado de cada curso al abrirlo. Si existe la clave opcional `buscador1` en `estudio_material`, su contenido es un objeto JSON UTF-8 en base64 que asocia cada clave de ejercicio con un fragmento de texto. La búsqueda funciona por tema y número aunque falte ese dato. Los fragmentos pueden tener errores de reconocimiento, especialmente en fórmulas. Consulta la página original para leer el enunciado.
+
+En **Agenda → Revisar**, abre una actividad y elige una respuesta. Usa **Dictar** en la explicación o en el siguiente paso. Cuando aparece el texto puedes corregirlo y guardar. También puedes dictar motivos de hábitos y notas de tareas y bloques. El dictado se añade al final del campo y conserva su forma habitual de guardado.
+
+En Android, usa **Ajustes → Actualizar app** para obtener el reconocimiento de voz del sistema. En la web, la disponibilidad depende del navegador y del permiso del micrófono. Si no está disponible, utiliza el micrófono del teclado. El servicio de voz podría requerir conexión. La app solo recibe texto.
+
 ## Seguimiento de Agenda · 2.57.0
 
 En **Agenda → Revisar** puedes recorrer las actividades de hoy, abrir el historial o elegir cuáles revisar. Al principio se incluyen todas. La elección de un hábito se conserva entre días. Las actividades sin hora se pueden revisar manualmente durante el día.
