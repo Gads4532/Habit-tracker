@@ -1537,7 +1537,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.55.0';
+const APP_VERSION = '2.56.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -2184,6 +2184,28 @@ function suFusion(x, y, dead) {
   }
   return suNorm({ ...g, dias });
 }
+// Las identidades anteriores guardaban únicamente el final de una frase.
+function idnFrase(x) { return x.actua ? x.t : 'Soy una persona que ' + x.t; }
+function idnReferencia(x) { return x.actua ? x.t : 'una persona que ' + x.t; }
+function idnNormal(x) {
+  const actua = typeof x.actua === 'string' ? x.actua.trim().slice(0,1800) : '';
+  if (!actua) return {};
+  const t = String(x.t ?? '').replace(/\s+/g,' ').trim().slice(0,100);
+  return { t,actua,identidadMod:Math.max(0,Number(x.identidadMod)||0) };
+}
+function idnFusion(lista,otra) {
+  // Una confirmación tardía de Notion no puede deshacer una edición de otro dispositivo.
+  const antiguas = new Map((otra || []).map(x=>[x.id,x]));
+  return lista.map(x=>{
+    const y = antiguas.get(x.id);
+    if (!y || !(x.identidadMod || y.identidadMod)) return x;
+    const par = (y.identidadMod || 0) > (x.identidadMod || 0) ? y : x;
+    const recibo = (y.notion?.mod || 0) > (x.notion?.mod || 0) ? y.notion : x.notion;
+    return {...x,...idnNormal(par),...(recibo ? {notion:recibo} : {})};
+  });
+}
+
+
 function normEnfoque(e) {
   e ||= {};
   if (e.avisosEstudio) e.avisosEstudio = avisosEstudioFusion(e.avisosEstudio);
@@ -2317,7 +2339,7 @@ function normEnfoque(e) {
   // 2.13 · Identidad: hasta 6 activas («Soy una persona que …», sin el «Soy una persona que» inicial), área, porqué, orden y archivo;
   // como mucho una recibe los votos de las prácticas de Bienestar. Los vínculos van en `iden` (id de identidad o '') en cada objeto.
   { const AR = ['estudio', 'proyecto', 'laboral', 'social', 'espiritual', 'salud', 'otro'], tx = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().replace(/^soy una persona que\s+/i, '').slice(0, n), fix = x => { if (x && typeof x === 'object' && x.iden !== undefined && (typeof x.iden !== 'string' || x.iden.length > 40)) x.iden = typeof x.iden === 'string' ? x.iden.slice(0, 40) : ''; };
-    e.identidades = (Array.isArray(e.identidades) ? e.identidades : []).filter(x => x && typeof x === 'object').map((x, i) => ({ ...x, id: String(x.id || crypto.randomUUID()).slice(0, 40), t: tx(x.t, 80), area: AR.includes(x.area) ? x.area : 'otro', por: tx(x.por, 160), creado: /^\d{4}-\d\d-\d\d$/.test(x.creado || '') ? x.creado : hoy, orden: Number.isFinite(+x.orden) ? +x.orden : i, archivada: !!x.archivada, bienestar: !!x.bienestar })).filter(x => x.t).slice(0, 100);
+    e.identidades = (Array.isArray(e.identidades) ? e.identidades : []).filter(x => x && typeof x === 'object').map((x, i) => ({ ...x, id: String(x.id || crypto.randomUUID()).slice(0, 40), t: tx(x.t, 80), ...idnNormal(x), area: AR.includes(x.area) ? x.area : 'otro', por: tx(x.por, 160), creado: /^\d{4}-\d\d-\d\d$/.test(x.creado || '') ? x.creado : hoy, orden: Number.isFinite(+x.orden) ? +x.orden : i, archivada: !!x.archivada, bienestar: !!x.bienestar })).filter(x => x.t).slice(0, 100);
     { let b = false; for (const x of e.identidades) { if (x.bienestar && (b || x.archivada)) x.bienestar = false; if (x.bienestar) b = true; } }
     // Migración: el «Soy una persona que…» de la práctica «Afirmar lo que valoro» pasa a ser la primera identidad (id fijo: los dos teléfonos crean la misma).
     if (!e.identidades.length && tx(e.identidad, 80)) e.identidades.push({ id: 'idn-afirmar', t: tx(e.identidad, 80), area: 'otro', por: '', creado: hoy, orden: 0, archivada: false, bienestar: false });
@@ -2850,6 +2872,31 @@ function soloEstudioDia(d) {
 // de la ventana flotante pertenecen exclusivamente a cada teléfono.
 // Revisión. Solo el índice de cursos y la fecha de cada marca viajan con el estado.
 // El libro se solicita página a página en una sesión autenticada.
+// «d» sigue siendo el primer día de práctica válido. La lista conserva también las
+// bajas, para que al sincronizar dos dispositivos no reaparezca un intento retirado.
+function riHistorial(marca) {
+  if (!marca) return [];
+  if (Array.isArray(marca.intentos)) return marca.intentos;
+  return [{id:'inicial',d:marca.d,mod:marca.mod,en:marca.mod}];
+}
+function riUnirIntentos(anterior,nueva) {
+  const mapa = new Map();
+  for (const it of [...riHistorial(anterior),...riHistorial(nueva)]) {
+    if (!it || typeof it.id !== 'string' || !/^[a-zA-Z0-9_-]{1,60}$/.test(it.id) ||
+        !Number.isSafeInteger(it.mod) || it.mod<1 || !Number.isSafeInteger(it.en) || it.en<1 ||
+        !(it.d==='' || (typeof it.d==='string' && /^\d{4}-\d\d-\d\d$/.test(it.d)))) continue;
+    const viejo = mapa.get(it.id);
+    if (!viejo || it.mod>viejo.mod || (it.mod===viejo.mod && it.d<viejo.d))
+      mapa.set(it.id,{id:it.id,en:it.en,mod:it.mod,d:it.d});
+  }
+  const intentos = [...mapa.values()].sort((a,b)=>a.en-b.en || a.id.localeCompare(b.id));
+  const mod = intentos.reduce((ultimo,i)=>Math.max(ultimo,i.mod),0);
+  const d = intentos.reduce((primero,i)=>i.d && (!primero || i.d<primero) ? i.d : primero,'');
+  return {d,mod,intentos,...(nueva.extra || anterior?.extra ? {extra:true} : {})};
+}
+function riIntentosActivos(marca) { return riHistorial(marca).filter(it=>it.d); }
+
+
 function riFusion(a, b) {
   const conjunto = {};
   for (const origen of [b, a]) for (const [k,v] of Object.entries(origen || {})) {
@@ -2859,7 +2906,8 @@ function riFusion(a, b) {
     for (const [id,x] of Object.entries(v.hechos || {})) {
       if (!/^[A-Za-z0-9.]+-\d+$/.test(id) || !Number.isSafeInteger(x?.mod) || x.mod < 1 ||
           !(x.d === '' || /^\d{4}-\d{2}-\d{2}$/.test(x.d))) continue;
-      if (!fichas[id] || x.mod >= fichas[id].mod) fichas[id] = {d:x.d,mod:x.mod,...(x.extra === true ? {extra:true} : {})};
+      const marca = riUnirIntentos(fichas[id],x);
+      if (marca.mod) fichas[id] = marca;
     }
     const guias = Object.fromEntries(Object.entries(ficha.guias || {}).filter(([seccion,n]) =>
       /^[A-Za-z0-9.]+$/.test(seccion) && Number.isSafeInteger(n) && n>0 && n<=10000));
@@ -2993,7 +3041,7 @@ function mergeStates(a, b) {
     sueno: suFusion(eN.sueno, eO.sueno, dead),   /* 2.24.0 (S) */
     profundas: mpFusion(eN.profundas, eO.profundas, dead),
     ...(eN.contFuera || eO.contFuera ? { contFuera: (typeof contFueraFusion === 'function' ? contFueraFusion : window.contFueraFusion)(eN.contFuera, eO.contFuera) } : {}),   /* 2.22.7 (P) */
-    objetivos: byId(eN.objetivos || [], eO.objetivos || []), estudio: estJerFusion(estFusion(eN.estudio, eO.estudio, dead), eN.estudio, eO.estudio), idenManana: eN.idenManana || eO.idenManana || null, identidades: byId(eN.identidades || [], eO.identidades || []), bloquesT: btFusionT(eN.bloquesT, eO.bloquesT, dead), bloquesTBorrar: btFusionTBorrar(eN.bloquesTBorrar, eO.bloquesTBorrar, eN.bloquesT, eO.bloquesT, dead), metas: mtFusion(eN.metas, eO.metas, dead), consistencias: consFusion(eN.consistencias, eO.consistencias, dead), ...(eN.consCategorias || eO.consCategorias ? { consCategorias: consCategoriasFusion(eN.consCategorias, eO.consCategorias, dead) } : {}), consLog: consLogFusion(eN.consLog, eO.consLog, dead), consPreg: [eO.consPreg, eN.consPreg].filter(Boolean).sort().pop() || '', espiritu: espFusion(eN.espiritu, eO.espiritu, dead), agendaHist: { ...(eO.agendaHist || {}), ...(eN.agendaHist || {}) }, noches: { ...(eO.noches || {}), ...(eN.noches || {}) }, presupuestoDia: { ...(eO.presupuestoDia || {}), ...(eN.presupuestoDia || {}) }, pantalla: { ...(eO.pantalla || {}), ...(eN.pantalla || {}) }, compartidas: { ...(eO.compartidas || {}), ...(eN.compartidas || {}) }, configXp: [...new Set([...(eO.configXp || []), ...(eN.configXp || [])])], config: { ...(eO.config || {}), ...(eN.config || {}) }, semanasMeta: { ...(eO.semanasMeta || {}), ...(eN.semanasMeta || {}) },
+    objetivos: byId(eN.objetivos || [], eO.objetivos || []), estudio: estJerFusion(estFusion(eN.estudio, eO.estudio, dead), eN.estudio, eO.estudio), idenManana: eN.idenManana || eO.idenManana || null, identidades: idnFusion(byId(eN.identidades || [], eO.identidades || []), eO.identidades), bloquesT: btFusionT(eN.bloquesT, eO.bloquesT, dead), bloquesTBorrar: btFusionTBorrar(eN.bloquesTBorrar, eO.bloquesTBorrar, eN.bloquesT, eO.bloquesT, dead), metas: mtFusion(eN.metas, eO.metas, dead), consistencias: consFusion(eN.consistencias, eO.consistencias, dead), ...(eN.consCategorias || eO.consCategorias ? { consCategorias: consCategoriasFusion(eN.consCategorias, eO.consCategorias, dead) } : {}), consLog: consLogFusion(eN.consLog, eO.consLog, dead), consPreg: [eO.consPreg, eN.consPreg].filter(Boolean).sort().pop() || '', espiritu: espFusion(eN.espiritu, eO.espiritu, dead), agendaHist: { ...(eO.agendaHist || {}), ...(eN.agendaHist || {}) }, noches: { ...(eO.noches || {}), ...(eN.noches || {}) }, presupuestoDia: { ...(eO.presupuestoDia || {}), ...(eN.presupuestoDia || {}) }, pantalla: { ...(eO.pantalla || {}), ...(eN.pantalla || {}) }, compartidas: { ...(eO.compartidas || {}), ...(eN.compartidas || {}) }, configXp: [...new Set([...(eO.configXp || []), ...(eN.configXp || [])])], config: { ...(eO.config || {}), ...(eN.config || {}) }, semanasMeta: { ...(eO.semanasMeta || {}), ...(eN.semanasMeta || {}) },
     // 2.12 · Avisos: unión de los abiertos, de las sesiones (la que terminó antes manda) y la fecha más reciente desde la que se anotan.
     avisosAbiertos: [...new Map([...(eO.avisosAbiertos || []), ...(eN.avisosAbiertos || [])].map(x => [x.tag + '|' + x.t, x])).values()].sort((x, y) => x.t - y.t).slice(-60),
     enfoqueLog: [...new Map([...(eO.enfoqueLog || []), ...(eN.enfoqueLog || [])].sort((x, y) => y.b - x.b).map(x => [x.a, x])).values()].sort((x, y) => x.a - y.a).slice(-12),
@@ -5585,7 +5633,7 @@ new MutationObserver(() => {
     const pre = window.idn?.pre;
     if (pre && typeof pre === 'object') {
       sel = typeof pre.iden === 'string' ? pre.iden : '';
-      const i = jdHtLista().find(x => x.id === sel), txt = typeof pre.identidad === 'string' ? pre.identidad.trim() : (i ? `Soy una persona que ${i.t.trim()}` : '');
+      const i = jdHtLista().find(x => x.id === sel), txt = typeof pre.identidad === 'string' ? pre.identidad.trim() : (i ? idnFrase(i) : '');
       if (txt && f.elements.identidad && !f.elements.identidad.value.trim()) f.elements.identidad.value = txt.slice(0, 120);
       jdHt.tocado = true;
     }
@@ -5601,7 +5649,7 @@ document.getElementById('form').addEventListener('click', e => {
   if (f.elements.iden) f.elements.iden.value = i ? id : '';
   jdHt.tocado = true;
   document.querySelectorAll('#hb-iden .chip').forEach(c => { const on = c === b; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
-  if (i && f.elements.identidad && !f.elements.identidad.value.trim()) f.elements.identidad.value = `Soy una persona que ${i.t.trim()}`.slice(0, 120);
+  if (i && f.elements.identidad && !f.elements.identidad.value.trim()) f.elements.identidad.value = idnFrase(i).slice(0, 120);
 });
 // Mientras no toques los chips, el nombre propone una identidad (por área o palabras).
 document.getElementById('form').addEventListener('input', e => {
@@ -5613,7 +5661,7 @@ document.getElementById('form').addEventListener('input', e => {
 function jdCeleLinea(h) {
   try {
     const id = typeof h?.iden === 'string' ? h.iden : '', i = id ? jdHtLista().find(x => x.id === id) : null;
-    if (i) { const n = jdHtNum(window.idn?.votosSemana?.(i.id)); return `+1 voto · una persona que ${esc(i.t.trim())}${n > 0 ? ` · ${n} esta semana` : ''}`; }
+    if (i) { const n = jdHtNum(window.idn?.votosSemana?.(i.id)); return `+1 voto · ${esc(idnReferencia(i))}${n > 0 ? ` · ${n} esta semana` : ''}`; }
   } catch {}
   return `+1 voto · ${esc(h.identidad)}`;
 }
@@ -5637,6 +5685,9 @@ function spNormal(p) {
     ...(p.guia > 0 ? { guia:Math.min(claves.length, Math.round(p.guia)) } : {}) } };
 }
 function spRuta(r) { return r?.plan?.some(b => b.preparada); }
+function spPrevias(x) {
+  return Array.isArray(x.previas) ? {previas:[...new Set(x.previas.filter(k=>typeof k==='string' && /^[a-zA-Z0-9.]{1,24}-\d{1,5}$/.test(k)))].slice(0,1000)} : {};
+}
 function spClaves(p) { return p.claves.slice(0, p.cantidad); }
 function spCarga(p) {
   return (p.guia && p.cantidad >= p.guia ? '1 guía · ' : '') + p.cantidad + (p.cantidad === 1 ? ' ejercicio' : ' ejercicios');
@@ -5671,7 +5722,7 @@ function estNorm(x) {
     const plan0 = A(r.plan).filter(b => b && typeof b === 'object').map(b => ({ ...spNormal(b.preparada), id: ID(b.id, 80), d: F(b.d), h: H(b.h), min: N(b.min, 25, 1, 720), tema: typeof b.tema === 'string' && temaIds.has(b.tema) ? b.tema : '', tipo: TIPOS.includes(b.tipo) ? b.tipo : 'estudio', ej: Z(b.ej, 10000), t: S(b.t, 100), ...(b.hFija === true && H(b.h) ? { hFija: true } : {}), ...(Z(b.sn, 2000) > 0 ? { sn: Z(b.sn, 2000) } : {}) })).filter(b => b.d);   // 2.22.5 (R) · sn: el número de la sesión
     // hechos: también con claves que ya no están en el plan (registro), acotados a 400 por ruta (se quedan los más recientes).
     const hIn = O(r.hechos), hk = Object.keys(hIn).filter(k => hIn[k] && typeof hIn[k] === 'object').map(k => [k.slice(0, 80), hIn[k]]).sort((a, b) => Z(b[1].en) - Z(a[1].en)).slice(0, 1600);   // 2.17.1 (D) · 1600, como el plan
-    const hechos = {}; for (const [k, v] of hk) hechos[k] = { ...(v.cantidad != null ? { cantidad:Z(v.cantidad,10000) } : {}), en: Z(v.en), min: Z(v.min, 1440), ej: Z(v.ej, 10000), nota: T(v.nota, 200), ...(Z(v.mod) ? { mod: Z(v.mod) } : {}) };   // 2.21.7 (E) · mod: cuándo se cambió lo anotado
+    const hechos = {}; for (const [k, v] of hk) hechos[k] = { ...(v.cantidad != null ? { cantidad:Z(v.cantidad,10000),...spPrevias(v) } : {}), en: Z(v.en), min: Z(v.min, 1440), ej: Z(v.ej, 10000), nota: T(v.nota, 200), ...(Z(v.mod) ? { mod: Z(v.mod) } : {}) };   // 2.21.7 (E) · mod: cuándo se cambió lo anotado
     // 2.17.1 (D) · deshechos = { id: ms }: el bloque se desmarcó a esa hora; un hecho anotado antes (o a la vez) no cuenta. Si el hecho es
     // posterior, la marca ya no hace falta. Como mucho 400, las más recientes.
     const deshechos = {}; for (const [k, v] of Object.entries(O(r.deshechos)).map(([k, v]) => [k.slice(0, 80), Z(v)]).filter(([k, v]) => v > 0 && !(hechos[k] && hechos[k].en > v)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 400)) { deshechos[k] = v; delete hechos[k]; }
@@ -5692,7 +5743,7 @@ function estNorm(x) {
     return { id: ID(r.id), area: S(r.area, 20) || 'estudio', materia: SID(r.materia), nombre: S(r.nombre, 80), tipo: r.tipo === 'examen' ? 'examen' : 'examen', fecha: F(r.fecha), hora: H(r.hora), examenMin: N(r.examenMin,60,1,720), lugar: S(r.lugar, 60), temas,
       config: { diasAntes: N(c.diasAntes, 14, 1, 60), minDia: N(c.minDia, cfg.minDia, 15, 480), porDia, horaPref: H(c.horaPref) || cfg.horaPref, bloqueMin: EST_BLOQUES_MIN.includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia: N(c.ejDia, 0, 0, 200), unidadEj: SID(c.unidadEj).trim(), vispera: VISP.includes(c.vispera) ? c.vispera : cfg.vispera, repasos: typeof c.repasos === 'boolean' ? c.repasos : cfg.repasos },
       plan, hechos, deshechos, pendientes,
-      sesiones: A(r.sesiones).filter(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && F(x.d) && (Z(x.min, 1440) > 0 || Z(x.ej, 10000) > 0 || (x.preparadaId && Z(x.cantidad,10000)>0))).map(x => ({ ...(typeof x.preparadaId === 'string' && x.preparadaId ? { preparadaId:x.preparadaId.slice(0,80), cantidad:Z(x.cantidad,10000) } : {}), id: x.id.slice(0, 40), d: F(x.d), min: Z(x.min, 1440), ej: Z(x.ej, 10000), tema: typeof x.tema === 'string' && temaIds.has(x.tema) ? x.tema : '', en: Z(x.en), mod: Z(x.mod) })).filter((x, i, L) => L.findIndex(y => y.id === x.id) === i).slice(-300),   // 2.21.7 (E) · estudio anotado aparte
+      sesiones: A(r.sesiones).filter(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && F(x.d) && (Z(x.min, 1440) > 0 || Z(x.ej, 10000) > 0 || (x.preparadaId && Z(x.cantidad,10000)>0))).map(x => ({ ...(typeof x.preparadaId === 'string' && x.preparadaId ? { preparadaId:x.preparadaId.slice(0,80), cantidad:Z(x.cantidad,10000),...spPrevias(x) } : {}), id: x.id.slice(0, 40), d: F(x.d), min: Z(x.min, 1440), ej: Z(x.ej, 10000), tema: typeof x.tema === 'string' && temaIds.has(x.tema) ? x.tema : '', en: Z(x.en), mod: Z(x.mod) })).filter((x, i, L) => L.findIndex(y => y.id === x.id) === i).slice(-300),   // 2.21.7 (E) · estudio anotado aparte
       iden: SID(r.iden), obj: SID(r.obj), habito: SID(r.habito), notion, gcal,
       aviso: r.aviso && typeof r.aviso === 'object' && +r.aviso.faltan > 0 && +r.aviso.faltan <= 1440 ? { faltan: Math.round(+r.aviso.faltan) } : null,
       resultado: r.resultado && typeof r.resultado === 'object' && T(r.resultado.nota, 200) ? { nota: T(r.resultado.nota, 200), en: Z(r.resultado.en) } : null,
@@ -8923,6 +8974,12 @@ const HORA12_CSS = `
   .hora12[role=group] > select:disabled { opacity:.55; cursor:default; }
 `;
 const ENFOQUE_CSS = `
+  button.ri-auditar {display:flex;align-items:center;justify-content:space-between;gap:8px;
+    color:var(--text);background:transparent;font-size:.88rem;font-weight:600;min-height:44px;
+    width:100%;margin:-10px 0 12px;padding:8px 14px;text-align:left;border:0;border-radius:12px}
+  button.ri-auditar span+span {font-weight:500;color:var(--muted)}
+  .ae-plan button.ri-auditar {margin:0}
+  button.ri-auditar:hover {background:var(--soft)}
   .sp-controles {padding:0 14px 8px}
   .sp-controles>div {display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
   .sp-controles button,.sp-lista {min-height:44px;font-size:.92rem;white-space:normal}
@@ -25878,14 +25935,15 @@ const idnActivas = () => idnTodas().filter(x => !x.archivada).sort((a, b) => ((+
 const idnPor = id => id ? idnActivas().find(x => x.id === id) || null : null;
 const idnViva = id => idnTodas().find(x => x.id === id) || null;   // 2.13 · la viva por id: state puede cambiar (nube) con la hoja abierta
 const idnDe = x => x && typeof x === 'object' ? idnPor(x.iden) : null;
-const idnEtiqueta = x => { const i = typeof x === 'string' ? idnPor(x) : x; return i && i.t ? `una persona que ${i.t}` : ''; };
+const idnEtiqueta = x => { const i = typeof x === 'string' ? idnPor(x) : x; return i && i.t ? idnReferencia(i) : ''; };
 const idnLunes = () => { const d = new Date(); return dayKey(addDays(d, -((d.getDay() + 6) % 7))); };
 const idnDia = n => dayKey(addDays(new Date(), n));
 function idnNueva(d = {}) {
-  const t = idnTxt(d.t, 80); if (!t) return null;
+  const t = d.actua ? idnNormal(d).t : idnTxt(d.t,80); if (!t) return null;
   const area = IDN_AREAS[d.area] ? d.area : 'otro', por = idnTxt(d.por, 160);
   const x = { id: crypto.randomUUID(), t, area, por, creado: today(), orden: idnTodas().reduce((m, i) => Math.max(m, +i.orden || 0), -1) + 1, archivada: false, bienestar: false };
   if (!Array.isArray(ES.identidades)) ES.identidades = [];
+  if (d.actua) Object.assign(x,idnNormal({...d,identidadMod:Date.now()}));
   ES.identidades.push(x); return x;
 }
 function idnArchivar(id, archivar = true) {
@@ -26012,7 +26070,7 @@ function idnPlantillasArranque(n = 3) {
 let idnPreT = 0;
 function idnPre(id) {
   const I = idnPor(id); if (!I) { delete window.idn.pre; return; }
-  window.idn.pre = { iden: I.id, t: I.t, identidad: `Soy una persona que ${I.t}`, en: Date.now() };
+  window.idn.pre = { iden: I.id, t: I.t, identidad: idnFrase(I), en: Date.now() };
   clearTimeout(idnPreT); idnPreT = setTimeout(() => { if (window.idn.pre?.iden === I.id) delete window.idn.pre; }, 10 * 60000);
 }
 // Al cerrarse la hoja (o el diálogo del hábito o de la tarea) se vuelve a donde se estaba: a la ficha o al paso del arranque.
@@ -26024,6 +26082,16 @@ const idHost = document.getElementById('view-identidad');
 const idR = idHost.attachShadow({ mode: 'open' });
 // Estilos propios: en la pestaña (su shadow root) y en las hojas (el de los overlays, que solo trae ENFOQUE_CSS).
 const IDN_CSS = `
+  .idn-card .top b,.idn-acciones,.idn-card .meta {overflow-wrap:anywhere}
+  .idn-acciones {background:var(--soft);border-radius:12px;padding:12px 14px;margin:12px 0}
+  .idn-acciones b {font-size:.82rem;color:var(--muted)}
+  .idn-acciones p {white-space:pre-wrap;line-height:1.45;margin:4px 0 0}
+  [data-idn-estado] .link {display:inline-flex;align-items:center;min-height:42px}
+  .idn-intro {padding:18px;border:1px solid var(--line);border-radius:16px;margin:16px 0;background:var(--card)}
+  .idn-intro h3 {margin:0 0 8px}
+  .idn-intro .primary {width:100%;margin-top:12px;min-height:44px}
+  .idn-guia {margin:12px 0 30px}
+  .idn-guia summary {padding:12px 0;cursor:pointer}
   .idn-hoy { background: var(--soft); border-radius: 16px; padding: 12px 14px 14px; margin: 0 0 16px; }
   .idn-hoy .link { text-align: left; }
   .idn-hoy .k, .idn-k { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
@@ -26049,16 +26117,187 @@ const idStyle = document.createElement('style'); idStyle.textContent = ENFOQUE_C
 const idW = document.createElement('div'); idW.className = 'enf'; idR.append(idStyle, idW);
 const IDN_PIE = '<p class="meta idn-pie"><b>Por qué funciona.</b> Contar lo que haces como votos es una forma de verte; lo que mueve es el plan y la señal (Lally et al., 2010). Las metas que encajan con lo que valoras se sostienen más (Sheldon y Elliot, 1999).</p>';
 const IDN_ATAJOS = [['habitos', 'Hábitos'], ['objetivos', 'Objetivos'], ['proyectos', 'Proyectos'], ['iniciativas', 'Iniciativas'], ['bienestar', 'Bienestar'], ['anadir', 'Añadir…']];
+// Identidad comparte la conexión y la cola de Notion. Solo las dos respuestas
+// guardadas en el editor se exportan, junto a la clave estable de la fila.
+const IDN_TITULO = 'Cómo me identifico', IDN_CONDUCTA = 'Cómo actúa esa persona', IDN_CLAVE = 'ID de la app';
+const idnEnCurso = new Map(), idnErrores = new Map();
+const idnRef = id => (auth?.uid || '') + ':' + id;
+const idnOrigen = () => ntClaveDestino(ntCfg().diario?.id || ntCfg().raiz?.id);
+const idnClaveNt = x => ntaK('identidad:' + x.id,idnOrigen());
+const idnListaNt = x => !!(x?.t && x.actua && x.identidadMod > 0);
+const idnAlDia = x => idnListaNt(x) && !!x.notion?.id && x.notion.mod === x.identidadMod;
+function idnEstadoNt(x) {
+  if (!idnListaNt(x)) return '';
+  const clave = idnRef(x.id), error = idnErrores.get(clave);
+  if (idnEnCurso.has(clave)) return '<span>Enviando a Notion…</span>';
+  if (idnAlDia(x)) {
+    const url = ntAbrir({id:x.notion.id});
+    return url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Abrir en Notion ↗</a>` : 'Guardada en Notion';
+  }
+  return `<span>${esc(error || 'Pendiente de enviar a Notion')}</span>
+    <button class="link" type="button" data-idn-reintento="${esc(x.id)}">${!ntCfg().token ? 'Conectar Notion' : error ? 'Reintentar' : 'Enviar a Notion'}</button>`;
+}
+function idnEstadoHtml(x) {
+  return `<div class="meta" role="status" data-idn-estado="${esc(x.id)}">${idnEstadoNt(x)}</div>`;
+}
+function idnPintarEstado(id) {
+  const x = idnViva(id); if (!x) return;
+  for (const root of [idW, $('#sheet-body')]) for (const el of root?.querySelectorAll('[data-idn-estado]') || []) {
+    if (el.dataset.idnEstado === id) el.innerHTML = idnEstadoNt(x);
+  }
+}
+// La base está junto a Journaling. Comprobar el padre y las propiedades evita
+// enviar respuestas personales a una página homónima de otro lugar del espacio.
+async function idnBaseNotion(vigente) {
+  const cfg = ntCfg(), diario = cfg.diario;
+  let padre = cfg.raiz?.id;
+  if (diario?.id) {
+    const ref = await notion((diario.db === false ? 'pages/' : 'databases/') + diario.id);
+    vigente();
+    if (ref.archived || ref.in_trash) throw new Error('Revisa el acceso a Journaling en Notion.');
+    padre = ref.parent?.page_id || padre;
+  }
+  if (!padre) throw new Error('Revisa el destino de Journaling en Conexiones.');
+  const candidatos = new Set();
+  for await (const h of ntListarCompleto(cursor=>{
+    vigente();
+    return notion('blocks/'+padre+'/children?page_size=100'+(cursor?'&start_cursor='+encodeURIComponent(cursor):''));
+  })) {
+    if (!h.archived && !h.in_trash && h.type === 'child_database' && ntNorm(h.child_database?.title) === 'identidad') candidatos.add(h.id);
+  }
+  vigente();
+  if (candidatos.size !== 1) throw new Error(candidatos.size ? 'Hay dos bases llamadas Identidad en Notion. Revisa sus nombres.' : 'Comprueba que la app tenga acceso a la base Identidad junto a Journaling.');
+  const db = await notion('databases/'+[...candidatos][0]);
+  vigente();
+  const campos = db.properties;
+  if (db.archived || db.in_trash || !ntMismo(db.parent?.page_id,padre) ||
+      campos?.[IDN_TITULO]?.type !== 'title' || campos?.[IDN_CONDUCTA]?.type !== 'rich_text' || campos?.[IDN_CLAVE]?.type !== 'rich_text') {
+    throw new Error('Revisa las columnas de la base Identidad en Notion.');
+  }
+  return db.id;
+}
+async function idnSubir(uid,id) {
+  ntSesion(uid);
+  if (!ntCfg().token) await ntCuentaRestaurar();
+  ntSesion(uid);
+  if (!ntCfg().token) throw new Error('Guardada en la app. Conecta Notion para enviarla.');
+  const origen = idnOrigen();
+  const vigente = () => {
+    ntSesion(uid);
+    if (!origen || idnOrigen() !== origen || !ntCfg().token) throw new Error('Revisa la conexión y la ubicación de Journaling en Notion.');
+    const x = idnViva(id);
+    if (!idnListaNt(x)) throw new Error('Vuelve a abrir la identidad.');
+    return x;
+  };
+  return ntConTurnoOrganizar(uid,async renovar=>{
+    const actual = vigente();
+    if (idnAlDia(actual)) return actual.notion;
+    const db = await idnBaseNotion(vigente);
+    const previo = vigente().notion;
+    if (previo?.base && !ntMismo(previo.base,db)) throw new Error('Cambió la base de Identidad. Revisa la conexión antes de actualizarla.');
+    // Leer incluso después de una respuesta perdida. Un fallo de lectura nunca
+    // se interpreta como una fila inexistente.
+    const filas = [];
+    for await (const fila of ntListarCompleto(cursor=>{
+      vigente();
+      return notion('databases/'+db+'/query','POST',{filter:{property:IDN_CLAVE,rich_text:{equals:id}},
+        page_size:2,...(cursor ? {start_cursor:cursor} : {})},true);
+    })) {
+      if (fila.archived || fila.in_trash) continue;
+      filas.push(fila);
+      if (filas.length > 1) throw new Error('Hay más de una fila con esta identidad en Notion.');
+    }
+    const fila = filas[0];
+    if (previo?.id && !ntMismo(previo.id,fila?.id)) throw new Error('No se encontró la fila original. Comprueba su acceso y el ID de la app.');
+    await renovar();
+    const x = vigente(), mod = x.identidadMod;
+    const properties = {
+      [IDN_TITULO]:{title:ntRt(x.t)}, [IDN_CONDUCTA]:{rich_text:ntRt(x.actua)}, [IDN_CLAVE]:{rich_text:ntRt(id)}
+    };
+    const pagina = fila ? await notion('pages/'+fila.id,'PATCH',{properties},true)
+      : await notion('pages','POST',{parent:{database_id:db},properties});
+    const viva = vigente();
+    if (!pagina?.id || (fila && !ntMismo(pagina.id,fila.id))) throw new Error('Notion aún no confirmó el envío.');
+    const recibo = {id:pagina.id,base:db,mod,en:Date.now()};
+    if ((viva.notion?.mod || 0) <= mod) {
+      viva.notion = recibo;
+      ntaMarcar(idnClaveNt(viva),{id:recibo.id,url:ntAbrir(recibo),h:String(mod)});
+      guardar();
+    }
+    return {...recibo,nuevo:!fila};
+  });
+}
+function idnEnviar(id) {
+  const uid = auth?.uid, clave = idnRef(id);
+  if (idnEnCurso.has(clave)) return idnEnCurso.get(clave);
+  const x = idnViva(id);
+  if (!uid || !idnListaNt(x) || idnAlDia(x)) return Promise.resolve(x?.notion);
+  idnErrores.delete(clave);
+  const tarea = idnSubir(uid,id).catch(e=>{
+    if (auth?.uid === uid) idnErrores.set(clave, 'Pendiente de envío. '+ntaMotivo(e));
+    throw e;
+  }).finally(()=>{
+    idnEnCurso.delete(clave);
+    if (auth?.uid !== uid) return;
+    idnPintarEstado(id);
+    const actual = idnViva(id);
+    if (!idnErrores.has(clave) && idnListaNt(actual) && !idnAlDia(actual)) idnProgramar(actual);
+  });
+  idnEnCurso.set(clave,tarea); idnPintarEstado(id);
+  return tarea;
+}
+function idnProgramar(x) {
+  if (auth?.uid && navigator.onLine !== false && ntaOn('identidad')) idnEnviar(x.id).catch(()=>{});
+}
+function idnReintentar(e) {
+  const btn = e.target.closest('[data-idn-reintento]');
+  if (!btn) return;
+  if (!ntCfg().token) { ntPanel(); return; }
+  idnEnviar(btn.dataset.idnReintento).catch(()=>{});
+}
+idW.addEventListener('click',idnReintentar);
+$('#sheet-body').addEventListener('click',idnReintentar);
+
+function idnCampos(p,x={}) {
+  const frase = x.t ? idnFrase(x) : '';
+  return `<div class="field"><label for="${p}-t">${IDN_TITULO}</label>
+    <input id="${p}-t" maxlength="100" required placeholder="Soy un estudiante constante" value="${esc(frase)}"></div>
+    <div class="field"><label for="${p}-actua">${IDN_CONDUCTA}</label>
+    <textarea id="${p}-actua" rows="4" required maxlength="1800" style="resize:vertical;min-height:110px"
+      placeholder="Estudia a la hora prevista, deja el teléfono lejos y revisa sus errores.">${esc(x.actua || '')}</textarea></div>
+    <p class="meta">${ntaOn('identidad') ? 'Al guardar, estas dos respuestas se envían a Identidad en Notion.' : 'El envío automático está desactivado. Puedes enviarla a Notion después de guardar.'}</p>
+    ${x.id ? idnEstadoHtml(x) : ''}`;
+}
+function idnLeerPar(p) {
+  const titulo = $('#'+p+'-t'), acciones = $('#'+p+'-actua');
+  const t = titulo.value.replace(/\s+/g,' ').trim(), actua = acciones.value.trim();
+  if (!t || !actua) {
+    const campo = t ? acciones : titulo;
+    campo.focus(); toast(t ? 'Describe cómo actúa esa persona.' : 'Escribe cómo te identificas.'); return null;
+  }
+  return {t,actua};
+}
+function idnPresentacion(x) {
+  if (!x.actua) return '<p class="meta">Completa cómo actúa esta persona para enviarla a Notion.</p>';
+  return `<div class="idn-acciones"><b>${IDN_CONDUCTA}</b><p>${esc(x.actua)}</p></div>${idnEstadoHtml(x)}`;
+}
+function idnNombreNuevo(i) {
+  return `<div class="top"><b>${esc(idnFrase(i))}</b><span class="tag">${esc(IDN_AREAS[i.area] || 'Otro')}</span></div>
+    ${idnPresentacion(i)}`;
+}
+
+
 function renderIdentidad() {
   const L = idnActivas(), arch = idnTodas().filter(x => x.archivada), t = today();
   if (vacActiva()) {
     const proposito = rfUltimo('proposito', x => !!rfPropTxt(x.r.frase)) || rfUltimo('proposito', () => true);
-    const tarjeta = i => `<button class="row" data-ver="${esc(i.id)}"><span class="t"><div>Soy una persona que ${esc(i.t)}</div><small>${esc([IDN_AREAS[i.area] || 'Otro', i.por].filter(Boolean).join(' · '))}</small></span><span class="tag">Editar</span></button>`;
+    const tarjeta = i => `<section class="idn-card">${idnNombreNuevo(i)}
+      <button class="link" data-ver="${esc(i.id)}">Editar identidad</button></section>`;
     idW.innerHTML = `<h2 style="margin-top:0">Quién quieres ser</h2>
       ${window.rfPropositoHtml?.() || ''}
       <button type="button" class="link" id="idn-proposito">${proposito ? 'Revisar mi propósito' : 'Escribir mi propósito'}</button>
       <h3>Mis identidades</h3>
-      ${L.length ? `<div class="rows">${L.map(tarjeta).join('')}</div>` : '<p class="empty">¿Cómo te gustaría describirte? Empieza con «Soy una persona que…».</p>'}
+      ${L.length ? `<div class="rows">${L.map(tarjeta).join('')}</div>` : '<p class="empty">Describe cómo te identificas y cómo actúa esa persona.</p>'}
       <button type="button" class="outline" id="idn-nueva">Nueva identidad</button>
       ${arch.length ? `<h3>Archivadas</h3><div class="rows">${arch.map(tarjeta).join('')}</div>` : ''}`;
     idW.querySelector('#idn-nueva').onclick = () => idnCrear();
@@ -26069,9 +26308,14 @@ function renderIdentidad() {
   const cab = '<h2 style="margin-top:0">Quién quieres ser</h2><p class="note">Cada cosa que haces es un voto por una de estas personas.</p>' + (window.rfPropositoHtml?.() || '');   // 2.22.1 (R) · tu propósito, de Reflexiones
   if (!idnTodas().length) {
     const pl = idnPlantillasArranque(3);
-    idW.innerHTML = `${cab}<div class="idn-card"><div class="top"><b>¿Quién quieres ser?</b></div><p class="meta">Tres para empezar, según tus hábitos. Después las cambias o añades otras.</p>
+    idW.innerHTML = `${cab}<section class="idn-intro"><h3>Mi identidad</h3>
+      <p>¿Cómo me identifico? ¿Cómo actúa esa persona?</p>
+      <p class="meta">Escribe una identidad y las acciones que la reflejan. Puedes revisarla en Notion.</p>
+      <button type="button" class="primary" id="idn-nueva">Nueva identidad</button></section>
+      <details class="idn-guia"><summary>Explorar sugerencias de mis hábitos</summary><div class="idn-card"><p class="meta">Tres para empezar, según tus hábitos. Después las cambias o añades otras.</p>
       <div class="rows" style="margin-top:8px">${pl.map(p => `<div class="row" style="padding:9px 0"><span class="dot"></span><span class="t"><div>Soy una persona que ${esc(p[1])}</div><small>${esc(IDN_AREAS[p[0]])}</small></span></div>`).join('')}</div>
-      <div class="actions"><button class="primary" id="idn-empezar">Empezar</button></div></div>${IDN_PIE}`;
+      <div class="actions"><button class="primary" id="idn-empezar">Empezar</button></div></div></details>${IDN_PIE}`;
+    idW.querySelector('#idn-nueva').onclick = () => idnCrear();
     idW.querySelector('#idn-empezar').onclick = () => idnEmpezar(1, pl);
     return;
   }
@@ -26081,17 +26325,17 @@ function renderIdentidad() {
   const organizado = ES.agendaHoy?.fecha === t && +ES.agendaHoy.organizado > 0;
   const card = i => { const v = n(i.id), u = ult(i.id), que = idnVinculos(i.id).slice(0, 4);
     return `<div class="idn-card" data-id="${esc(i.id)}">
-      <div class="top"><b>Soy una persona que ${esc(i.t)}</b><span class="tag">${esc(IDN_AREAS[i.area] || 'Otro')}</span></div>
+      ${idnNombreNuevo(i)}
       <p class="meta">Esta semana: ${v} ${v === 1 ? 'voto' : 'votos'}${!v && hayVotos ? ' · Sin votos esta semana' : ''} · ${u ? `Último voto: ${esc(fmtFecha(u))}` : 'Aún sin votos'}</p>
-      <p class="meta">${que.length ? `Vota por ella: ${que.map(esc).join(' · ')}` : 'Nada vinculado todavía: en «Ver todo» eliges qué vota por ella.'}</p>
+      <p class="meta">${que.length ? `Vota por ella: ${que.map(esc).join(' · ')}` : 'Vincula tus hábitos desde «Editar identidad».'}</p>
       <div class="chips idn-atajos">${IDN_ATAJOS.map(([k, n]) => `<button class="chip" data-atajo="${k}" data-id="${esc(i.id)}">${n}</button>`).join('')}</div>
-      <div class="row-b"><button class="primary" data-voto="${esc(i.id)}">Un voto ahora</button><button class="link" data-ver="${esc(i.id)}">Ver todo</button></div>
+      <div class="row-b"><button class="primary" data-voto="${esc(i.id)}">Un voto ahora</button><button class="link" data-ver="${esc(i.id)}">Editar identidad</button></div>
     </div>`; };
   idW.innerHTML = `${cab}
-    ${L.length ? `<div class="idn-hoy"><p class="k">Hoy, desde quién quieres ser</p><div class="row-b"><button class="primary" id="idn-org">${organizado ? 'Ver mi agenda' : 'Organizar mi día'}</button>${olv ? `<button class="link" id="idn-voto-olv" data-voto="${esc(olv.id)}">Un voto ahora · una persona que ${esc(olv.t)}</button>` : ''}</div></div>` : '<p class="note">Todas tus identidades están archivadas. Reactiva una o crea otra.</p>'}
+    ${L.length ? `<div class="idn-hoy"><p class="k">Hoy, desde quién quieres ser</p><div class="row-b"><button class="primary" id="idn-org">${organizado ? 'Ver mi agenda' : 'Organizar mi día'}</button>${olv ? `<button class="link" id="idn-voto-olv" data-voto="${esc(olv.id)}">Un voto ahora · ${esc(idnReferencia(olv))}</button>` : ''}</div></div>` : '<p class="note">Todas tus identidades están archivadas. Reactiva una o crea otra.</p>'}
     ${L.slice(0, 6).map(card).join('')}
     <p class="more">${L.length < 6 ? '<button class="link" id="idn-nueva">+ Nueva identidad</button>' : '<span>Seis activas: archiva una para añadir otra.</span>'} · <button class="link" id="idn-base">Volver a empezar desde la base</button></p>
-    ${arch.length ? `<h3>Archivadas</h3><div class="rows">${arch.slice(0, 20).map(i => `<div class="row" style="padding:9px 0"><span class="dot" style="--c:var(--empty)"></span><span class="t"><div>Soy una persona que ${esc(i.t)}</div><small>${esc(IDN_AREAS[i.area] || 'Otro')} · no cuenta votos</small></span><button class="link" data-react="${esc(i.id)}">Reactivar</button></div>`).join('')}</div>` : ''}
+    ${arch.length ? `<h3>Archivadas</h3><div class="rows">${arch.slice(0, 20).map(i => `<div class="row" style="padding:9px 0"><span class="dot" style="--c:var(--empty)"></span><span class="t"><div>${esc(idnFrase(i))}</div><small>${esc(IDN_AREAS[i.area] || 'Otro')} · no cuenta votos</small></span><button class="link" data-react="${esc(i.id)}">Reactivar</button></div>`).join('')}</div>` : ''}
     ${IDN_PIE}`;
   idW.querySelector('#idn-org')?.addEventListener('click', () => { if (vacActiva()) return; if (organizado) irA('agenda'); else organizarDia(1); });
   idW.querySelector('#idn-nueva')?.addEventListener('click', () => idnCrear());
@@ -26144,7 +26388,7 @@ function idnVotoAhora(id) {
   if (vacActiva()) return;
   const I = idnPor(id); if (!I) return;
   const p = idnProponer(id);
-  showSheet(`<h2>Un voto por una persona que ${esc(I.t)}</h2>
+  showSheet(`<h2>Un voto por ${esc(idnReferencia(I))}</h2>
     ${p ? `<p class="meta" style="margin:0 0 4px">${p.tipo === 'habito' ? 'Dos minutos bastan para que cuente.' : 'Lo más a mano que vota por ella.'}</p><button class="primary wide" id="idv-go" style="padding:18px 22px;font-size:1.1rem;margin:10px 0 6px">${esc(p.t)}</button><p class="meta" style="text-align:center;margin:0">${esc(p.sub)}</p>`
       : '<p class="note">Nada vinculado todavía. En «Ver todo» eliges qué hábito, objetivo, proyecto o iniciativa vota por ella.</p>'}
     <div class="actions">${p?.marcar ? '<button class="link" id="idv-hecho">Ya lo hice: marcarlo</button>' : ''}<button class="link" id="idv-ficha">Ver todo</button><button class="link" id="idv-x">Ahora no</button></div>`);
@@ -26157,7 +26401,7 @@ function idnVotoAhora(id) {
 function idnAnadir(id, volver = null) {
   if (vacActiva()) return;
   const I = idnPor(id); if (!I) return;
-  showSheet(`<h2>Añadir algo que vote por una persona que ${esc(I.t)}</h2>
+  showSheet(`<h2>Añadir algo que vote por ${esc(idnReferencia(I))}</h2>
     <div class="rows">${[['habito', 'Nuevo hábito', 'Con «Soy una persona que …» ya puesto'], ['objetivo', 'Nuevo objetivo', 'SMART, con número y fecha'], ['proyecto', 'Nuevo proyecto', 'Con el método WOOP'], ['iniciativa', 'Nueva iniciativa', 'Para las 5 de cada día'], ['tarea', 'Nueva tarea', 'Una cosa concreta, con fecha si quieres']].map(([k, n, s]) => `<button class="row" data-add="${k}"><span class="dot"></span><span class="t"><div>${n}</div><small>${s}</small></span><span class="tag">›</span></button>`).join('')}</div>
     <div id="ida-tarea" hidden style="margin-top:14px"><div class="field"><label>Qué (verbo + qué)</label><input id="ida-tt" maxlength="100" placeholder="Enviar la propuesta a Luis"></div><div class="field"><label>Fecha (opcional)</label><input id="ida-tf" type="date"></div><div class="actions" style="margin-top:6px"><button class="primary" id="ida-tok">Crear tarea</button></div></div>
     <div class="actions"><button class="link" id="ida-x">${volver ? 'Volver' : 'Cerrar'}</button></div>`);
@@ -26178,7 +26422,7 @@ function idnNuevo(k, id, volver = null) {
     const abrir = () => {
       if (vacActiva()) return;
       closeSheet(); irA('hoy'); openForm();
-      const inp = document.querySelector('#form')?.elements?.identidad; if (inp && !inp.value) inp.value = `Soy una persona que ${I.t}`;
+      const inp = document.querySelector('#form')?.elements?.identidad; if (inp && !inp.value) inp.value = idnFrase(I);
       if (volver) idnTrasDialogo('#form-dialog', volver);
     };
     if (!window.enfNoEstrenar?.(abrir)) abrir();
@@ -26204,9 +26448,9 @@ function idnFicha(id) {
   const fila = (tipo, oid, t, sub, on) => `<label class="idn-check"><input type="checkbox" data-vinc="${tipo}|${esc(oid)}" ${on ? 'checked' : ''}><span class="t"><div>${esc(t)}</div>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
   const H = (s.habits || []).filter(h => !h.rutina).slice(0, 40), O = (ES.objetivos || []).filter(o => !o.hecho).slice(0, 20), P = (ES.proyectos || []).slice(0, 20);
   const C = Object.keys(IDN_INI).flatMap(k => (ES.catalogoIni?.[k] || []).filter(x => x && x.t).map(x => [k, x])).slice(0, 40);
-  showSheet(`<p class="paso">Identidad</p><h2>Soy una persona que ${esc(I.t)}</h2>
+  showSheet(`<p class="paso">Identidad</p><h2>${esc(idnFrase(I))}</h2>
     <div data-idn-seguimiento${vacActiva() ? ' hidden' : ''}>${I.archivada ? '<p class="meta amber">Archivada: no cuenta votos. Puedes reactivarla abajo.</p>' : `<p class="meta">Esta semana: ${v.n} ${v.n === 1 ? 'voto' : 'votos'} · ${u ? `último voto ${esc(fmtFecha(u)).toLowerCase()}` : 'aún sin votos'}${v.lista.length ? `<br>${v.lista.slice(0, 6).map(x => `${esc(fmtFecha(x.d))}: ${esc(x.t)}`).join(' · ')}` : ''}</p>`}</div>
-    <div class="field"><label>Soy una persona que…</label><input id="idf-t" maxlength="80" value="${esc(I.t)}"></div>
+    ${idnCampos("idf",I)}
     <div class="field"><label>Área</label><div class="chips" id="idf-area">${Object.entries(IDN_AREAS).map(([k, n]) => `<button type="button" class="chip${I.area === k ? ' on' : ''}" data-a="${k}">${n}</button>`).join('')}</div></div>
     <div class="field"><label>Por qué importa (opcional)</label><input id="idf-por" maxlength="160" value="${esc(I.por || '')}" placeholder="Para pensar con más calma"></div>
     <div data-idn-seguimiento${vacActiva() ? ' hidden' : ''}><label class="idn-check" style="border-top:0;padding-top:0"><input type="checkbox" id="idf-bien" ${I.bienestar ? 'checked' : ''}><span class="t"><div>Las prácticas de Bienestar votan por ella</div><small>Como mucho una identidad</small></span></label>
@@ -26219,7 +26463,7 @@ function idnFicha(id) {
     <h3>Añadir algo nuevo</h3>
     <div class="chips">${[['habito', 'Nuevo hábito'], ['objetivo', 'Nuevo objetivo'], ['proyecto', 'Nuevo proyecto'], ['iniciativa', 'Nueva iniciativa'], ['tarea', 'Nueva tarea']].map(([k, n]) => `<button class="chip" data-nuevo="${k}">${n}</button>`).join('')}</div>
     </div><div class="actions">${I.archivada ? '<button class="link" id="idf-react">Reactivar</button>' : '<button class="link" id="idf-arch">Archivar</button>'}<button class="link" id="idf-x">Cerrar</button><button class="primary" id="idf-ok">Guardar</button></div>`);
-  const body = $('#sheet-body'); let area = I.area;
+  const body = $('#sheet-body'), revision = I.identidadMod, titular = uidLocal; let area = I.area;
   $('#idf-area').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; area = c.dataset.a; $('#idf-area').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); });
   body.querySelectorAll('[data-vinc]').forEach(cb => cb.addEventListener('change', () => {
     if (vacActiva()) return;
@@ -26234,9 +26478,13 @@ function idnFicha(id) {
   $('#idf-bien').addEventListener('change', () => { if (vacActiva()) return; const Iv = idnViva(id); if (!Iv) { closeSheet(); renderIdentidad(); return; } for (const x of idnTodas()) if (x.id !== id) x.bienestar = false; Iv.bienestar = $('#idf-bien').checked; guardar(); renderIdentidad(); });
   body.querySelectorAll('[data-nuevo]').forEach(b => b.onclick = () => { if (b.dataset.nuevo === 'tarea') idnAnadir(id, () => idnFicha(id)); else idnNuevo(b.dataset.nuevo, id, () => idnFicha(id)); });
   $('#idf-ok').onclick = () => {
-    const t = idnTxt($('#idf-t').value, 80); if (!t) { $('#idf-t').focus(); return; }
+    const par = idnLeerPar('idf'); if (!par) return;
+    if (titular !== uidLocal || saliendoPerfil || !comprobarPerfil()) { closeSheet(); return; }
     const Iv = idnViva(id); if (!Iv) { closeSheet(); renderIdentidad(); return; }
-    Iv.t = t; Iv.area = IDN_AREAS[area] ? area : 'otro'; Iv.por = idnTxt($('#idf-por').value, 160); guardar(); closeSheet(); renderIdentidad(); toast('Guardada.');
+    if (revision !== Iv.identidadMod) { toast('La identidad cambió en otro dispositivo. Vuelve a abrirla.'); return; }
+    if (par.t!==Iv.t || par.actua!==Iv.actua) Object.assign(Iv,par,{identidadMod:Math.max(Date.now(),(+revision||0)+1)});
+    Iv.area = IDN_AREAS[area] ? area : 'otro'; Iv.por = idnTxt($('#idf-por').value, 160);
+    guardar(); closeSheet(); renderIdentidad(); toast('Identidad guardada.'); idnProgramar(Iv);
   };
   $('#idf-arch')?.addEventListener('click', () => { idnArchivar(id, true); guardar(); closeSheet(); renderIdentidad(); toast('Archivada: deja de contar votos; puedes reactivarla cuando quieras.'); });
   $('#idf-react')?.addEventListener('click', () => { if (!idnArchivar(id, false)) { toast('Ya hay seis activas: archiva una primero.'); return; } guardar(); renderIdentidad(); idnFicha(id); });
@@ -26247,7 +26495,7 @@ function idnCrear(opts = {}) {
   const L = idnActivas(), s = HT();
   if (L.length >= 6) {
     showSheet(`<h2>Seis activas</h2><p class="note">Seis ya es mucho que sostener. Archiva una para crear otra (no se borra: deja de contar y se puede reactivar).</p>
-      <div class="rows">${L.map(i => `<div class="row" style="padding:9px 0"><span class="dot"></span><span class="t"><div>Soy una persona que ${esc(i.t)}</div><small>${esc(IDN_AREAS[i.area] || 'Otro')}</small></span><button class="link" data-arch="${esc(i.id)}">Archivar</button></div>`).join('')}</div>
+      <div class="rows">${L.map(i => `<div class="row" style="padding:9px 0"><span class="dot"></span><span class="t"><div>${esc(idnFrase(i))}</div><small>${esc(IDN_AREAS[i.area] || 'Otro')}</small></span><button class="link" data-arch="${esc(i.id)}">Archivar</button></div>`).join('')}</div>
       <div class="actions"><button class="link" id="idc-x">Cerrar</button></div>`);
     $('#sheet-body').querySelectorAll('[data-arch]').forEach(b => b.onclick = () => { idnArchivar(b.dataset.arch, true); guardar(); renderIdentidad(); idnCrear(opts); });
     $('#idc-x').onclick = closeSheet;
@@ -26256,23 +26504,28 @@ function idnCrear(opts = {}) {
   const ya = new Set(idnTodas().map(i => i.t.toLowerCase()));
   const traer = [...new Set((s.habits || []).filter(h => !h.rutina && h.identidad).map(h => idnTxt(h.identidad, 80)).filter(Boolean))].filter(t => !ya.has(t.toLowerCase())).slice(0, 12);
   const nHab = t => (s.habits || []).filter(h => !h.rutina && idnTxt(h.identidad, 80) === t).length;
-  showSheet(`<h2>Nueva identidad</h2><p class="meta">Soy una persona que… Una acción, no un rasgo: lo que cuenta es lo que haces.</p>
+  const titular = uidLocal;
+  showSheet(`<h2>Nueva identidad</h2>
+    ${idnCampos('idc',opts)}
+    <details class="eu-sec"><summary>Ver ejemplos de identidad</summary>
     ${Object.keys(IDN_AREAS).filter(a => IDN_PLANTILLAS.some(p => p[0] === a)).map(a => `<p class="idn-k">${IDN_AREAS[a]}</p><div class="chips">${IDN_PLANTILLAS.filter(p => p[0] === a).map(p => `<button type="button" class="chip" data-pl="${esc(p[1])}" data-a="${a}">${esc(p[1])}</button>`).join('')}</div>`).join('')}
-    <div class="field" style="margin-top:16px"><label>Soy una persona que…</label><input id="idc-t" maxlength="80" placeholder="lee todos los días" value="${esc(opts.t || '')}"></div>
+    </details>
     <div class="field"><label>Área</label><div class="chips" id="idc-area">${Object.entries(IDN_AREAS).map(([k, n]) => `<button type="button" class="chip${(opts.area || 'otro') === k ? ' on' : ''}" data-a="${k}">${n}</button>`).join('')}</div></div>
     <div class="field"><label>Por qué importa (opcional)</label><input id="idc-por" maxlength="160" placeholder="Para pensar con más calma"></div>
     ${traer.length ? `<div data-idn-seguimiento${vacActiva() ? ' hidden' : ''}><h3>Traer de tus hábitos</h3><p class="meta">Lo que ya escribiste en «Identidad» de cada hábito: cada texto pasa a ser una identidad y esos hábitos votan por ella.</p>${traer.map(t => `<label class="idn-check"><input type="checkbox" data-traer="${esc(t)}"><span class="t"><div>Soy una persona que ${esc(t)}</div><small>${nHab(t)} ${nHab(t) === 1 ? 'hábito' : 'hábitos'}</small></span></label>`).join('')}<p class="more"><button class="link" id="idc-traer">Traer las marcadas</button></p></div>` : ''}
-    <div class="actions"><button class="link" id="idc-x">Cancelar</button><button class="primary" id="idc-ok">Crear</button></div>`);
+    <div class="actions"><button class="link" id="idc-x">Cancelar</button><button class="primary" id="idc-ok">Guardar identidad</button></div>`);
   const body = $('#sheet-body'); let area = opts.area || 'otro';
   const ponArea = a => { area = a; $('#idc-area').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x.dataset.a === a)); };
-  body.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { $('#idc-t').value = b.dataset.pl; ponArea(b.dataset.a); body.querySelectorAll('[data-pl]').forEach(x => x.classList.toggle('on', x === b)); });
+  body.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { $('#idc-t').value = idnFrase({t:b.dataset.pl}); ponArea(b.dataset.a); body.querySelectorAll('[data-pl]').forEach(x => x.classList.toggle('on', x === b)); });
   $('#idc-area').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) ponArea(c.dataset.a); });
   $('#idc-t').addEventListener('input', () => { if (!$('#idc-t').value.trim()) return; const a = Object.keys(IDN_CLAVES).find(a => IDN_CLAVES[a].test($('#idc-t').value)); if (a && !$('#idc-area').querySelector('.chip.on[data-a]:not([data-a="otro"])')) ponArea(a); });
   $('#idc-ok').onclick = () => {
-    const t = idnTxt($('#idc-t').value, 80); if (!t) { $('#idc-t').focus(); return; }
+    const par = idnLeerPar('idc'); if (!par) return;
+    if (titular !== uidLocal || saliendoPerfil || !comprobarPerfil()) { closeSheet(); return; }
+    const {t,actua} = par;
     if (idnActivas().length >= 6) { idnCrear({ t, area }); return; }
-    const x = idnNueva({ t, area, por: $('#idc-por').value });
-    guardar(); closeSheet(); renderIdentidad(); toast(vacActiva() ? 'Identidad guardada.' : 'Creada. Ahora elige qué vota por ella.');
+    const x = idnNueva({ t, actua, area, por: $('#idc-por').value });
+    guardar(); closeSheet(); renderIdentidad(); toast('Identidad guardada.'); idnProgramar(x);
     if (opts.cb) opts.cb(x); else idnFicha(x.id);
   };
   $('#idc-traer')?.addEventListener('click', () => {
@@ -26343,7 +26596,7 @@ function idnEmpezar(paso = 1, pre = null) {
   if (paso === 2) {
     const s = HT(), H = (s.habits || []).filter(h => !h.rutina).slice(0, 60), ids = idnEmp.ids;
     const bloque = (id, i) => { const I = idnPor(id); if (!I) return ''; const ya = H.filter(h => h.iden === id), x = idnEmp.sel.find(x => x.id === id) || {}, O = (ES.objetivos || []).filter(o => o.iden === id && !o.hecho), P = (ES.proyectos || []).filter(p => p.iden === id);
-      return `<div class="idn-card"><div class="top"><b>Soy una persona que ${esc(I.t)}</b></div>
+      return `<div class="idn-card"><div class="top"><b>${esc(idnFrase(I))}</b></div>
         <div class="field" style="margin-top:10px"><label>Un hábito que vote por ella</label><select id="e2-sel-${i}"><option value="">Elegir después</option>${H.map(h => `<option value="${esc(h.id)}" ${ya[0]?.id === h.id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}<option value="__nuevo" ${!H.length ? 'selected' : ''}>Crear uno nuevo…</option></select></div>
         <div id="e2-nuevo-${i}" ${H.length ? 'hidden' : ''}>${habFormHtml('ih' + i)}</div>
         <p class="meta" style="margin:4px 0 0">Si quieres: <button type="button" class="link" data-e2-obj="${esc(id)}">+ Objetivo</button> · <button type="button" class="link" data-e2-pro="${esc(id)}">+ Proyecto</button>${O.length || P.length ? ` · ya votan: ${[...O.map(o => o.t), ...P.map(p => p.nombre)].slice(0, 3).map(esc).join(', ')}` : ''}</p></div>`; };
@@ -26369,7 +26622,7 @@ function idnEmpezar(paso = 1, pre = null) {
         nuevos.push([ids[i], d]);
       }
       for (let i = 0; i < ids.length; i++) { const v = $('#e2-sel-' + i).value; if (v && v !== '__nuevo') { const h = (HT().habits || []).find(h => h.id === v); if (h) h.iden = ids[i]; } }   // los vivos al pulsar
-      for (const [id, d] of nuevos) { const h = agCrearHabito(d), I = idnPor(id); h.iden = id; if (!h.identidad && I) h.identidad = `Soy una persona que ${I.t}`; }
+      for (const [id, d] of nuevos) { const h = agCrearHabito(d), I = idnPor(id); h.iden = id; if (!h.identidad && I) h.identidad = idnFrase(I); }
       guardar(); if (nuevos.length) toast(nuevos.length === 1 ? 'Hábito creado.' : `${nuevos.length} hábitos creados.`);
       renderIdentidad(); idnEmpezar(3);
     };
@@ -26380,7 +26633,7 @@ function idnEmpezar(paso = 1, pre = null) {
   const L = idnEmp.ids.map(idnPor).filter(Boolean);
   showSheet(`<p class="paso">Empezar desde la base · paso 3 de 3</p><h2>Tu día, desde ahí</h2>
     <p class="note">Ya están en juego. Al organizar el día, cada hábito, iniciativa o paso que elijas cuenta como un voto por una de ellas.</p>
-    <div class="rows">${L.map(i => { const q = idnVinculos(i.id).slice(0, 3); return `<div class="row" style="padding:9px 0"><span class="dot"></span><span class="t"><div>Soy una persona que ${esc(i.t)}</div><small>${q.length ? `Vota por ella: ${q.map(esc).join(' · ')}` : 'Aún sin nada vinculado'}</small></span></div>`; }).join('')}</div>
+    <div class="rows">${L.map(i => { const q = idnVinculos(i.id).slice(0, 3); return `<div class="row" style="padding:9px 0"><span class="dot"></span><span class="t"><div>${esc(idnFrase(i))}</div><small>${q.length ? `Vota por ella: ${q.map(esc).join(' · ')}` : 'Aún sin nada vinculado'}</small></span></div>`; }).join('')}</div>
     <div class="actions"><button class="link" id="e3-later">Más tarde</button><button class="primary" id="e3-org">Organizar mi día</button></div>`);
   $('#e3-org').onclick = () => { idnEmp = null; closeSheet(); renderIdentidad(); organizarDia(1); };
   $('#e3-later').onclick = () => { idnEmp = null; closeSheet(); renderIdentidad(); };
@@ -26404,7 +26657,7 @@ window.idn = {
 const JD_AREAS = ['estudio', 'proyecto', 'laboral', 'social', 'espiritual', 'salud', 'otro'];
 function jdLista() { try { return (window.idn?.lista?.() || []).filter(i => i && typeof i.id === 'string' && String(i.t || '').trim()).slice(0, 6); } catch { return []; } }
 const jdPor = id => (typeof id === 'string' && id) ? jdLista().find(i => i.id === id) || null : null;
-const jdT = i => `una persona que ${String(i.t || '').trim()}`;
+const jdT = i => idnReferencia(i);
 function jdNum(v) { if (typeof v === 'number') return Number.isFinite(v) ? v : 0; if (Array.isArray(v)) return v.length; if (v && typeof v === 'object') return +v.n || +v.total || +v.votos || (Array.isArray(v.lista) ? v.lista.length : 0) || 0; return +v || 0; }
 const jdSemana = id => { try { return jdNum(window.idn?.votosSemana?.(id)); } catch { return 0; } };
 const jdVotos = (id, a, b) => { try { return jdNum(window.idn?.votos?.(id, a, b)); } catch { return 0; } };
@@ -26474,12 +26727,12 @@ function jdAccion(i) {
   for (const [k] of INI4) { const c = (ES.catalogoIni[k] || []).find(y => y && y.iden === i.id && y.t); if (c) return { t: String(c.paso || c.t).trim(), cat: c, min: 2 }; }
   const o = objetivosActivos().find(y => y.iden === i.id && y.paso);
   if (o) return { t: String(o.paso).trim(), obj: o, min: 2 };
-  return { t: `Dos minutos por una persona que ${String(i.t).trim()}`, min: 2, vacio: true };
+  return { t: `Dos minutos por ${idnReferencia(i)}`, min: 2, vacio: true };
 }
 function jdAccionIr(i, a) {
   if (a.vacio) {
     // Nada vota por ella todavía: un hábito nuevo con el vínculo ya puesto (el formulario lee window.idn.pre).
-    closeSheet(); if (window.idn && typeof window.idn === 'object') window.idn.pre = { iden: i.id, identidad: `Soy una persona que ${String(i.t).trim()}` };
+    closeSheet(); if (window.idn && typeof window.idn === 'object') window.idn.pre = { iden: i.id, identidad: idnFrase(i) };
     const abrir = () => openForm(); if (!window.enfNoEstrenar?.(abrir)) abrir(); return;
   }
   closeSheet(); startFocus(a.t, 2, a.pr?.id || '');
@@ -26702,12 +26955,26 @@ const estRepartido = (r, b) => !!(r && b && !b.preparada && r.hechos && !r.hecho
 // ---------- Bloques enriquecidos y textos.
 function spAvance(r,b) {
   const p = b.preparada, marcas = ES.revisionEstudio?.[p.curso]?.hechos || {};
-  const marcados = spClaves(p).filter(k => marcas[k]?.d).length;
-  const tandas = (r.sesiones || []).filter(x => x.preparadaId === b.id);
+  const activas = spClaves(p).filter(k => marcas[k]?.d && !marcas[k].extra);
+  const tandas = (r.sesiones || []).filter(x => x.preparadaId === b.id).sort((a,b)=>a.en-b.en);
   if (r.hechos[b.id]) tandas.push(r.hechos[b.id]);
-  const min = tandas.reduce((s,x) => s + x.min,0);
-  const aMano = tandas.reduce((s,x) => s + (x.cantidad ?? (p.guia ? x.ej * p.guia : x.ej)),0);
-  return { min, aMano, marcados, n:Math.max(aMano, marcados) };
+  // Cada tanda recuerda qué marcas ya se veían al anotar los ejercicios adicionales.
+  // Al corregir las marcas se conserva exclusivamente el aporte manual.
+  const guia = new Set(p.claves.slice(0,p.guia || 0)), visibles = new Set(activas);
+  let min=0, n=0, delDocumento=0, cierre=null;
+  for (const x of tandas) {
+    min+=x.min;
+    const previas = (x.previas || []).filter(k=>visibles.has(k));
+    const nuevos = !x.previas && !p.guia ? x.ej : (x.cantidad ?? x.ej*(p.guia || 1));
+    n=Math.max(n,previas.length)+nuevos;
+    if (p.guia) {
+      delDocumento=Math.max(delDocumento,previas.filter(k=>guia.has(k)).length)+nuevos;
+      if (!cierre && delDocumento>=p.guia && nuevos) cierre=x;
+    }
+  }
+  const enGuia = activas.filter(k=>guia.has(k)).length;
+  return { min, activas, tandas, marcados:activas.length, n:Math.max(n,activas.length),
+    delDocumento:Math.max(delDocumento,enGuia), cierre:enGuia===p.guia ? null : cierre };
 }
 // Cada tanda conserva el día real. Al reprogramar, solo queda por exigir el tiempo restante.
 function spPlanMin(r) {
@@ -27433,20 +27700,20 @@ function estTemaHecho(r, temaId) {
   const bs = r.plan.filter(b => b.tema === temaId && (b.tipo === 'estudio' || b.tipo === 'practica') && (r.hechos[b.id] || b.d >= hoy || b.d >= rd));
   if (bs.length) t.hecho = bs.every(b => !!r.hechos[b.id]);
 }
-function estMarcar(id, hecho = true, { min, ej, nota, en, cantidad = 0 } = {}) {
+function estMarcar(id, hecho = true, { min, ej, nota, en, cantidad = 0, previas = [] } = {}) {
   const r = estRutaDeBloque(id, true); if (!r) return null;
   const sesion = r.plan.find(b=>b.id === id);
   if (hecho && sesion?.preparada) {
     const p = sesion.preparada, a = spAvance(r,sesion);
     if (r.hechos[id] || !Number.isInteger(min) || min < 0 || !Number.isInteger(cantidad) || cantidad < 0 ||
-        a.min + min < p.min || Math.max(a.aMano + cantidad, a.marcados) < p.cantidad) return null;
+        a.min + min < p.min || a.n + cantidad < p.cantidad) return null;
   }
   if (hecho && !estJornadaPermitida(id)) return null;
   { const cc = hecho && !sesion?.preparada && estCompletarCon && estCompletarCon.id === id ? estCompletarCon : null; if (cc) { min = cc.min; ej = cc.ej; nota = cc.nota; } }   // 2.22.6 (E) · lo de la hoja «Completar», por cualquier camino
   const b = r.plan.find(x => x.id === id), antes = !hecho && r.hechos[id] && typeof r.hechos[id] === 'object' ? { ...r.hechos[id] } : null;   // 2.14.1 (X) · lo anotado, para el oyente al deshacer
   if (hecho) {
     const dz = r.deshechos && typeof r.deshechos === 'object' ? r.deshechos : null;   // 2.17.1 (D) · el hecho nuevo va después de la marca de borrado
-    r.hechos[id] = { ...(b.preparada ? {cantidad} : {}), en: Math.max(Number.isFinite(+en) && +en > 0 && +en < Date.now() ? Math.round(+en) : Date.now(), dz ? (+dz[id] || 0) + 1 : 0),   /* 2.25.1 (R) · «en»: solo hacia atrás */ min: min === 0 || (min == null && r.metaTipo === 'ej') ? 0 : Number.isFinite(+min) && +min > 0 ? Math.round(+min) : b.min, ej: ej !== undefined && ej !== null && ej !== '' && Number.isFinite(+ej) ? Math.max(0, Math.round(+ej)) : (estEjOn(r) || r.minEjSesion ? 0 : estEjSug(r, b)), nota: String(nota ?? '').trim().slice(0, 200) };
+    r.hechos[id] = { ...(b.preparada ? {cantidad,previas} : {}), en: Math.max(Number.isFinite(+en) && +en > 0 && +en < Date.now() ? Math.round(+en) : Date.now(), dz ? (+dz[id] || 0) + 1 : 0),   /* 2.25.1 (R) · «en»: solo hacia atrás */ min: min === 0 || (min == null && r.metaTipo === 'ej') ? 0 : Number.isFinite(+min) && +min > 0 ? Math.round(+min) : b.min, ej: ej !== undefined && ej !== null && ej !== '' && Number.isFinite(+ej) ? Math.max(0, Math.round(+ej)) : (estEjOn(r) || r.minEjSesion ? 0 : estEjSug(r, b)), nota: String(nota ?? '').trim().slice(0, 200) };
     if (dz) delete dz[id];
     const ks = Object.keys(r.hechos); if (ks.length > 1600) for (const k of ks.sort((x, y) => (r.hechos[x].en || 0) - (r.hechos[y].en || 0)).slice(0, ks.length - 1600)) delete r.hechos[k];
   } else {
@@ -28167,6 +28434,10 @@ function spRevisarRegistro(r,id,x,antes) {
   if (!p) return;
   if (x && x.ej !== antes.ej) x.cantidad = Math.max(0,(antes.cantidad || 0) + (x.ej - antes.ej)*(p.guia || 1));
   const h = r.hechos[id], a = spAvance(r,b);
+  if (p.guia) for (const registro of a.tandas) {
+    const doc = +(a.cierre === registro);
+    if (registro.ej !== doc) { registro.ej=doc; registro.mod=Math.max(Date.now(),(+registro.mod||0)+1); }
+  }
   if (h && (a.min < p.min || a.n < p.cantidad)) {
     // Devolver el cierre a las tandas con su fecha original y retirar la marca de hecho.
     if (h.min || h.ej || h.cantidad) estSesL(r).push({...h,id:crypto.randomUUID(),d:estDiaRegistro(r,h,id),
@@ -28693,7 +28964,7 @@ function riPorDia(r) {
       if (curso.guias) {
         if (p.guia) delete guias[p.claves[0].split('-')[0]];
       } else {
-        const claves = p.claves.filter(k=>curso.hechos?.[k]?.d);
+        const claves = spClaves(p).filter(k=>curso.hechos?.[k]?.d && !curso.hechos[k].extra);
         const comunes = Math.min(manual, Math.max(0,manual+claves.length-spAvance(r,b).n));
         for (const k of claves.slice(0,comunes)) omitir.add(k);
       }
@@ -28806,11 +29077,10 @@ function spRegistrar(id, {min, ej, volver, alGuardar} = {}) {
     if (estRuta(r.id)!==r || b.preparada!==p || r.hechos[id] || spAvance(r,b).min!==a.min || spAvance(r,b).n!==a.n) {
       toast('El avance cambió. Vuelve a abrir la sesión.'); return;
     }
-    const final = pintar(), m = +tiempo.value, nuevos = +cantidad.value, n = a.n+nuevos;
+    const final = pintar(), m = +tiempo.value, nuevos = +cantidad.value;
     if (!m && !nuevos && !final) return;
-    const prev = (r.sesiones||[]).filter(x=>x.preparadaId===id);
-    const guiaMarcada = p.guia && p.claves.slice(0,p.guia).every(k=>ES.revisionEstudio?.[p.curso]?.hechos?.[k]?.d);
-    const datos = { min:m, cantidad:n-a.aMano, ej:p.guia ? +(n>=p.guia && !guiaMarcada && !prev.some(x=>x.ej)) : nuevos };
+    const documento = p.guia && a.delDocumento<p.guia && a.delDocumento+nuevos>=p.guia;
+    const datos = {min:m,cantidad:nuevos,previas:a.activas,ej:p.guia ? +documento : nuevos};
     if (final) {
       if (!estMarcar(id,true,datos)) { toast('Comprueba los dos objetivos de la sesión.'); return; }
     } else {
@@ -28839,16 +29109,43 @@ document.addEventListener('click', e=>{
 function riAcceso(ruta,bloqueId='') {
   return Object.entries(ES.revisionEstudio || {}).filter(([,c]) => !ruta || c.ruta === ruta).map(([id,c]) => {
     const n = Object.values(c.hechos || {}).filter(x=>x.d && !x.extra).length;
+    const veces = Object.values(c.hechos || {}).reduce((s,x)=>s+riIntentosActivos(x).length,0);
     const resumen = c.guias ? riGuiasCompletas(c).length+' de '+Object.keys(c.guias).length+' guías completas' : n+' de '+c.total+' hechos';
     return `<button type="button" class="ri-acceso" data-revisar="${esc(id)}" data-ri-bloque="${esc(bloqueId)}">
       <span class="ri-icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/></svg></span>
-      <span><b>${ruta ? 'Ver ejercicios' : 'Revisión de contenidos'}</b><small>${esc(c.nombre)} · ${esc(resumen)}</small></span><span aria-hidden="true">›</span></button>`;
+      <span><b>${ruta ? 'Ver ejercicios' : 'Revisión de contenidos'}</b><small>${esc(c.nombre)} · ${esc(resumen)}</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="ri-auditar" data-auditar="${esc(id)}" aria-label="Revisar hechos de ${esc(c.nombre)}">
+        <span>Revisar hechos</span><span>${veces} ${veces===1?'intento':'intentos'} ›</span>
+      </button>`;
   }).join('');
 }
-async function riAbrir(id, directo, bloqueId='') {
+async function riAbrir(id, directo, bloqueId='', auditoria=false) {
   const curso = ES.revisionEstudio?.[id], uid = auth?.uid;
   if (!curso || !uid || !comprobarPerfil()) { toast('Entra en tu cuenta para consultar el material.'); return; }
   const vigente = () => auth?.uid === uid && !saliendoPerfil && comprobarPerfil() && ES.revisionEstudio?.[id]?.ruta === curso.ruta;
+  const intentos = k => riIntentosActivos(ES.revisionEstudio?.[id]?.hechos?.[k]);
+  const cambios = new Set();
+  function anotarIntento(k,extra,{id:ref,d}) {
+    if (!vigente() || !/^[A-Za-z0-9.]+-\d+$/.test(k) ||
+        (d!=='' && (!estF(d) || d>today()))) throw new Error('Revisa la fecha del intento.');
+    const lista = ES.revisionEstudio[id].hechos, antes = lista[k];
+    const previo = ref && riHistorial(antes).find(x=>x.id===ref);
+    if ((ref && !previo) || (!ref && !d)) throw new Error('No se encontró el intento.');
+    const mod = Math.max(Date.now(),(antes?.mod || 0)+1);
+    const it = {id:ref || crypto.randomUUID(),d,en:previo?.en || mod,mod};
+    lista[k] = riUnirIntentos(antes,{intentos:[it],extra});
+    try { guardar({exigirLocal:true}); } catch (e) {
+      if (antes) lista[k] = antes; else delete lista[k];
+      throw e;
+    }
+    if ((antes?.d || '')!==lista[k].d) cambios.add(k);
+    return it.id;
+  }
+  function marcar(k,extra,fecha) {
+    const ultima = intentos(k).at(-1);
+    return anotarIntento(k,extra,{id:ultima?.id,d:fecha ?? (ultima ? '' : today())});
+  }
+
   const pedir = async clave => {
     if (!/^[a-z0-9_-]+$/.test(clave) || !vigente() || !await ensureToken() || !vigente()) throw Error();
     if (clave === 'indice' && curso.indice) clave = curso.indice;
@@ -28862,23 +29159,26 @@ async function riAbrir(id, directo, bloqueId='') {
     if (!vigente()) return;
     const sesion = estRuta(curso.ruta)?.plan.find(b=>b.id===bloqueId)?.preparada;
     const seleccion = sesion?.curso === id ? spClaves(sesion) : [];
-    abrirRevision({nombre:curso.nombre, directo, pedir, vigente,
+    abrirRevision({nombre:curso.nombre, directo, pedir, vigente, auditoria, hoy:today(), intentos, anotarIntento, marcar,
       ...(seleccion.length ? {seleccion,tituloSesion:sesion.titulo} : {}),
       marcas:()=> ES.revisionEstudio?.[id]?.hechos || {},
-      marcar(k,extra) {
-        if (!vigente()) throw Error();
-        const lista = ES.revisionEstudio[id].hechos, antes = lista[k];
-        lista[k] = {d:antes?.d ? '' : today(),mod:Math.max(Date.now(), (antes?.mod || 0)+1),...(extra ? {extra:true} : {})};
-        try { guardar({exigirLocal:true}); } catch (e) {
-          if (antes) lista[k] = antes; else delete lista[k];
-          throw e;
+      salir() {
+        if (!vigente()) return;
+        const r = estRuta(curso.ruta);
+        if (r && cambios.size) {
+          for (const b of r.plan) if (b.preparada?.curso===id && b.preparada.claves.some(k=>cambios.has(k))) {
+            spRevisarRegistro(r,b.id,null);
+          }
+          medallasRevisar(r.id); guardar();
         }
-      },
-      salir() { if (vigente()) renderAll(); }
+        renderAll();
+      }
     });
   } catch { toast('No se pudo abrir la revisión. Comprueba tu conexión e inténtalo otra vez.'); }
 }
 for (const el of [agW,euW]) el?.addEventListener('click', e => {
+  const auditoria = e.target.closest('[data-auditar]');
+  if (auditoria) return riAbrir(auditoria.dataset.auditar,false,'',true);
   const b = e.target.closest('[data-revisar]');
   if (b) riAbrir(b.dataset.revisar, el === agW, b.dataset.riBloque);
 });
@@ -49137,7 +49437,7 @@ const ntaCorto = (t, n = 300) => String(t ?? '').replace(/\s+/g, ' ').trim().sli
 
 // ---------- Ajustes del envío automático (de este teléfono): { on, tipos: { k: false } }
 const ntaClaveAj = () => claveCuenta('rumbo-nta-aj'), ntaClaveEst = () => claveCuenta('rumbo-nta');
-const NTA_TIPOS = [['diario', 'Journaling'], ['gratitud', 'Agradecimiento'], ['reflexion', 'Reflexiones'], ['pizarras', 'Pizarras'], ['quiero', 'Quiero desarrollar y hacer'], ['estudio', 'Estudio']];
+const NTA_TIPOS = [['diario', 'Journaling'], ['identidad', 'Identidad'], ['gratitud', 'Agradecimiento'], ['reflexion', 'Reflexiones'], ['pizarras', 'Pizarras'], ['quiero', 'Quiero desarrollar y hacer'], ['estudio', 'Estudio']];
 const ntaTipoN = k => (NTA_TIPOS.find(t => t[0] === k) || [k, k])[1];
 function ntaAj() { let o = {}; try { o = JSON.parse(localStorage.getItem(ntaClaveAj())) || {}; } catch {} return { on: o.on !== false, tipos: o.tipos && typeof o.tipos === 'object' ? { ...o.tipos } : {} }; }
 const ntaAjPon = a => { try { localStorage.setItem(ntaClaveAj(), JSON.stringify(a)); } catch {} };
@@ -49162,6 +49462,7 @@ const ntaNoEsta = e => ntNoExiste(e) || /could not find|object_not_found/i.test(
 // ---------- Destinos: cada marca es por destino (otra página u otro espacio de Notion = otra vez a enviar)
 const NTA_JR = ['diario', 'gratitud', 'reflexion'];
 function ntaDestId(tipo) {
+  if (tipo === 'identidad') return idnOrigen();
   const c = ntCfg();
   if (NTA_JR.includes(tipo)) return ntaSinG(c.diario?.id);
   if (tipo === 'pizarras') return ntaSinG(c.pageId);
@@ -49170,6 +49471,7 @@ function ntaDestId(tipo) {
   return '';
 }
 function ntaDestT(tipo) {
+  if (tipo === 'identidad') return 'Identidad';
   const c = ntCfg();
   if (NTA_JR.includes(tipo)) return c.diario?.t || '';
   if (tipo === 'pizarras') return c.pageTitle || '';
@@ -49363,6 +49665,11 @@ let ntaCambio = false;   // marcas adoptadas al revisar: se guardan una vez
 function ntaLista() {
   const out = [], ahora = Date.now(), c = ntCfg(), D = c.diario && c.diario.id ? c.diario : null, PB = ntaPorBase();
   const dJ = ntaDestId('diario');
+  if (ntaOn('identidad') && idnOrigen()) for (const x of idnTodas()) {
+    if (!idnListaNt(x) || idnAlDia(x) || x.archivada || idnEnCurso.has(idnRef(x.id))) continue;
+    const k = idnClaveNt(x);
+    out.push({k,tipo:'identidad',tit:x.t,orden:x.identidadMod,nuevo:!x.notion?.id,estable:0,run:()=>idnEnviar(x.id)});
+  }
   // Journaling: la entrada de siempre, con jrEnviar.
   if (ntaOn('diario') && D) for (const x of Array.isArray(ES.diario) ? ES.diario : []) {
     if (!x || typeof x.id !== 'string' || jrBorrada(x) || !String(x.txt || '').trim()) continue;
