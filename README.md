@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda, avisos y meditación · 2.46.0
+
+- Abre **Agenda** desde Organización Personal o desde el icono **Pausa** de Android. Los siete días de la semana están a la vista. Toca una fecha para ver Mañana, Tarde y Noche incluso si todavía no has añadido actividades.
+- Desde **Avisos y widgets**, toca **Añadir widget de Agenda** o **Añadir widget de Pausa** y confirma su colocación en Android. Si tu pantalla de inicio no admite la colocación directa, mantén pulsado un espacio vacío, abre **Widgets** y busca **Organización Personal**.
+- Activa **Avisos por actividad** y permite las notificaciones. Puedes probar un aviso a los 10 segundos y salir a la pantalla de inicio. Si no aparece, revisa **Sonido y vibración → Actividades** y el permiso para alarmas exactas. El teléfono decide cómo presenta y cuándo entrega los avisos.
+- [Actualiza la app de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y ábrela para sincronizar. Cada vez que la usas, la app prepara hasta 700 avisos para hoy y los seis días siguientes. Si cambias la agenda en otro dispositivo, abre la app en el teléfono para traer los cambios. Los avisos ya programados se recuperan al reiniciar. Android puede impedir su entrega si fuerzas la detención de la app o le quitas permisos.
+- **Meditación** permite empezar la guía con temporizador o agendarla por días, hora y duración. Si ya tienes un hábito de meditación, puedes revisar su horario. La guía se sigue con la app abierta. Su inicio puede avisarse como cualquier otra actividad con hora.
+
 ## Pausa en Android · 2.45.0
 
 1. [Actualiza Organización Personal para Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). Abre **Pausa** desde la lista de aplicaciones del teléfono o desde los ajustes de Organización Personal.

@@ -46,6 +46,14 @@ public final class AgendaWidget extends AppWidgetProvider {
         return f.hecha ? 2 : f.hora.isEmpty() ? 1 : 0;
     }
 
+    // Mismos límites de agFranja en Agenda, con completadas y sin hora al final.
+    private static int encabezado(AgendaTelefono.Fila f) {
+        if (f.hecha) return R.string.agenda_widget_completadas;
+        if (f.hora.isEmpty()) return R.string.agenda_widget_sin_hora;
+        if (f.hora.compareTo("12:00") < 0) return R.string.agenda_widget_manana;
+        return f.hora.compareTo("19:00") < 0 ? R.string.agenda_widget_tarde : R.string.agenda_widget_noche;
+    }
+
     @SuppressWarnings("deprecation") // El adaptador de servicio cubre Android 7–11 y agendas grandes.
     private static void mostrar(Context c, AppWidgetManager manager, int[] ids) {
         if (ids.length == 0) return;
@@ -54,7 +62,7 @@ public final class AgendaWidget extends AppWidgetProvider {
         int total = filas.size(), hechas = 0;
         for (AgendaTelefono.Fila f : filas) if (f.hecha) hechas++;
         PendingIntent abrir = AgendaTelefono.abrir(c);
-        String fecha = new SimpleDateFormat("d MMM", new Locale("es")).format(new Date());
+        String fecha = new SimpleDateFormat("EEE d MMM", new Locale("es")).format(new Date());
         // Con una agenda muy larga no conviene mandar todas las vistas en una transacción Binder.
         boolean directo = Build.VERSION.SDK_INT >= 31 && total <= 80;
         for (int id : ids) {
@@ -88,11 +96,11 @@ public final class AgendaWidget extends AppWidgetProvider {
     static RemoteViews fila(Context c, List<AgendaTelefono.Fila> filas, int i) {
         AgendaTelefono.Fila f = filas.get(i);
         int grupo = grupo(f);
-        boolean cabecera = grupo != 0 && (i == 0 || grupo != grupo(filas.get(i - 1)));
+        int seccion = encabezado(f);
+        boolean cabecera = i == 0 || seccion != encabezado(filas.get(i - 1));
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.agenda_widget_fila);
         v.setViewVisibility(R.id.aw_grupo, cabecera ? View.VISIBLE : View.GONE);
-        if (cabecera) v.setTextViewText(R.id.aw_grupo, c.getString(grupo == 1
-                ? R.string.agenda_widget_sin_hora : R.string.agenda_widget_completadas));
+        if (cabecera) v.setTextViewText(R.id.aw_grupo, c.getString(seccion));
         String titulo = f.hecha ? c.getString(R.string.agenda_widget_hecha, f.titulo) : f.titulo;
         String detalle = grupo == 1 ? f.tipo : f.horario() + " · " + f.tipo;
         if (f.activa()) titulo = c.getString(R.string.agenda_widget_ahora, titulo);

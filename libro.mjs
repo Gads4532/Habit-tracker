@@ -218,6 +218,7 @@ export function montarLibro(host, app) {
           <p class="lib-accion">${nota}</p>`).join('')}</section>`).join('')}
       <div class="lib-linea"><h3>Revisar el día</h3>${enlace(320)}</div>
       <div class="lib-linea"><h3>Meditación guiada</h3>${enlace(337)}</div>
+      <button id="lib-meditar" class="lib-link">Abrir rutina de meditación</button>
       <button id="lib-practicar" class="lib-btn">Trabajar una situación</button>
       <p class="lib-dim">Guía de reflexión inspirada en el libro. La práctica se guarda en este dispositivo.</p>
     </div>
@@ -504,6 +505,7 @@ export function montarLibro(host, app) {
       case 'lib-volver': app.abrirEmocion(origen); break;
       case 'lib-practicar': abrir('soluciones'); if (resumen) retomar(); break;
       case 'lib-ir-guia': abrir('guia'); break;
+      case 'lib-meditar': app.meditar(); break;
       case 'lib-importar': q('#lib-file').click(); break;
       case 'lib-apunte': abrir(previa); break;
       case 'lib-quitar': quitar(); break;

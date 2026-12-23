@@ -487,6 +487,31 @@ public class MainActivity extends Activity {
         }
 
         // El temporizador de la página: un aviso a la hora «cuando» (milisegundos desde 1970). Reemplaza el de la misma clave.
+        // Una agenda de siete días comparte una sola alarma. No consume el
+        // cupo de recordatorios independientes, sueño ni temporizadores.
+        @JavascriptInterface
+        public boolean programarAgenda(String json) {
+            return enLaApp && AvisosAgenda.guardar(getApplicationContext(), json);
+        }
+
+        @JavascriptInterface
+        public int avisosAgendaPendientes() {
+            return enLaApp ? AvisosAgenda.pendientes(getApplicationContext()) : 0;
+        }
+
+        @JavascriptInterface
+        public int avisosPersonalesPendientes() {
+            return enLaApp ? AvisoReceptor.personalesPendientes(getApplicationContext()) : 0;
+        }
+
+        @JavascriptInterface
+        public boolean widgetAgendaActivo() {
+            if (!enLaApp) return false;
+            AppWidgetManager manager = AppWidgetManager.getInstance(getApplicationContext());
+            return manager != null && manager.getAppWidgetIds(
+                    new ComponentName(getApplicationContext(), AgendaWidget.class)).length > 0;
+        }
+
         @JavascriptInterface
         public void programarAviso(String id, double cuando, String titulo, String texto, boolean sonido) {
             if (!enLaApp || Double.isNaN(cuando) || cuando <= 0) return;
@@ -527,11 +552,20 @@ public class MainActivity extends Activity {
         // El lanzador confirma la colocación. La página no puede fijar el widget sin ese gesto.
         @JavascriptInterface
         public boolean fijarAgenda() {
+            return fijarWidget(AgendaWidget.class);
+        }
+
+        @JavascriptInterface
+        public boolean fijarPausa() {
+            return fijarWidget(PausaWidget.class);
+        }
+
+        private boolean fijarWidget(Class<?> tipo) {
             if (!enLaApp || Build.VERSION.SDK_INT < 26) return false;
             try {
                 AppWidgetManager manager = AppWidgetManager.getInstance(getApplicationContext());
                 return manager.isRequestPinAppWidgetSupported() && manager.requestPinAppWidget(
-                        new ComponentName(getApplicationContext(), AgendaWidget.class), null, null);
+                        new ComponentName(getApplicationContext(), tipo), null, null);
             } catch (RuntimeException e) {
                 return false; // El usuario todavía puede elegirlo en el selector de widgets.
             }
@@ -773,9 +807,11 @@ public class MainActivity extends Activity {
     void accionDelAviso(Intent i) {
         if (i == null) return;
         boolean panel = AbrirAgendaActivity.ABRIR.equals(i.getAction());
-        if (panel || AgendaTelefono.ABRIR.equals(i.getAction())) {
-            // Destinos fijos. El enlace abre los ajustes y el widget sigue abriendo Hoy.
-            String abrir = panel ? "window.opAbrirAgendaTelefono?.()" : "window.opAbrirAgendaHoy?.()";
+        boolean meditar = PausaActivity.MEDITAR.equals(i.getAction());
+        if (panel || meditar || AgendaTelefono.ABRIR.equals(i.getAction())) {
+            // Solo destinos fijos. Nunca se pasa texto de una aplicación externa a la página.
+            String abrir = panel ? "window.opAbrirAgendaTelefono?.()"
+                    : meditar ? "window.abrirMeditacion?.()" : "window.opAbrirAgendaHoy?.()";
             if (cargada && enLaApp && web != null) web.evaluateJavascript(abrir, null);
             else accionPendiente = abrir;
             return;

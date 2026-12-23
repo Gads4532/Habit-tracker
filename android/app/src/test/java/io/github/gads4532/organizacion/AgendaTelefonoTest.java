@@ -92,11 +92,45 @@ public class AgendaTelefonoTest {
         int id = widgets.createWidget(AgendaWidget.class, R.layout.agenda_widget);
         assertTrue(AgendaTelefono.guardar(app, agenda(false, 0)));
         View vista = widgets.getViewFor(id);
+        assertEquals(new SimpleDateFormat("EEE d MMM", new Locale("es")).format(new Date()),
+                ((TextView) vista.findViewById(R.id.aw_fecha)).getText().toString());
         assertEquals("1/4", ((TextView) vista.findViewById(R.id.aw_progreso)).getText().toString());
         assertEquals(View.VISIBLE, vista.findViewById(R.id.aw_lista).getVisibility());
         assertEquals(0, avisos.size());
         assertTrue(AgendaTelefono.guardar(app, ""));
         assertEquals(View.GONE, widgets.getViewFor(id).findViewById(R.id.aw_lista).getVisibility());
+    }
+
+    @Test public void widgetYPanelCambianDeDiaSinAbrirLaApp() throws Exception {
+        ShadowAppWidgetManager widgets = shadowOf(AppWidgetManager.getInstance(app));
+        int id = widgets.createWidget(AgendaWidget.class, R.layout.agenda_widget);
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT-12:00"));
+        hoy = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        String otra = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(new Date(System.currentTimeMillis() + 86_400_000L));
+        JSONObject datos = new JSONObject(agenda(true, 0));
+        datos.getJSONArray("dias").put(new JSONObject().put("fecha", otra)
+                .put("filas", new JSONArray().put(fila("Meditar", "08:00", false))));
+        assertTrue(AgendaTelefono.guardar(app, datos.toString()));
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT+12:00"));
+        new AgendaTelefono().onReceive(app, new Intent(Intent.ACTION_TIMEZONE_CHANGED));
+        assertEquals(otra, AgendaTelefono.hoy(app).fecha);
+        assertEquals("0/1", ((TextView) widgets.getViewFor(id).findViewById(R.id.aw_progreso)).getText().toString());
+        assertTrue(avisos.getAllNotifications().get(0).extras.getString(Notification.EXTRA_TITLE).contains("Meditar"));
+    }
+
+    @Test public void tramosDelWidgetRespetanLaAgenda() throws Exception {
+        JSONArray datos = new JSONArray();
+        for (String hora : new String[]{"11:59","12:00","18:59","19:00"})
+            datos.put(fila("Meditación", hora, false));
+        AgendaTelefono.Dia dia = new AgendaTelefono.Dia(hoy, datos, java.util.Calendar.getInstance());
+        String[] tramos = {"Mañana", "Tarde", "", "Noche"};
+        for (int i = 0; i < tramos.length; i++) {
+            View v = AgendaWidget.fila(app, dia.filas, i).apply(app, new AppWidgetHostView(app));
+            TextView tramo = v.findViewById(R.id.aw_grupo);
+            if (tramos[i].isEmpty()) assertEquals(View.GONE, tramo.getVisibility());
+            else assertEquals(tramos[i], tramo.getText().toString());
+        }
     }
 
     @Test public void listaLargaConHorasSinHoraYCompletadas() throws Exception {
@@ -107,8 +141,10 @@ public class AgendaTelefonoTest {
         assertEquals(504, lista.getCount());
         View v = lista.getViewAt(0).apply(app, new AppWidgetHostView(app));
         TextView detalle = v.findViewById(R.id.aw_detalle), grupo = v.findViewById(R.id.aw_grupo);
+        assertEquals("Mañana", grupo.getText().toString());
         assertTrue(detalle.getText().toString().contains("8:00 AM"));
         lista.getViewAt(1).reapply(app, v);
+        assertEquals("Noche", grupo.getText().toString());
         assertTrue(detalle.getText().toString().contains("7:30 PM"));
         lista.getViewAt(2).reapply(app, v);
         assertEquals("Sin hora", grupo.getText().toString());

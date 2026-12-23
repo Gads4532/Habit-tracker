@@ -446,8 +446,62 @@ def comprobar_cuentas(p):
     assert 'Lectura privada' not in p.evaluate("sessionStorage.agenda || ''")
 
 
+def comprobar_semana_android(browser):
+    p, errores = abrir(browser, 390, permiso=False)
+    p.evaluate("""() => {
+      Object.assign(OrgAndroid, {
+        programarAgenda:json => {window.semana = JSON.parse(json); return true},
+        avisosAgendaPendientes:() => semana?.length || 0,
+        avisosPersonalesPendientes:() => 0,
+        widgetAgendaActivo:() => fijadas > 0,
+        fijarPausa:() => {window.pausaFijada = true; return true}
+      });
+    }""")
+    preparar(p)
+    expect(p.get_by_role('navigation', name='Días de la semana').locator('button')).to_have_count(7)
+    p.locator('[data-ag-avisos]').tap()
+    expect(p.locator('#at-anadir')).to_be_visible()
+    p.locator('#at-anadir').tap()
+    p.locator('#at-pausa').tap()
+    assert p.evaluate("fijadas === 1 && pausaFijada && !peticiones")
+    p.locator('#at-avisos').tap()
+    expect(p.locator('#at-permiso')).to_be_visible()
+    assert p.evaluate('peticiones === 1')
+    p.evaluate('permiso = true; window.opActualizarAvisos()')
+    expect(p.locator('#at-situacion')).to_contain_text('próximos 7 días')
+    expect(p.locator('#at-widget-estado')).to_contain_text('añadido')
+    p.locator('#at-probar').tap()
+    assert p.evaluate("avisos['agenda|prueba'].t === Date.now()+10000")
+    expect(p.locator('#at-prueba-estado')).to_contain_text('pantalla de inicio')
+    assert p.evaluate("""() => {
+      const claves = semana.map(a => a.id);
+      return claves.length === new Set(claves).size && claves.includes('agenda|2027-01-01|tren') &&
+        semana.every(a => a.cuando > Date.now() && !a.texto.includes('Caminar')) &&
+        semana.some(a => a.id.startsWith('agenda|2027-01-06|') && a.texto.includes('Preparar material'))
+    }"""), p.evaluate('semana')
+    p.locator('#at-personalizar').tap()
+    p.locator('#at-tipos [data-at-tipo="habito"] select').select_option('-1')
+    p.wait_for_function("!semana.some(a => a.texto.includes('Preparar material'))")
+    p.locator('#at-cerrar').tap()
+    p.evaluate("state.enfoque.agendaPlan.items[0].h = '08:30'; save()")
+    p.wait_for_function("""semana.some(a => a.id === 'agenda|2027-01-01|tren'
+      && a.cuando === Date.parse('2027-01-01T08:30:00-04:00'))""")
+    assert p.evaluate("semana.filter(a => a.id.endsWith('|tren')).length === 1")
+    p.locator('[data-ag-meditar]').tap()
+    expect(p.locator('#meditacion')).to_be_visible()
+    p.locator('#med-cerrar').tap()
+    p.locator('[data-ag-avisos]').tap()
+    p.locator('#at-avisos').tap()
+    p.wait_for_function("semana.length === 0")
+    assert p.evaluate("!!avisos['agenda|prueba']")
+    assert not errores, errores
+    p.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as pw, pw.chromium.launch(executable_path=which('chromium')) as browser:
+        comprobar_semana_android(browser)
+        print('Agenda y meditación desde Hoy, dos widgets y avisos de los próximos siete días')
         p, errores = abrir(browser, 320)
         preparar(p)
         comprobar_dias(p)
