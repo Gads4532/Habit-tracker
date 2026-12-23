@@ -40,6 +40,7 @@ public class AvisoReceptor extends BroadcastReceiver {
 
     static final String CANAL = "temporizador";
     static final String CANAL_SILENCIO = "temporizador_silencio";
+    static final String CANAL_AGENDA = "agenda";
     static final int ID_AVISO = 2190;
     static final int REQ_ALARMA = 2191;
     static final String EXTRA_ID = "op_temp_id";
@@ -274,25 +275,21 @@ public class AvisoReceptor extends BroadcastReceiver {
         return false;
     }
 
-    static synchronized void entregar(Context c, String id, long cuando, String titulo, String texto, boolean sonido) {
+    static synchronized boolean entregar(Context c, String id, long cuando, String titulo, String texto, boolean sonido) {
         boolean dormir = SUENO.contains(id);
         boolean agenda = id.startsWith("agenda|");
-        if ((!dormir && !agenda && appVisible) || !permitidos(c) || enSilencio(c, cuando) || enSilencio(c, System.currentTimeMillis())) { quitarActiva(c, id); return; }
         long ahora = System.currentTimeMillis();
-        if (dormir && etapaSuperada(c, cuando, ahora)) {
+        if ((!dormir && !agenda && appVisible) || enSilencio(c, cuando) || enSilencio(c, ahora)) {
             quitarActiva(c, id);
-            programar(c, id, siguienteDia(cuando, ahora), titulo, texto, sonido);
-            return;
+            return false;
         }
-        canales(c);
-        String canalId = agenda ? "agenda" : sonido ? CANAL : CANAL_SILENCIO;
-        if ((agenda || dormir) && Build.VERSION.SDK_INT >= 26) {
-            NotificationManager nm = c.getSystemService(NotificationManager.class);
-            NotificationChannel canal = nm == null ? null : nm.getNotificationChannel(canalId);
-            if (canal != null && canal.getImportance() == NotificationManager.IMPORTANCE_NONE) {
-                quitarActiva(c, id);
-                return;
-            }
+        // Los recordatorios automáticos se silencian en primer plano, pero pertenecen a Actividades.
+        String canalId = (agenda || id.startsWith("su|op|")) ? CANAL_AGENDA : sonido ? CANAL : CANAL_SILENCIO;
+        if (!permitidos(c) || !canalDisponible(c, canalId) || (dormir && etapaSuperada(c, cuando, ahora))) {
+            quitarActiva(c, id);
+            // Si se vuelve a habilitar el canal en Android, la próxima noche sigue programada.
+            if (dormir) programar(c, id, siguienteDia(cuando, ahora), titulo, texto, sonido);
+            return false;
         }
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, canalId)
                 .setSmallIcon(R.drawable.ic_aviso)
@@ -319,7 +316,8 @@ public class AvisoReceptor extends BroadcastReceiver {
                 for (String otra : SUENO) if (!otra.equals(id)) avisos.cancel(otra, ID_AVISO);
                 programar(c, id, siguienteDia(cuando, ahora), titulo, texto, sonido);
             }
-        } catch (SecurityException e) { quitarActiva(c, id); }
+            return true;
+        } catch (SecurityException e) { quitarActiva(c, id); return false; }
     }
 
     // Tocar el aviso o sus botones abre la app (la actividad ya abierta, si la hay) y le pide la acción a la página.
@@ -346,16 +344,41 @@ public class AvisoReceptor extends BroadcastReceiver {
         return f;
     }
 
+    private static boolean canalDisponible(Context c, String id) {
+        if (Build.VERSION.SDK_INT < 26) return true;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return false;
+        canales(c);
+        NotificationChannel canal = nm.getNotificationChannel(id);
+        return canal != null && canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static void prepararCanales(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        canales(c);
+        NotificationChannel panel = new NotificationChannel(AgendaTelefono.CANAL, "Agenda de hoy", NotificationManager.IMPORTANCE_LOW);
+        panel.setShowBadge(false);
+        nm.createNotificationChannel(panel);
+        nm.createNotificationChannel(new NotificationChannel(DesconexionReceptor.CANAL,
+                c.getString(R.string.canal_desconexion), NotificationManager.IMPORTANCE_HIGH));
+    }
+
     static void canales(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        nm.createNotificationChannel(new NotificationChannel("agenda", "Agenda", NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel agenda = new NotificationChannel(CANAL_AGENDA, "Actividades de Agenda", NotificationManager.IMPORTANCE_HIGH);
+        agenda.setDescription("Recordatorios de actividades y avisos personales.");
+        agenda.enableVibration(true);
+        nm.createNotificationChannel(agenda);
         NotificationChannel a = new NotificationChannel(CANAL, c.getString(R.string.canal_temporizador), NotificationManager.IMPORTANCE_HIGH);
         a.setDescription(c.getString(R.string.canal_temporizador_desc));
         a.enableVibration(true);
         a.setVibrationPattern(VIBRACION);
         nm.createNotificationChannel(a);
+        // Se mantiene la clave anterior para conservar los ajustes elegidos en Android.
         NotificationChannel s = new NotificationChannel(CANAL_SILENCIO, c.getString(R.string.canal_silencio), NotificationManager.IMPORTANCE_HIGH);
         s.setDescription(c.getString(R.string.canal_silencio_desc));
         s.setSound(null, null);

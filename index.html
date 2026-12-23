@@ -130,7 +130,8 @@
   #account { margin-top: 72px; }
   #account .outline { margin-top: 0; }
   .backup { display: flex; gap: 20px; margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line); }
-  .ver { color: var(--muted); font-size: .8rem; margin-top: 16px; display: flex; gap: 16px; align-items: center; }
+  .ver { color: var(--muted); font-size: .85rem; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+  .ver [role="status"]:not(:empty) { width: 100%; }
   .acct { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 24px; font-size: .9rem; color: var(--muted); }
   .acct b { color: var(--text); font-weight: 500; word-break: break-all; }
   .field { margin-top: 14px; }
@@ -1203,7 +1204,7 @@
       <input type="file" id="backup-file" accept="application/json,.json" hidden>
     </div>
     <div class="cele-cfg" id="cele-cfg"></div>
-    <div class="ver"><span id="ver"></span><button class="link" id="check-upd">Buscar actualización</button></div>
+    <div class="ver"><span id="ver" data-version></span><button type="button" class="link" id="check-upd">Buscar actualización web</button><span role="status"></span></div>
     </details>
   </div>
   <div id="view-cal" hidden></div>
@@ -1502,7 +1503,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.49.0';
+const APP_VERSION = '2.50.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -8500,7 +8501,6 @@ $('#backup-file').onchange = async e => {
 
 // Sin internet: el service worker guarda la app en el teléfono tras la primera apertura.
 // Actualizar nunca toca tus datos: viven aparte, en el almacenamiento del teléfono.
-$('#ver').textContent = 'v' + APP_VERSION;
 let swReg = null;
 const showUpdate = () => { $('#upd').hidden = false; };
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
@@ -8515,17 +8515,43 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
 }
 $('#upd-go').onclick = () => { swReg?.waiting?.postMessage('SKIP_WAITING'); setTimeout(() => location.reload(), 600); };
-$('#check-upd').onclick = async () => {
-  if (!navigator.onLine) { dialogResult('Sin internet', 'Para buscar una versión nueva hace falta conexión. Tus datos siguen aquí igual.'); return; }
-  if (!swReg) { location.reload(); return; }
-  $('#check-upd').textContent = 'Buscando…';
-  try { await swReg.update(); } catch {}
-  setTimeout(() => {
-    $('#check-upd').textContent = 'Buscar actualización';
-    if (swReg.waiting || swReg.installing) showUpdate();
-    else dialogResult('Al día', `Tienes la última versión (v${APP_VERSION}).`);
-  }, 1500);
-};
+// El service worker solo comprueba la web. La aplicación de Android se actualiza aparte.
+function opVersionApp(fila) {
+  const titulo = fila.querySelector('[data-version]'), boton = fila.querySelector('button'), estado = fila.querySelector('[role="status"]');
+  const android = OP_ANDROID || opPuenteAndroid();
+  let version = '';
+  if (android) {
+    try { version = window.OrgAndroid?.versionInstalada?.(); } catch {}
+  }
+  titulo.textContent = (opSistemaAndroid && !android ? 'Acceso web v' : 'Web v') + APP_VERSION;
+  if (android) titulo.textContent += version ? ' · App Android v' + version : ' · App Android sin versión identificada';
+  if (android && window.OrgAndroid && typeof window.OrgAndroid.versionInstalada !== 'function') {
+    titulo.insertAdjacentHTML('beforeend', `<br><a class="link" href="${OP_APK}" target="_blank" rel="noopener">Actualizar app de Android (APK)</a>`);
+  }
+  boton.onclick = async () => {
+    if (!navigator.onLine && !swReg?.waiting) { estado.textContent = 'Sin conexión. No se pudo comprobar la web.'; return; }
+    boton.disabled = true;
+    estado.textContent = 'Buscando actualización web…';
+    try {
+      if (!swReg) throw new Error();
+      if (!swReg.waiting) await swReg.update();
+      const instalando = swReg.installing;
+      if (instalando?.state === 'installing') {
+        estado.textContent = 'Preparando la actualización web…';
+        await new Promise(fin => instalando.addEventListener('statechange', fin, {once:true}));
+        if (instalando.state === 'redundant') throw new Error();
+      }
+      if (swReg.waiting) {
+        showUpdate();
+        estado.textContent = 'Actualización web lista. Pulsa Actualizar en el aviso.';
+      } else if (swReg.active) estado.textContent = 'Sin actualizaciones web pendientes.';
+      else throw new Error();
+    } catch {
+      estado.textContent = 'No se pudo comprobar la versión web. Inténtalo de nuevo.';
+    } finally { boton.disabled = false; }
+  };
+}
+opVersionApp($('#check-upd').parentElement);
 
 
 // ====================================================================
@@ -8597,13 +8623,33 @@ const ENFOQUE_CSS = `
   #at-panel .av-fila small { color:color-mix(in srgb,var(--text) 75%,var(--bg)); font-size:.89rem; }
 
   #at-panel [hidden] {display:none!important;}
+  #at-panel .at-barra {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  #at-panel .at-barra h2 {margin:0;font-size:1.23rem}
+  #at-panel .at-barra button {min-height:44px}
+  #at-secciones {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;background:var(--soft);padding:4px;border-radius:15px;margin-bottom:14px}
+  #at-secciones button {min-height:44px;border-radius:12px;color:var(--text);font-size:.95rem;font-weight:600}
+  #at-secciones [aria-pressed=true] {background:var(--text);color:var(--bg)}
+  #at-resumen {background:var(--soft);border-radius:17px;padding:13px 15px;margin:0 0 8px}
+  #at-resumen .av-fila {border:0;padding:0;min-height:32px;align-items:center;flex-direction:row-reverse;justify-content:space-between;margin:0}
+  #at-resumen #at-situacion, #at-panel #at-ayuda, #at-panel #at-prueba-estado {font-size:.92rem;line-height:1.4;margin:4px 0 6px}
+  #at-resumen #at-permiso {margin:12px auto 0}
+  #at-panel #at-acciones {display:flex;gap:8px;align-items:stretch;margin-bottom:8px}
+  #at-panel #at-acciones button {border:1px solid var(--line);background:transparent;font-weight:600;border-radius:12px;min-height:46px;padding:5px 9px;flex:1;line-height:1.3;margin:0;font-size:.94rem}
+  #at-panel .at-fila {font-size:.97rem;min-height:49px;width:100%;display:flex;gap:8px;align-items:center;justify-content:space-between;text-align:left;line-height:1.35;padding:10px 0;border-top:1px solid var(--line);text-decoration:none;color:var(--text)}
+  #at-panel .at-fila::after {content:"›";font-size:1.3rem}
+  #at-panel .at-fila small {display:block;font-size:.89rem;font-weight:400;margin-top:3px;color:color-mix(in srgb,var(--text) 76%,var(--bg))}
+  #at-panel #at-visible-fila {align-items:center;flex-direction:row-reverse;padding-block:10px;font-weight:500}
+  #at-panel #at-personalizar {border-top:1px solid var(--line)}
+  #at-panel #at-version {font-size:.82rem;margin:12px 0 0;text-align:center}
+  #at-panel #at-sistema {margin-top:0}
+  #at-panel details[open] > summary {font-weight:600}
   #at-personalizar, #at-sistema, #at-panel summary, #at-canales button {
     display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:46px;
     width:100%; text-align:left; font-size:.96rem; line-height:1.35; color:var(--text); cursor:pointer;
   }
   #at-personalizar {font-weight:650;}
   #at-personalizar::after, #at-panel summary::after {content:'⌄';}
-  #at-personalizar[aria-expanded=true]::after, #at-panel details[open] summary::after {content:'⌃';}
+  #at-personalizar[aria-expanded=true]::after, #at-panel details[open] > summary::after {content:'⌃';}
   #at-sistema {border-top:1px solid var(--line); margin-top:10px;}
   #at-sistema::after, #at-canales button::after {content:'›';font-size:1.3rem;}
   #at-panel summary::-webkit-details-marker {display:none;}
@@ -11366,6 +11412,7 @@ function settings() {
     <div class="field"><textarea id="s-alts">${esc(ES.alternativas.join('\n'))}</textarea><p class="meta" style="margin-top:6px">Una por línea.</p></div>
     </details>
     <details id="s-dispositivo"><summary>Teléfono y sonido</summary>
+    <div class="set-row" id="s-version"><span><span data-version></span><small role="status"></small></span><button type="button" class="link">Buscar actualización web</button></div>
     <div class="set-row"><span>Configura tu teléfono<small>${CONFIG.filter(c => ES.config[c[0]]).length} de ${CONFIG.length} hechos</small></span><button class="link" id="s-conf">Ver</button></div>
     <label class="set-row" id="s-tson-row" style="cursor:pointer;min-height:44px"><span>Sonido al terminar el temporizador<small>${OP_ANDROID ? 'Te avisa esta app, aunque esté cerrada' : 'Con el aviso del sistema'}. Suena aunque tengas horas de silencio</small></span><input type="checkbox" id="s-tson" role="switch"${tempSonidoOn() ? ' checked' : ''} style="flex:none;width:26px;height:26px;min-height:0;margin:0 0 0 12px;padding:0;accent-color:var(--text)"></label>
     ${OP_ANDROID && (() => { try { return typeof window.OrgAndroid?.avisoExacto === 'function' && !window.OrgAndroid.avisoExacto(); } catch { return false; } })() ? `<div class="set-row" id="s-texacto-row"><span>Aviso a la hora exacta<small>Sin este permiso, Android puede retrasar el aviso unos minutos</small></span><button class="link" id="s-texacto" style="min-height:44px">Permitir</button></div>` : ''}
@@ -11377,6 +11424,7 @@ function settings() {
     <div class="actions"><button class="primary" id="s-ok">Listo</button></div>`);
   const body = $('#sheet-body');
   hora12Wire(body);
+  opVersionApp($('#s-version'));
   const directo = $('#s-nt-atajo');
   if (directo && !/Notion/i.test(directo.textContent)) directo.textContent += ' Notion';
   // Guardar también al pasar a otra hoja desde estos ajustes.
@@ -11401,7 +11449,7 @@ function settings() {
   $('#s-help').onclick = welcome;
   $('#s-conf').onclick = configSheet;
   $('#s-pausa')?.addEventListener('click', () => window.OrgAndroid.abrirPausa());
-  { const b = $('#s-av'); if (b) b.onclick = () => avPersonal(); }
+  { const b = $('#s-av'); if (b) b.onclick = () => avAbrirTelefono(); }
   $('#s-tson')?.addEventListener('change', e => { const on = !!e.target.checked; tempSonidoPoner(on); if (on) { tempPreparar(); tempSonar(); } toast(on ? 'Sonará al terminar el temporizador.' : 'El temporizador termina sin sonido. La vibración sigue.'); try { tempNativo('cambio'); } catch {} });   // 2.21.9 (T)
   $('#s-texacto')?.addEventListener('click', () => { try { window.OrgAndroid?.permitirExacto?.(); } catch {} });
   // 2.20.1 (N) · lo cambiado en Ajustes se aplica antes de pasar a Notion (si no, se perdía sin aviso).
@@ -39027,6 +39075,7 @@ function atProgramar() {
   if (!atEspera) atEspera = setTimeout(atEnviar, 160);
 }
 function atRetirar() {
+  avTrasPermiso?.(true);
   clearTimeout(atEspera); atEspera = null; atCopia = atFecha = '';
   atLote = null; atEstadoLote = ''; atCubiertas.clear();
   try { if (atCompatible()) window.OrgAndroid.agendaTelefono(''); } catch (e) { console.warn('Limpiar el widget', e); }
@@ -39185,7 +39234,6 @@ function atRevisar() {
   if (!sheet.open || !panel || panel.dataset.acceso === atAcceso()) return false;
   panel.remove();
   atAbrir();
-  if (atCompatible()) atEnviar();
   return true;
 }
 // En Android el launcher decide por separado si ofrece fijar accesos y widgets.
@@ -39285,6 +39333,7 @@ function mwPreparar() {
 }
 window.opAbrirMisWidgets = () => {
   window.opAbrirAgendaTelefono();
+  $('[data-at-vista="widgets"]')?.click();
   if ($('#mw-opciones')?.hidden) $('#at-elegir-widgets').click();
 };
 function atInicioActualizar() {
@@ -39382,34 +39431,68 @@ function atEstado() {
   if (!atAlarmas() && !atCompatible()) return;
   const permiso = avNativo();
   const panel = atCompatible() && c.panelAgenda && (!permiso || puente.canalAgendaPermitido?.() === false);
-  const citas = atAlarmas() && c.agendaNativa && (!permiso || puente.canalActividadPermitido?.() === false);
+  const citas = atAlarmas() && !avPermisoActividad();
+  const soloPanel = !!(panel && (!c.agendaNativa || !citas));
   const b = $('#at-permiso');
-  b.hidden = permiso && !panel && !citas;
   const fijado = puente.widgetAgendaActivo?.();
   const resumenWidget = $('#at-widget-estado');
   if (resumenWidget) resumenWidget.textContent = fijado ? 'Widget añadido a la pantalla de inicio.' :
     'Consulta tu día sin abrir la app. Confirma la colocación en Android.';
+  if ($('#at-wa-nota')) {
+    let info;
+    try { info = JSON.parse(puente.estadoWhatsApp()); } catch {}
+    $('#at-wa-nota').textContent = !info ? 'Ver configuración' : !info.activa ? 'Elige cuántas actividades completar' :
+      !info.permiso ? 'Falta activar Accesibilidad' : info.confirmada ? 'Acceso confirmado por hoy' :
+      info.hechas >= info.cantidad ? 'Objetivo cumplido · Falta confirmar' :
+      `Bloqueado · ${info.hechas} de ${info.cantidad} completadas`;
+  }
   const situacion = $('#at-situacion');
   if (situacion) {
-    const agenda = c.agendaNativa && permiso && !citas ? puente.avisosAgendaPendientes?.() : null;
-    const personales = permiso && puente.canalActividadPermitido?.() !== false ? puente.avisosPersonalesPendientes?.() : 0;
-    situacion.textContent = atEstadoLote || [!permiso ? 'Falta el permiso de Android.' :
-      agenda === 0 ? 'Sin avisos de actividad pendientes para los próximos 7 días.' :
-      agenda > 0 ? (agenda === 1 ? '1 aviso' : agenda + ' avisos') + ' de Agenda en los próximos 7 días.' :
-      !c.agendaNativa ? 'Avisos por actividad desactivados.' : '',
+    const agenda = c.agendaNativa && !citas ? puente.avisosAgendaPendientes?.() : null;
+    const personales = !citas ? puente.avisosPersonalesPendientes?.() : 0;
+    situacion.textContent = [!permiso ? 'Falta el permiso de Android.' :
+      citas ? 'Android ha bloqueado el canal Actividades.' :
+      !c.agendaNativa ? 'Recibe un aviso al empezar cada actividad.' :
+      !vacAdmiteEntrega() ? 'En pausa por vacaciones.' :
+      atEstadoLote || (agenda === 0 ? 'Activados · Sin avisos para los próximos 7 días.' :
+      agenda > 0 ? (agenda === 1 ? '1 aviso' : agenda + ' avisos') + ' en los próximos 7 días.' :
+      'Activados para las actividades con hora.'),
       personales > 0 && (personales === 1 ? '1 aviso personal pendiente.' : personales + ' avisos personales pendientes.')].filter(Boolean).join(' ');
+    const check = $('#at-avisos');
+    check.checked = !!c.agendaNativa && !citas;
+    check.hidden = !!puente.versionInstalada && !check.checked;
+    check.parentElement.style.cursor = check.hidden ? 'default' : '';
+    check.disabled = check.hidden;
   }
-  b.textContent = !permiso ? 'Permitir notificaciones' : panel ? 'Permitir el resumen de hoy' : 'Permitir avisos de actividades';
-  b.onclick = () => atPermitir(!!panel);
+  b.hidden = !panel && !citas && (!puente.versionInstalada || !!c.agendaNativa);
+  b.textContent = soloPanel ? 'Permitir el resumen de hoy' :
+    !permiso && c.agendaNativa ? 'Revisar permiso de Android' :
+    permiso && citas ? 'Permitir el canal Actividades' : 'Activar avisos de Agenda';
+  b.onclick = () => {
+    if (atRevisar()) return;
+    if (soloPanel) { atPermitir(true); return; }
+    if (!avCfg().agendaNativa) {
+      try {
+        avSetCfg({...avCfg(),agendaNativa:true});
+        atReprogramar();
+      } catch {
+        $('#at-ayuda').textContent = 'No se pudo guardar. Vuelve a intentarlo.';
+        return;
+      }
+    }
+    atEstado();
+    if (!avPermisoActividad()) atPermitir(false);
+  };
   $('#at-exacto').hidden = !(c.panelAgenda || c.agendaNativa || (suProgresivo(c) && suD().avisoOn)) || puente.avisoExacto?.() !== false;
-  $('#at-ayuda').textContent = panel || citas ? 'Android está bloqueando los avisos. Revisa los permisos.' :
-    (c.panelAgenda || c.agendaNativa) && !vacAdmiteEntrega() ? 'Los avisos están en pausa por vacaciones.' : '';
+  $('#at-ayuda').textContent = panel ? 'Revisa los permisos del resumen de hoy.' :
+    !permiso && c.agendaNativa ? 'En los permisos de la app, activa Notificaciones.' :
+    c.panelAgenda && !vacAdmiteEntrega() && !c.agendaNativa ? 'El resumen está en pausa por vacaciones.' : '';
 }
 function atPermitir(resumen) {
   const puente = window.OrgAndroid;
   if (typeof puente?.activarAgenda === 'function') puente.activarAgenda(resumen);
   else if (typeof puente?.activarAvisos === 'function') puente.activarAvisos();
-  else $('#at-ayuda').textContent = 'En Ajustes de Android, abre Aplicaciones → Organización Personal → Notificaciones.';
+  else throw new Error('Abre Ajustes de Android → Aplicaciones → Organización Personal → Notificaciones.');
 }
 function atAccesoAlternativo(acceso) {
   const web = acceso === 'web';
@@ -39432,10 +39515,61 @@ function atAbrir() {
   if (!origen || $('#at-panel')) return;
   const c = avCfg(), acceso = atAcceso(), puente = window.OrgAndroid;
   const widget = atCompatible(), alarmas = atAlarmas();
+  const secciones = !!(widget && alarmas && puente.inicioTelefono);
   origen.hidden = true;
   origen.insertAdjacentHTML('afterend', `<section id="at-panel" data-acceso="${acceso}" class="av-panel" data-sin-hecho>
-    <div class="av-botones"><button id="at-volver">‹ Atrás</button><button id="at-cerrar">Cerrar</button></div>
-    <h2>Agenda en el teléfono</h2>
+    <div class="at-barra"><h2>${alarmas ? 'Notificaciones' : 'Agenda en el teléfono'}</h2><button id="at-cerrar">Cerrar</button></div>
+    ${secciones ? `<div id="at-secciones" role="group" aria-label="En el teléfono">
+      <button data-at-vista="avisos" aria-pressed="true">Avisos</button>
+      <button data-at-vista="sueno" aria-pressed="false">Sueño</button>
+      <button data-at-vista="widgets" aria-pressed="false">Widgets</button>
+    </div>` : ''}
+    <div id="at-vista-avisos">
+      ${alarmas ? `<div id="at-resumen">
+        <label class="av-fila"><input type="checkbox" id="at-avisos" ${c.agendaNativa ? 'checked' : ''}>
+          <span>Avisos de Agenda</span></label>
+        <p role="status" id="at-situacion"></p>
+        <p role="status" id="at-ayuda"></p>
+        <button id="at-permiso" class="primary" hidden></button>
+      </div>
+      <div id="at-acciones">
+        <button id="at-volver">${$('#av-texto').value.trim() ? '‹ Volver al aviso' : '+ Crear aviso'}</button>
+        <button id="at-probar">${puente.probarNotificacion ? 'Probar ahora' : 'Probar en 10 s'}</button>
+      </div>
+      <p id="at-prueba-estado" role="status"></p>
+      ${puente.configurarWhatsApp ? `<button class="at-fila" id="at-wa"><span><b>Bloqueo de WhatsApp</b>
+        <small id="at-wa-nota">Elige cuántas actividades completar</small></span></button>` :
+        puente.inicioTelefono ? `<a class="at-fila" id="at-actualizar" target="_blank" rel="noopener" href="${OP_APK}"><span><b>Actualizar Android</b>
+        <small>Esta versión aún no incluye el bloqueo de WhatsApp.</small></span></a>` : ''}` :
+        `<button id="at-volver">‹ Atrás</button>
+        <p role="status" id="at-ayuda"></p><button id="at-permiso" class="primary" hidden></button>
+        ${acceso === 'web' ? `<label class="av-fila"><input type="checkbox" id="at-local" ${c.app !== false ? 'checked' : ''}>
+          <span>Avisos en esta pantalla<small>Mientras usas la versión web.</small></span></label>` : ''}`}
+    <button id="at-personalizar" aria-expanded="false" aria-controls="at-reglas">Personalizar avisos</button>
+    <div id="at-reglas" hidden></div>
+    ${widget ? `<label class="av-fila" id="at-visible-fila"><input type="checkbox" id="at-visible" ${c.panelAgenda ? 'checked' : ''}>
+      <span>Mostrar resumen del día</span></label>` : ''}
+    ${puente?.ajustesNotificaciones ? `<button id="at-sistema">Ajustes de Android</button>
+    <details id="at-canales"><summary>Sonido y vibración</summary>
+      <p>En Actividades puedes ajustar el sonido y los avisos emergentes si tu teléfono los admite.</p>
+      ${[['agenda','Actividades'],['resumen','Resumen de hoy'],['sueno','Sueño'],['desconexion','Desconexión'],['temporizador','Temporizador']]
+        .map(([k,t]) => `<button data-at-canal="${k}">${t}</button>`).join('')}
+    </details>` : ''}
+    ${alarmas ? '<button id="at-mas" class="at-fila">Más recordatorios y ajustes</button>' : ''}
+    <button id="at-exacto" class="link" hidden>Permitir alarmas a la hora exacta ›</button>
+    </div>
+    <div id="at-vista-sueno" ${secciones ? 'hidden' : ''}>
+    ${alarmas && puente.inicioTelefono ? `<section id="at-sueno">
+      <label class="av-fila"><input type="checkbox" id="at-progresivo">
+        <span>Avisos progresivos para dormir<small id="at-sueno-nota"></small></span></label>
+      <label id="at-sueno-primero" hidden>Primer aviso<select id="at-sueno-min">
+        ${[15,30,45,60].map(m => `<option value="${m}">${m} min antes</option>`).join('')}</select></label>
+      <p role="status" id="at-sueno-horas"></p>
+      <button id="at-sueno-permiso" class="link" hidden>Permitir avisos de sueño</button>
+    </section>` : ''}
+      ${alarmas ? '<button id="at-desconexion" class="at-fila">Hora de desconexión</button>' : ''}
+    </div>
+    <div id="at-vista-widgets" ${secciones ? 'hidden' : ''}>
     ${widget && mwDisponible() ? `<section id="mw">
       <button id="at-elegir-widgets" aria-controls="mw-opciones" aria-expanded="false">
         <span>Mis widgets<small id="mw-resumen">Elige qué ver fuera de la app</small></span><b>Elegir</b>
@@ -39452,47 +39586,42 @@ function atAbrir() {
       </div>
     </section>` : ''}
     ${widget && puente.inicioTelefono ? '<section id="at-inicio" aria-label="Agenda fuera de la app"></section>' : ''}
-    ${alarmas && puente.inicioTelefono ? `<section id="at-sueno">
-      <label class="av-fila"><input type="checkbox" id="at-progresivo">
-        <span>Avisos progresivos para dormir<small id="at-sueno-nota"></small></span></label>
-      <label id="at-sueno-primero" hidden>Primer aviso<select id="at-sueno-min">
-        ${[15,30,45,60].map(m => `<option value="${m}">${m} min antes</option>`).join('')}</select></label>
-      <p role="status" id="at-sueno-horas"></p>
-      <button id="at-sueno-permiso" class="link" hidden>Permitir avisos de sueño</button>
-    </section>` : ''}
     ${widget ? `<p id="at-widget-estado"></p>
     <button class="primary" id="at-anadir">Añadir widget de Agenda</button>
     ${puente?.fijarPausa ? '<button class="outline wide" id="at-pausa">Añadir widget de Pausa</button>' : ''}` : atAccesoAlternativo(acceso)}
+    </div>
     <p id="at-estado" role="status"></p>
-    ${widget ? `<label class="av-fila"><input type="checkbox" id="at-visible" ${c.panelAgenda ? 'checked' : ''}>
-      <span>Mostrar la agenda en notificaciones<small>Resumen silencioso de lo actual y lo próximo. Android controla qué se ve con la pantalla bloqueada.</small></span></label>` : ''}
-    ${alarmas ? `<label class="av-fila"><input type="checkbox" id="at-avisos" ${c.agendaNativa ? 'checked' : ''}>
-      <span>Avisos por actividad<small>Recíbelos con la app cerrada. ${atSemanal() ? 'La agenda se renueva al abrir la app.' : 'Para los horarios de hoy.'}</small></span></label>
-      <p role="status" id="at-situacion"></p>` :
-      acceso === 'web' ? `<label class="av-fila"><input type="checkbox" id="at-local" ${c.app !== false ? 'checked' : ''}>
-      <span>Avisos en esta pantalla<small>Se aplican mientras usas la versión web. Los avisos del teléfono se configuran aparte.</small></span></label>` : ''}
-    <p role="status" id="at-ayuda"></p>
-    <button id="at-permiso" class="primary" hidden></button>
-    <button id="at-exacto" class="link" hidden>Permitir alarmas a la hora exacta ›</button>
-    ${alarmas ? '<button id="at-probar">Probar aviso en 10 segundos</button><p id="at-prueba-estado" role="status"></p>' : ''}
-    <button id="at-personalizar" aria-expanded="false" aria-controls="at-reglas">Personalizar avisos</button>
-    <div id="at-reglas" hidden></div>
-    ${puente?.ajustesNotificaciones ? `<button id="at-sistema">Ajustes de Android</button>
-    <details id="at-canales"><summary>Sonido y vibración</summary>
-      <p>En Actividades puedes ajustar el sonido y los avisos emergentes si tu teléfono los admite.</p>
-      ${[['agenda','Actividades'],['resumen','Resumen de hoy'],['sueno','Sueño'],['desconexion','Desconexión'],['temporizador','Temporizador']]
-        .map(([k,t]) => `<button data-at-canal="${k}">${t}</button>`).join('')}
-    </details>` : ''}
+    ${alarmas ? `<p id="at-version">Android ${esc(puente.versionInstalada?.() || '')} · Web ${APP_VERSION}</p>` : ''}
   </section>`);
   sheet.scrollTop = 0; $('#sheet-body').scrollTop = 0;
   $('#at-volver').onclick = () => {
-    if ($('#mw-opciones') && !$('#mw-opciones').hidden) { $('#at-elegir-widgets').click(); return; }
+    if (!$('#at-vista-widgets').hidden && $('#mw-opciones') && !$('#mw-opciones').hidden) { $('#at-elegir-widgets').click(); return; }
     $('#at-panel').remove(); origen.hidden = false;
     $('#at-abrir')?.focus({preventScroll:true});
   };
   $('#at-cerrar').onclick = closeSheet;
-  $('#at-volver').focus({preventScroll:true});
+  $('#at-cerrar').focus({preventScroll:true});
+  for (const boton of $('#at-panel').querySelectorAll('[data-at-vista]')) {
+    boton.onclick = () => {
+      for (const b of $('#at-secciones').querySelectorAll('[data-at-vista]')) {
+        b.setAttribute('aria-pressed', String(b === boton));
+        $('#at-vista-' + b.dataset.atVista).hidden = b !== boton;
+      }
+      estado.textContent = '';
+      atEstado();
+    };
+  }
+  $('#at-mas')?.addEventListener('click', () => avisosSheet());
+  $('#at-desconexion')?.addEventListener('click', () => {
+    $('#at-panel').remove();
+    origen.hidden = false;
+    dcAbrir();
+  });
+  $('#at-wa')?.addEventListener('click', () => {
+    if (!atRevisar() && atEnviar()) puente.configurarWhatsApp();
+  });
   const estado = $('#at-estado');
+  if (widget) atEnviar();
   if ($('#mw')) mwPreparar();
   $('#at-sueno-permiso')?.addEventListener('click', () => puente.activarAvisos?.());
   $('#at-progresivo')?.addEventListener('change', e => {
@@ -39530,17 +39659,14 @@ function atAbrir() {
       ? 'Confirma en Android. Toca el encabezado del widget para elegir aplicaciones.'
       : 'Mantén pulsada la pantalla de inicio. En Widgets, elige «Pausa · Aplicaciones».';
   });
-  $('#at-probar')?.addEventListener('click', () => {
+  $('#at-probar')?.addEventListener('click', async e => {
     if (atRevisar()) return;
-    const salida = $('#at-prueba-estado'), cuando = Date.now()+10000;
-    if (!vacAdmiteEntrega(cuando)) { salida.textContent = 'Avisos en pausa por vacaciones.'; return; }
-    if (!avNativo() || puente.canalActividadPermitido?.() === false) {
-      salida.textContent = 'Permite las notificaciones y vuelve a pulsar Probar aviso.';
-      atPermitir(false); return;
-    }
-    puente.programarAviso('agenda|prueba',cuando,'Organización Personal','Tu aviso de prueba funciona.',true);
-    salida.textContent = 'Ve a la pantalla de inicio. Busca el aviso en el panel de Android.' +
-      (puente.avisoExacto?.() === false ? ' Sin alarmas exactas puede tardar más.' : '');
+    const salida = $('#at-prueba-estado'), boton = e.currentTarget;
+    boton.disabled = true;
+    salida.textContent = '';
+    try { salida.textContent = await avProbarAndroid($('#at-panel')); }
+    catch (err) { salida.textContent = err.message; }
+    finally { boton.disabled = false; }
   });
   $('#at-exacto').onclick = () => window.OrgAndroid?.permitirExacto?.();
   $('#at-sistema')?.addEventListener('click', () => puente.ajustesNotificaciones('todos'));
@@ -39675,10 +39801,9 @@ async function dcGuardar(d, soloApp) {
   const c = avCfg(), prefs = {...c.prefs};
   if (!comprobarPerfil() || saliendoPerfil) throw new Error('Vuelve a abrir la app con tu cuenta.');
   if (d) {
-    if (OP_ANDROID && !soloApp && (!avNativo() || (dcNativo() && !window.OrgAndroid.canalDesconexionPermitido()))) {
-      if (dcNativo()) window.OrgAndroid.activarDesconexion();
-      else window.OrgAndroid?.activarAvisos?.();
-      throw new Error('Permite los avisos de desconexión en Android y vuelve a tocar Activar.');
+    if (OP_ANDROID && !soloApp) {
+      await avPedirPermiso($('#dc-panel'),avPermisoDesconexion,() => dcNativo()
+        ? window.OrgAndroid.activarDesconexion() : window.OrgAndroid?.activarAvisos?.());
     }
     prefs.desconexion = d;
   } else delete prefs.desconexion;
@@ -39855,6 +39980,47 @@ function avSetCfg(c) {
 }
 const avWeb = () => !!(window.Notification && navigator.serviceWorker && window.PushManager);
 const avNativo = () => !!window.OrgAndroid?.avisosPermitidos?.();
+const avPermisoActividad = () => avNativo() && window.OrgAndroid.canalActividadPermitido?.() !== false;
+const avPermisoDesconexion = () => avNativo() && (!dcNativo() || window.OrgAndroid.canalDesconexionPermitido());
+let avTrasPermiso = null;
+// Una concesión solo completa la acción que la solicitó. No reconstruir la hoja al volver de Ajustes.
+function avPedirPermiso(panel, permitido, pedir) {
+  if (permitido()) return Promise.resolve();
+  avTrasPermiso?.(true);
+  const cuenta = avClaveCfg();
+  return new Promise((ok, fallo) => {
+    const timer = setTimeout(() => acabar(true), 120000);
+    function acabar(cancelado = false) {
+      clearTimeout(timer);
+      avTrasPermiso = null;
+      if (cancelado || !sheet.open || !panel.isConnected || panel.hidden || saliendoPerfil
+          || cambioPerfil || cuenta !== avClaveCfg() || !comprobarPerfil()) {
+        fallo(new Error('Vuelve a intentar la activación.'));
+      } else if (!permitido()) {
+        fallo(new Error(avNativo() ? 'Este canal sigue bloqueado. Permite sus avisos en Android.' :
+          'Sin permiso de notificaciones. Toca de nuevo para revisar los ajustes de Android.'));
+      } else ok();
+    }
+    avTrasPermiso = acabar;
+    try {
+      pedir();
+      if (avTrasPermiso === acabar && permitido()) acabar();
+    } catch { acabar(true); }
+  });
+}
+async function avProbarAndroid(panel) {
+  await avPedirPermiso(panel,avPermisoActividad,() => atPermitir(false));
+  if (!vacAdmiteEntrega()) throw new Error('Avisos en pausa por vacaciones.');
+  const puente = window.OrgAndroid;
+  if (puente.probarNotificacion) {
+    if (!puente.probarNotificacion()) throw new Error('Android no publicó la prueba. Revisa el canal Actividades.');
+    return 'Android publicó el aviso. Desliza desde arriba para verlo.' +
+      (window.OrgAndroid.inicioTelefono && atInicioInfo()?.minimalist ? ' Si falta, permite la app en el filtro de minimalist phone.' : '');
+  }
+  puente.programarAviso('agenda|prueba',Date.now()+10000,'Organización Personal','Tu aviso de prueba funciona.',true);
+  return 'Ve a la pantalla de inicio. Busca el aviso en 10 segundos.' +
+    (puente.avisoExacto?.() === false ? ' Sin alarmas exactas puede tardar más.' : '');
+}
 const avZona = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const avPropio = c => (c.uid || '') === (auth?.uid || '');
 // La campana funciona también sin cuenta y sin permiso de notificaciones del sistema.
@@ -40077,7 +40243,11 @@ window.avActualizarLuego = () => {
   clearTimeout(avReloj);
   avReloj = setTimeout(avActualizar, 100);
 };
-avCampana.onclick = () => avPersonal();
+function avAbrirTelefono() {
+  avPersonal();
+  if (atCompatible()) atAbrir();
+}
+avCampana.onclick = avAbrirTelefono;
 document.getElementById('av-cerrar').onclick = avOcultarBanda;
 document.addEventListener('visibilitychange', avActualizar);
 window.addEventListener('pageshow', avActualizar);
@@ -40101,7 +40271,8 @@ document.addEventListener('click', e => {
   const accion = e.composedPath().find(el => el.matches?.('[data-avisos-telefono],[data-widget-telefono]'));
   if (!accion) return;
   avPersonal();
-  if (accion.hasAttribute('data-widget-telefono')) atAbrir();
+  if (atCompatible() || accion.hasAttribute('data-widget-telefono')) atAbrir();
+  if (accion.hasAttribute('data-widget-telefono')) $('[data-at-vista="widgets"]')?.click();
 });
 window.opAbrirAgendaTelefono = () => {
   if (cambioPerfil || saliendoPerfil || !atCompatible()) return;
@@ -40117,8 +40288,8 @@ if (atAndroid) {
 }
 window.opActualizarAvisos = () => {
   atAcceso();
+  avTrasPermiso?.();
   atEstado();
-  if (sheet.open && $('#av-telefono-nativo')) avisosSheet();
   avIndicador();
   if (OP_ANDROID) {
     atLote = null;
@@ -40421,12 +40592,13 @@ setTimeout(() => { avRevisar(); avPasada(); }, 800);
 function avCubreAndroid(a, cfg) {
   if (!OP_ANDROID || !avNativo()) return false;
   const puente = window.OrgAndroid;
-  if (cfg.on && cfg.modo === 'android' && avNatIds().some(id => id.endsWith('|' + a.at + '|' + avTagCita(a)))) return true;
+  if (cfg.on && cfg.modo === 'android' && avPermisoActividad() && avNatIds().some(id => id.endsWith('|' + a.at + '|' + avTagCita(a)))) return true;
   if (a.it?.tipo === 'sueno' && suProgresivo(cfg)) return puente.canalSuenoPermitido?.() !== false;
   if (a.it?.tipo === 'sueno' && atRegla(cfg,a.it) == null) {
     return !suPushNoche() && puente.canalSuenoPermitido?.() !== false &&
       a.h === suDeMin(suMin(suHD()) - suD().avisoMin);
   }
+  if (!avPermisoActividad()) return false;
   const k = avClaveAndroid(a);
   return cfg.alarmasAgenda?.[k]?.[0] === a.at || !!puente.avisoDado?.(k, a.at);
 }
@@ -40436,7 +40608,7 @@ function avProgramarSemana(semana) {
   const puente = window.OrgAndroid, cfg = avCfg(), ahora = Date.now(), hoy = today();
   const anterior = avAgendaAnterior || cfg.alarmasAgenda || {}, activas = {};
   const cubiertas = new Set(), lote = new Map();
-  if (cfg.agendaNativa && avNativo()) {
+  if (cfg.agendaNativa && avPermisoActividad()) {
     const reglas = {...cfg,antesApp:0};
     for (const {fecha,items} of semana) {
       for (const a of avRecordatoriosHoy(items,reglas,fecha)) {
@@ -40483,7 +40655,7 @@ function avAgendaNativa() {
   atProgramar();
   const puente = OP_ANDROID && window.OrgAndroid;
   if (!puente?.programarAviso || cambioPerfil || saliendoPerfil) return;
-  const cfg = avCfg(), activos = cfg.agendaNativa && avNativo();
+  const cfg = avCfg(), activos = cfg.agendaNativa && avPermisoActividad();
   const anterior = avAgendaAnterior || cfg.alarmasAgenda || {}, alarmas = {};
   if (activos) {
     const ahora = Date.now(), items = avItemsHoy();
@@ -40629,7 +40801,7 @@ function avPersonal(id = '', confirmacion = '') {
   const nativo = OP_ANDROID && typeof window.OrgAndroid?.programarAviso === 'function';
   const bloqueado = !nativo && window.Notification?.permission === 'denied';
   const compatible = nativo || avWeb(), entrar = !nativo && !auth;
-  const activo = avTelefonoActivo() && c.modo !== 'app' && !c.pendiente;
+  const activo = avTelefonoActivo() && c.modo !== 'app' && !c.pendiente && (!nativo || avPermisoActividad());
   const ayuda = !compatible ? (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
       ? 'En iPhone o iPad, abre la app en Safari, pulsa Compartir y elige «Añadir a pantalla de inicio». Ábrela desde ese icono.'
       : 'Este navegador no admite notificaciones del teléfono. Abre la app en un navegador compatible.')
@@ -40706,6 +40878,10 @@ function avPersonal(id = '', confirmacion = '') {
     finally { panel.inert = false; }
   };
   const guardarAviso = nuevo => ejecutar(async () => {
+    if (nuevo && nativo) {
+      await avPedirPermiso(panel,avPermisoActividad,() => atPermitir(false));
+      if (!avSiguiente(nuevo)) throw new Error('La hora ya pasó. Elige una nueva hora.');
+    }
     await avGuardarPersonal(original, nuevo);
     if (panel.isConnected && sheet.open) avPersonal('', nuevo ? '✓ ' + (original ? 'Aviso actualizado' : 'Aviso programado') + ' · ' + avCuando(nuevo) : 'Notificación eliminada.');
   });
@@ -40722,10 +40898,6 @@ function avPersonal(id = '', confirmacion = '') {
     if (!proxima) return decir('Elige una fecha y una hora futuras.', true);
     if (!elegidos.length && !vacAdmiteHora(proxima)) return decir('Elige una fecha fuera del período de vacaciones.', true);
     if (!compatible || bloqueado || entrar) return decir(ayuda, true);
-    if (nativo && !avNativo()) {
-      window.OrgAndroid.activarAvisos?.();
-      if (!avNativo()) return decir('Permite los avisos en Android y vuelve a pulsar el botón para programar.', true);
-    }
     guardarAviso(nuevo);
   };
   const eliminar = $('#av-eliminar');
@@ -40735,7 +40907,7 @@ function avPersonal(id = '', confirmacion = '') {
   };
   $('#av-probar-tel')?.addEventListener('click', () => ejecutar(async () => {
     if (!vacAdmiteEntrega()) return decir('Avisos en pausa por vacaciones.');
-    if (nativo) window.OrgAndroid.programarAviso('agenda|prueba',Date.now()+1500,'Organización Personal','Tu aviso de prueba funciona.',true);
+    if (nativo) return decir(await avProbarAndroid(panel));
     else await (await avServicio()).showNotification('Organización Personal', {body:'Tu aviso de prueba funciona.',icon:'icon-192.png',tag:'prueba',data:{url:'./?v=agenda'}});
     decir('Prueba local enviada al dispositivo.');
   }));
@@ -40758,7 +40930,7 @@ function avisosSheet(confirmacion = '') {
   document.getElementById('av-local').hidden = true;
   const c = avCfg(), prefs = { hora: '07:30', ...c.prefs };
   prefs.max = [2,3,4,5,6,7,8].includes(+prefs.max) ? +prefs.max : 4;
-  const activo = avTelefonoActivo(), bloqueado = window.Notification?.permission === 'denied';
+  const activo = avTelefonoActivo() && (c.modo !== 'android' || avPermisoActividad()), bloqueado = window.Notification?.permission === 'denied';
   const nativo = OP_ANDROID && typeof window.OrgAndroid?.programarAviso === 'function';
   const modo = nativo ? 'android' : auth && avWeb() && !bloqueado ? 'push' : 'app';
   const localActivo = activo && c.modo === 'app';
@@ -40778,13 +40950,13 @@ function avisosSheet(confirmacion = '') {
     <h2>Notificaciones</h2>
     <button type="button" class="outline" id="av-crear-desde-ajustes">+ Crear notificación</button>
     <label class="av-fila"><input id="av-app" type="checkbox" ${c.app !== false ? 'checked' : ''}>
-      <span>Avisos de Agenda<small>Alerta y contador mientras usas la app.</small></span></label>
+      <span>Avisos de Agenda<small>Mientras usas la app.</small></span></label>
     <label class="av-ajuste">Cuándo avisar<select id="av-antes" ${c.app === false ? 'disabled' : ''}>
       ${[0,5,10,15].map(m => `<option value="${m}" ${avAnticipo(c) === m ? 'selected' : ''}>${m ? m + ' min antes' : 'Al empezar'}</option>`).join('')}
     </select></label>
     <div class="av-botones"><button id="av-centro-ir">Ver avisos de hoy</button><button id="av-probar-app">Probar aviso</button></div>
     ${nativo ? `<label class="av-fila"><input id="av-agenda-nativa" type="checkbox" ${c.agendaNativa ? 'checked' : ''}>
-      <span>Avisos por actividad<small>Elige el anticipo en la campana, en «Agenda en el teléfono».</small></span></label>` : ''}
+      <span>Avisos por actividad<small>Elige el anticipo en la campana, en «Personalizar avisos».</small></span></label>` : ''}
     <h3>Resúmenes y recordatorios</h3>
     <div class="av-estado" ${OP_ANDROID ? 'id="av-telefono-nativo"' : ''}>
       <strong>${c.pendiente && activo ? 'Por verificar' : activo ? localActivo ? 'Activas en la app' : 'Activas en este dispositivo' : 'Elige cuándo recibir avisos'}</strong>
@@ -40834,9 +41006,8 @@ function avisosSheet(confirmacion = '') {
     if (activar && modo === 'app' && anterior.on && anterior.modo === 'push') await avDesuscribir();
     prefs.hora = $('#av-hora').value || '07:30'; prefs.max = +$('#av-max').value;
     for (const b of panel.querySelectorAll('input[data-k]')) prefs[b.dataset.k] = b.checked;
-    if (activar && elegido === 'android' && !avNativo()) {
-      window.OrgAndroid.activarAvisos?.();
-      if (!avNativo()) { informar('Cuando Android conceda el permiso, toca Activar notificaciones.'); return; }
+    if (activar && elegido === 'android') {
+      await avPedirPermiso(panel,avPermisoActividad,() => atPermitir(false));
     }
     const uid = auth?.uid || '';
     const reinicio = avPrefsCambio(anterior.prefs, prefs);
@@ -40861,7 +41032,7 @@ function avisosSheet(confirmacion = '') {
   };
   $('#av-agenda-nativa')?.addEventListener('change', e => {
     avSetCfg({...avCfg(), agendaNativa:e.target.checked});
-    if (e.target.checked && !avNativo()) window.OrgAndroid?.activarAvisos?.();
+    if (e.target.checked && !avPermisoActividad()) atPermitir(false);
     atReprogramar();
   });
   $('#av-centro-ir').onclick = () => ejecutar(async () => { await aplicar(false,false); avCentro(); });
@@ -40870,7 +41041,8 @@ function avisosSheet(confirmacion = '') {
   $('#av-x').onclick = closeSheet;
   $('#av-entrar')?.addEventListener('click', () => { closeSheet(); accountForm('in', avisosSheet); });
   $('#av-alta')?.addEventListener('click', () => { closeSheet(); accountForm('up', avisosSheet); });
-  $('#av-permiso')?.addEventListener('click', () => window.OrgAndroid.activarAvisos());
+  $('#av-permiso')?.addEventListener('click', () => window.OrgAndroid.ajustesNotificaciones
+    ? window.OrgAndroid.ajustesNotificaciones('todos') : window.OrgAndroid.activarAvisos());
   $('#av-on')?.addEventListener('click', () => ejecutar(() => aplicar(true)));
   $('#av-ok').onclick = () => ejecutar(() => aplicar());
   $('#av-off')?.addEventListener('click', () => ejecutar(async () => {
@@ -40886,12 +41058,8 @@ function avisosSheet(confirmacion = '') {
       const reg = await avServicio();
       await reg.showNotification('Organización Personal', { body: 'Tu aviso de prueba funciona.', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'prueba', data: {url:'./?v=inicio'} });
       informar('Prueba local enviada al dispositivo.');
-    } else if (nativo && !activo) {
-      window.OrgAndroid.programarAviso('agenda|prueba', Date.now()+1500, 'Organización Personal', 'Aviso de prueba de tu agenda.', true);
-      informar('Prueba de aviso programada.');
-    } else if (c.modo === 'android') {
-      window.OrgAndroid.programarAviso('su|op|inicio|test', Date.now()+10000, 'Organización Personal', 'Tu aviso de prueba funciona.', true);
-      informar('Minimiza la app. El aviso sonará en 10 segundos.');
+    } else if (nativo) {
+      informar(await avProbarAndroid(panel));
     } else informar('✓ Así recibirás avisos mientras uses la app.');
   }));
 }

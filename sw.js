@@ -1,10 +1,10 @@
 // Guarda la app en el teléfono para que abra sin internet.
 // La página se pide a la red primero (así llegan las versiones nuevas) y, sin red, sale de la caché.
-const CACHE = 'habitos-v2.49.0';
+const CACHE = 'habitos-v2.50.0';
 const CORE = ['./', './index.html', './plan-avisos.mjs', './libro.mjs', './lector-libro.mjs', './vendor/anthropic-sdk-0.134.0.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE.map(url => new Request(url, {cache:'no-cache'})))));
 });
 
 // La app avisa «versión nueva lista» y, al tocar Actualizar, pide activarla.
@@ -88,7 +88,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request, e.request.mode === 'navigate' ? {cache:'no-cache'} : {}).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;

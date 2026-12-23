@@ -48,6 +48,7 @@ public final class PausaPreviaActivity extends Activity {
             cancelar(paquete);
             return;
         }
+        if (interceptar(paquete)) return;
         // Al rotar se conserva el plazo. Solo un toque nuevo en el icono vuelve a empezar.
         long ahora = SystemClock.elapsedRealtime();
         fin = finAnterior == 0 ? ahora + PausaConfig.segundos(this) * 1000L : finAnterior;
@@ -61,7 +62,15 @@ public final class PausaPreviaActivity extends Activity {
                 }));
     }
 
+    private boolean interceptar(String paquete) {
+        if (!WhatsAppRegla.PAQUETE.equals(paquete) || !WhatsAppRegla.bloqueado(this)) return false;
+        startActivity(WhatsAppRegla.pantalla(this));
+        finish();
+        return true;
+    }
+
     private void abrir(String paquete) {
+        if (interceptar(paquete)) return;
         // La selección o la aplicación instalada pueden haber cambiado durante la pausa.
         Intent destino = PausaAccesos.destino(this, paquete);
         if (destino == null) {

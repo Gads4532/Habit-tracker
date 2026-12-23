@@ -80,7 +80,8 @@ public class MainActivity extends Activity {
 
     static final String HOST = "gads4532.github.io";
     static final String PATH = "/Habit-tracker/";
-    static final String HOME = "https://" + HOST + PATH;
+    // Una dirección por versión de la interfaz evita reutilizar el HTML de la APK anterior.
+    static final String HOME = "https://" + HOST + PATH + "?interfaz=2.50.0";
     static final String UA_SUFIJO = " OrgPersonalAndroid/1";
     static final int REQ_ARCHIVO = 41;
     static final int REQ_AVISOS = 42;
@@ -516,8 +517,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void programarAviso(String id, double cuando, String titulo, String texto, boolean sonido) {
             if (!enLaApp || Double.isNaN(cuando) || cuando <= 0) return;
-            AvisoReceptor.programar(getApplicationContext(), corto(id, 300), (long) cuando, corto(titulo, 200), corto(texto, 400), sonido);
-            if (!corto(id, 300).startsWith("su|")) runOnUiThread(MainActivity.this::pedirAvisos);
+            String clave = corto(id, 300);
+            AvisoReceptor.programar(getApplicationContext(), clave, (long) cuando, corto(titulo, 200), corto(texto, 400), sonido);
+            // Al sincronizar Agenda y Sueño no abrir diálogos de Android.
+            if (AvisoReceptor.appVisible && !clave.startsWith("su|") && !clave.startsWith("agenda|")) {
+                runOnUiThread(() -> pedirAvisos(false));
+            }
         }
 
         @JavascriptInterface
@@ -538,6 +543,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean avisoDado(String id, double cuando) {
             return enLaApp && !Double.isNaN(cuando) && AvisoReceptor.dado(getApplicationContext(), corto(id, 300), (long) cuando);
+        }
+
+        @JavascriptInterface
+        public String versionInstalada() {
+            if (!enLaApp) return "";
+            try {
+                return corto(getPackageManager().getPackageInfo(getPackageName(), 0).versionName, 40);
+            } catch (PackageManager.NameNotFoundException e) { return ""; }
+        }
+
+        @JavascriptInterface
+        public boolean probarNotificacion() {
+            return enLaApp && AvisoReceptor.entregar(getApplicationContext(), "agenda|prueba",
+                    System.currentTimeMillis(), "Organización Personal", "Tu aviso de prueba funciona.", true);
         }
 
         @JavascriptInterface
@@ -632,6 +651,21 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String estadoWhatsApp() {
+            return enLaApp ? WhatsAppRegla.estado(getApplicationContext()).json() : "{}";
+        }
+
+        @JavascriptInterface
+        public void configurarWhatsApp() {
+            if (!enLaApp) return;
+            runOnUiThread(() -> {
+                if (enLaApp && hasWindowFocus() && !isFinishing() && !isDestroyed())
+                    startActivity(new Intent(MainActivity.this, WhatsAppPausaActivity.class)
+                            .putExtra("configurar", true));
+            });
+        }
+
+        @JavascriptInterface
         public boolean agendaTelefono(String agenda) {
             if (!enLaApp) return false;
             if ("".equals(agenda)) {
@@ -648,7 +682,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean canalActividadPermitido() {
-            return enLaApp && canalPermitido("agenda");
+            return enLaApp && canalPermitido(AvisoReceptor.CANAL_AGENDA);
         }
 
         private boolean canalPermitido(String id) {
@@ -660,7 +694,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void activarAgenda(boolean resumen) {
-            activarAvisosPara(resumen ? AgendaTelefono.CANAL : "agenda");
+            activarAvisosPara(resumen ? AgendaTelefono.CANAL : AvisoReceptor.CANAL_AGENDA);
         }
 
         @JavascriptInterface
@@ -689,7 +723,7 @@ public class MainActivity extends Activity {
             if (!enLaApp || tipo == null) return;
             final String canal;
             switch (tipo) {
-                case "agenda": canal = "agenda"; break;
+                case "agenda": canal = AvisoReceptor.CANAL_AGENDA; break;
                 case "resumen": canal = AgendaTelefono.CANAL; break;
                 case "desconexion": canal = DesconexionReceptor.CANAL; break;
                 case "temporizador": canal = AvisoReceptor.CANAL; break;
@@ -703,23 +737,20 @@ public class MainActivity extends Activity {
         private void activarAvisosPara(String canal) {
             if (!enLaApp) return;
             runOnUiThread(() -> {
-                if (!enLaApp) return;
-                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                        && (!getSharedPreferences(AvisoReceptor.PREFS, MODE_PRIVATE).getBoolean("pidio_avisos", false)
-                        || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
-                    getSharedPreferences(AvisoReceptor.PREFS, MODE_PRIVATE).edit().putBoolean("pidio_avisos", true).apply();
-                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_AVISOS);
-                    return;
-                }
-                abrirAjustesNotificaciones(avisosPermitidos() && !canalPermitido(canal) ? canal : null);
+                if (!enLaApp || isFinishing() || isDestroyed() || pedirAvisos(true)) return;
+                if (!avisosPermitidos()) abrirAjustesNotificaciones(null);
+                else if (!canalPermitido(canal)) abrirAjustesNotificaciones(canal);
+                else actualizarPermisoAvisos();
             });
         }
 
         private void abrirAjustesNotificaciones(String canal) {
             if (!enLaApp) return;
             if (Build.VERSION.SDK_INT >= 26) {
+                // Incluso antes del primer aviso, abrir el canal exacto que eligió la persona.
+                AvisoReceptor.prepararCanales(getApplicationContext());
                 NotificationManager nm = getSystemService(NotificationManager.class);
-                if (canal != null && nm != null && nm.getNotificationChannel(canal) != null) {
+                if (canal != null && avisosPermitidos() && nm != null && nm.getNotificationChannel(canal) != null) {
                     Intent detalle = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
                             .putExtra(Settings.EXTRA_CHANNEL_ID, canal);
@@ -846,14 +877,21 @@ public class MainActivity extends Activity {
 
     static String corto(String t, int n) { if (t == null) return ""; return t.length() > n ? t.substring(0, n) : t; }
 
-    // Android 13+: el permiso de notificaciones se pide la primera vez que empiezas un temporizador (una sola vez; si lo niegas,
-    // se activa en Ajustes de Android › Apps › Organización Personal › Notificaciones).
-    void pedirAvisos() {
-        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+    private boolean solicitandoAvisos;
+
+    // Solo el botón de activar puede volver a pedir permiso tras una denegación.
+    // true significa que ya hay un diálogo en curso y no hay que abrir Ajustes.
+    private boolean pedirAvisos(boolean explicito) {
+        if (solicitandoAvisos) return true;
+        if (!enLaApp || (!explicito && !AvisoReceptor.appVisible) || isFinishing() || isDestroyed() || Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false;
         SharedPreferences p = getSharedPreferences(AvisoReceptor.PREFS, MODE_PRIVATE);
-        if (p.getBoolean("pidio_avisos", false)) return;
+        if (p.getBoolean("pidio_avisos", false)
+                && (!explicito || !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) return false;
+        solicitandoAvisos = true;
         p.edit().putBoolean("pidio_avisos", true).apply();
         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_AVISOS);
+        return true;
     }
 
     // Android 12+: el ajuste «Alarmas y recordatorios» de esta app (para el aviso a la hora exacta).
@@ -980,11 +1018,16 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_AVISOS) actualizarPermisoAvisos();
+        if (requestCode != REQ_AVISOS) return;
+        solicitandoAvisos = false;
+        // Si Android interrumpió la petición no contarla como una denegación.
+        if (grantResults.length == 0) AvisoReceptor.prefs(this).edit().remove("pidio_avisos").apply();
+        actualizarPermisoAvisos();
     }
 
     private void actualizarPermisoAvisos() {
         AgendaTelefono.actualizar(getApplicationContext());
+        DesconexionReceptor.actualizar(getApplicationContext());
         if (web != null && cargada && enLaApp) web.evaluateJavascript("window.opActualizarAvisos?.()", null);
     }
 

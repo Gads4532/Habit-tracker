@@ -137,5 +137,11 @@ public class AvisoSuenoTest {
         recibir(programar(CAMA, ahora));
         assertFalse(AvisoReceptor.dado(app, CAMA, ahora));
         assertEquals(0, avisos.size());
+        Intent siguiente = pendiente(CAMA);
+        assertEquals(manana(ahora), siguiente.getLongExtra(AvisoReceptor.EXTRA_CUANDO, 0));
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
+        recibir(siguiente);
+        assertTrue(AvisoReceptor.dado(app, CAMA, manana(ahora)));
+        assertEquals(1, avisos.size());
     }
 }
