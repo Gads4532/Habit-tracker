@@ -598,6 +598,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean fijarMisWidgets() { return fijarWidget(MisWidgets.class); }
+
+        @JavascriptInterface
+        public void verMisWidgets() {
+            if (!enLaApp) return;
+            runOnUiThread(() -> {
+                if (enLaApp && hasWindowFocus() && !isFinishing() && !isDestroyed())
+                    startActivity(new Intent(MainActivity.this,PanelWidgetsActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+            });
+        }
+
+        @JavascriptInterface
         public boolean fijarAgenda() {
             return fijarWidget(AgendaWidget.class);
         }
@@ -863,7 +876,8 @@ public class MainActivity extends Activity {
         if (panel || meditar || AgendaTelefono.ABRIR.equals(i.getAction())) {
             // Solo destinos fijos. Nunca se pasa texto de una aplicación externa a la página.
             int dia = i.getIntExtra("diaAgenda", 0);
-            String abrir = panel ? "window.opAbrirAgendaTelefono?.()"
+            String abrir = panel && i.getBooleanExtra("elegirWidgets",false) ? "window.opAbrirMisWidgets?.()"
+                    : panel ? "window.opAbrirAgendaTelefono?.()"
                     : meditar ? "window.abrirMeditacion?.()"
                     : dia >= 1 && dia <= 6 ? "window.opAbrirAgendaDia?.(" + dia + ")"
                     : "window.opAbrirAgendaHoy?.()";
@@ -915,6 +929,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         AvisoReceptor.appVisible = true;   // a la vista, el temporizador suena en la página (la alarma no avisa)
+        AgendaFlotante.visibilidadApp();
         web.onResume();
         actualizarPermisoAvisos();
         if (esperandoSuperposicion) {
@@ -929,7 +944,7 @@ public class MainActivity extends Activity {
         boolean permiso = Settings.canDrawOverlays(this);
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Agenda sobre otras apps")
-                .setMessage("Verás arriba la hora y el nombre de tu actividad, incluso al usar otras apps. "
+                .setMessage("Verás la agenda o los widgets elegidos sobre otras apps. Pueden incluir contenido personal. "
                         + "Toca la barra para ver la agenda, ocultar los títulos o quitarla. Puedes moverla. No lee otras pantallas."
                         + (permiso ? "" : "\n\nEn Android, selecciona Organización Personal, permite mostrar sobre otras apps y vuelve aquí."))
                 .setNegativeButton("Cancelar",null)
@@ -976,6 +991,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         AvisoReceptor.appVisible = false;
+        AgendaFlotante.visibilidadApp();
         web.onPause();
         CookieManager.getInstance().flush();
         super.onPause();

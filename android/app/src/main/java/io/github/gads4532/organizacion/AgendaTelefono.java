@@ -38,19 +38,21 @@ public final class AgendaTelefono extends BroadcastReceiver {
     private static String ultimaCopia;
 
     static final class Fila {
-        final String titulo, tipo, hora;
+        final String titulo, tipo, hora, grupo;
         final int min;
-        final boolean hecha;
+        final boolean hecha, elegida;
         private final long inicio, fin;
 
         Fila(JSONObject datos, Calendar dia) throws JSONException {
             titulo = texto(datos, "titulo", 256);
             tipo = texto(datos, "tipo", 100);
+            grupo = datos.optString("grupo", "");
             hora = datos.getString("hora");
             if (!(datos.get("hora") instanceof String) || (!hora.isEmpty() && !HORA.matcher(hora).matches())
                     || !(datos.get("hecha") instanceof Boolean) || !(datos.get("min") instanceof Integer))
                 throw new JSONException("Horario no válido");
             hecha = datos.getBoolean("hecha");
+            elegida = datos.optBoolean("elegida",false);
             min = datos.getInt("min");
             if (min < 0 || min > 1440) throw new JSONException("Duración no válida");
             if (hora.isEmpty()) {
@@ -124,6 +126,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
 
     static synchronized boolean guardar(Context c, String json) {
         if (json == null || json.length() > 1024 * 1024) return false;
+        if (json.isEmpty()) WidgetsExternos.limpiar(c);
         if (json.equals(ultimaCopia)) return true;
         SharedPreferences p = copia(c);
         SharedPreferences.Editor editor = p.edit();
@@ -139,6 +142,9 @@ public final class AgendaTelefono extends BroadcastReceiver {
                 JSONArray dias = datos.getJSONArray("dias");
                 if (dias.length() == 0 || dias.length() > 7) return false;
                 editor.putBoolean("panel", datos.getBoolean("panel"));
+                String horaCama = datos.optString("horaCama","");
+                if (HORA.matcher(horaCama).matches()) editor.putString("horaCama",horaCama);
+                WidgetsElegidos.escribir(editor,datos.optJSONArray("widgets"));
                 // La barra usa el horario real de acostarse, incluso si es después de medianoche.
                 String cama = datos.optString("acostarse","");
                 int antes = datos.optInt("anticipo",0);
@@ -188,10 +194,12 @@ public final class AgendaTelefono extends BroadcastReceiver {
         AppWidgetManager wm = AppWidgetManager.getInstance(c);
         boolean widget = wm != null && wm.getAppWidgetIds(new ComponentName(c, AgendaWidget.class)).length > 0;
         boolean panel = copia(c).getBoolean("panel", false) && AvisoReceptor.permitidos(c) && canalPermitido(c);
-        Dia dia = widget || panel ? hoy(c) : null;
+        boolean personales = MisWidgets.activo(c);
+        Dia dia = widget || panel || personales ? hoy(c) : null;
         long ahora = System.currentTimeMillis();
         programar(c, dia, ahora);
         if (widget) AgendaWidget.refrescar(c);
+        if (personales) MisWidgets.refrescar(c);
         if (!panel || dia == null || AvisoReceptor.enSilencio(c, ahora)) {
             NotificationManagerCompat.from(c).cancel(ID);
             return;

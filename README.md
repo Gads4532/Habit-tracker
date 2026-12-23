@@ -2,6 +2,17 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Mis widgets en Android · 2.49.0
+
+Abre **Agenda → Avisos y widgets → Mis widgets → Elegir** en la [aplicación de Android actualizada](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk).
+
+1. Toca los apartados que quieras mostrar, en el orden que prefieras. Tócalos otra vez para quitarlos. En **Actividades de hoy** puedes marcar filas concretas. Esas filas se muestran solo hoy. Los apartados quedan guardados para los días siguientes en este teléfono.
+2. En **Ver panel y añadir otras apps**, toca **+ Widget de otra app**, busca un widget y completa los pasos que pida Android. Desde el panel puedes quitarlo. La lista muestra los widgets de inicio disponibles en tu perfil. Algunas apps limitan el acceso o requieren configuración adicional.
+3. Pulsa **Mostrar sobre otras apps**, concede el permiso de Android y vuelve al inicio. Arrastra la cabecera para mover el panel. Puedes plegarlo con **−**, desplegarlo con **+** o tocar la cabecera para abrirlo. **Solo fecha** oculta los títulos. **Quitar** detiene la barra.
+4. Si utilizas minimalist phone, confirma **Añadir acceso al inicio** para abrir el panel completo con un toque. Si tu pantalla de inicio admite fijar widgets, **Fijar widget en inicio** coloca los apartados y actividades de Organización Personal. Los widgets de otras apps se muestran en el panel y la barra flotante.
+
+El panel se actualiza con la copia local de la agenda. Al cerrar sesión se retiran los datos visibles y se desvinculan los widgets externos. Para volver a usarlos hay que añadirlos de nuevo.
+
 ## Sesiones de estudio en la Agenda de Android · 2.48.1
 
 Abre la app para actualizar la Agenda del teléfono. Las sesiones con medalla muestran la cantidad de trabajo, los minutos y el progreso. Si hay un descanso entre dos sesiones, aparece junto a la primera sin sumar una tarea pendiente ni generar otro aviso.
