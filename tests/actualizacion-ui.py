@@ -81,7 +81,80 @@ def comprobar(browser):
     p.close()
 
 
+def comprobar_actualizacion_visible(browser):
+    # Incluso con Ajustes abierto antes de que el teléfono exponga el actualizador.
+    p, errores = agenda['abrir'](browser, 320, puente=False)
+    fila = ajustes(p)
+    p.evaluate("""() => {
+        window.actualizar = window.web = 0
+        swReg = {active:true, update:async () => web++}
+        opUltimaWeb = 0
+        window.OrgAndroid = puentePrueba
+        OrgAndroid.versionInstalada = () => '1.0.40'
+        OrgAndroid.actualizarApp = () => actualizar++
+        opActualizarAvisos()
+        opActualizarAvisos()
+    }""")
+    expect(fila).to_contain_text('1.0.40')
+    expect(fila).to_contain_text('Disponible · Android 1.0.42')
+    boton = fila.get_by_role('button', name='Actualizar app', exact=True)
+    expect(boton).to_have_count(1)
+    expect(boton).to_be_in_viewport(ratio=1)
+    assert p.evaluate('web === 1 && actualizar === 0')
+    boton.tap()
+    assert p.evaluate('actualizar') == 1
+    p.locator('#s-inicio').select_option('inicio')
+    p.locator('dialog[open] .hecho-btn').tap()
+    expect(fila).not_to_be_visible()
+    assert p.evaluate("localStorage.getItem('habit-inicio') === 'inicio' && actualizar === 1")
+    aviso = p.locator('#op-android-upd')
+    expect(aviso).to_be_visible()
+    aviso.locator('.op-actualizar').tap()
+    assert p.evaluate('actualizar') == 2
+    aviso.locator('#op-android-ocultar').tap()
+    p.evaluate('opActualizarAvisos()')
+    expect(aviso).not_to_be_visible()
+    expect(ajustes(p).locator('.op-actualizar')).to_be_visible()
+    assert not errores, errores
+    p.close()
+
+    p, errores = agenda['abrir'](browser, 360)
+    p.evaluate("""() => {
+        OrgAndroid.versionInstalada = () => '1.0.42'
+        OrgAndroid.actualizarApp = () => {}
+        opActualizarAvisos()
+    }""")
+    expect(aviso := p.locator('#op-android-upd')).not_to_be_visible()
+    oficial = p.evaluate('OP_APK')
+    asset = {'state': 'uploaded', 'browser_download_url': 'https://otro.test/app.apk'}
+    consultas = []
+
+    def version(route):
+        consultas.append(route.request.headers)
+        route.fulfill(json={'tag_name': 'android', 'body': 'Compilación 43 (ejemplo).', 'assets': [asset]})
+
+    p.route('https://api.github.com/repos/**', version)
+    for i in range(3):
+        p.evaluate('() => { opConsultaAPK = 0; return opConsultarAPK() }')
+        if not i:
+            expect(aviso).not_to_be_visible()
+            asset['browser_download_url'] = oficial
+    expect(aviso).to_contain_text('1.0.43 disponible')
+    assert len(consultas) == 2 and not any('referer' in h or 'authorization' in h for h in consultas)
+    assert not errores, errores
+    p.close()
+
+    p, errores = agenda['abrir'](browser, 320, ua=agenda['CHROME_ANDROID'], puente=False, pwa=True)
+    fila = ajustes(p)
+    expect(fila.locator('.op-actualizar')).to_have_count(0)
+    expect(fila.locator('button')).to_have_text('Actualizar versión web')
+    expect(p.locator('#op-android-upd')).not_to_be_visible()
+    assert not errores, errores
+    p.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as pw, pw.chromium.launch(executable_path=which('chromium')) as browser:
         comprobar(browser)
+        comprobar_actualizacion_visible(browser)
     print('Actualizaciones web, Android actual y anterior, acceso web, errores de red.')
