@@ -153,7 +153,8 @@ def comprobar_edicion(p):
 
 def panel(p):
     p.locator('#av-campana').tap()
-    p.locator('#at-abrir').tap()
+    if not p.locator('#at-panel').is_visible():
+        p.locator('#at-abrir').tap()
     expect(p.locator('#at-panel')).to_be_visible()
     assert p.locator('#at-panel').evaluate('e => e.scrollWidth <= e.clientWidth+1')
 
@@ -463,6 +464,7 @@ def comprobar_sueno_android(browser):
       save();renderAll();
     }""")
     p.locator('[data-ag-avisos]').tap()
+    p.locator('[data-at-vista=sueno]').tap()
     switch = p.locator('#at-progresivo')
     expect(switch).not_to_be_checked()
     assert p.evaluate('peticiones') == 0
@@ -497,10 +499,12 @@ def comprobar_sueno_android(browser):
     p.evaluate("""() => {state.enfoque.horaDormir='22:25';save();renderAll();opActualizarAvisos()}""")
     horas('2026-12-31T21:25','2026-12-31T22:15','2026-12-31T22:25')
     p.locator('[data-ag-avisos]').tap()
+    p.locator('[data-at-vista=sueno]').tap()
     expect(switch).to_be_checked()
     expect(p.locator('#at-sueno-horas')).to_contain_text('10:25 PM')
     assert p.evaluate("""!loteSueno.some(a => a.texto.includes('Bajar el ritmo')) &&
         !Object.keys(avisos).some(k => k.endsWith('|dormir'))""")
+    p.locator('[data-at-vista=avisos]').tap()
     p.locator('#at-personalizar').tap()
     tipo = p.locator('#at-tipos [data-at-tipo="sueno"] select')
     tipo.select_option('-1')
@@ -508,6 +512,7 @@ def comprobar_sueno_android(browser):
     assert p.evaluate('!leerAgenda().acostarse')
     tipo.select_option('0')
     horas('2026-12-31T21:25','2026-12-31T22:15','2026-12-31T22:25')
+    p.locator('[data-at-vista=sueno]').tap()
     switch.tap()
     p.wait_for_function("!avisos['su|previo'] && !avisos['su|cama']")
     assert not errores, errores
@@ -535,6 +540,7 @@ def comprobar_inicio_android(browser, ancho):
       });
     }""")
     p.locator('[data-ag-avisos]').tap()
+    p.locator('[data-at-vista=widgets]').tap()
     inicio = p.locator('#at-inicio')
     mensaje = p.locator('#at-inicio-mensaje')
     flotante = p.locator('#at-flotante')

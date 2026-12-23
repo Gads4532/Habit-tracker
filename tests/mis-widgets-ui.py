@@ -38,6 +38,7 @@ def comprobar_widgets(browser, ancho):
     conectar(p)
     agenda['preparar'](p)
     p.locator('[data-ag-avisos]').tap()
+    p.locator('[data-at-vista=widgets]').tap()
     p.locator('#at-elegir-widgets').tap()
     expect(p.locator('#mw-fijar')).to_be_hidden()
     expect(p.locator('#mw-flotante')).to_be_disabled()

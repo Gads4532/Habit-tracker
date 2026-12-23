@@ -2,9 +2,21 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Avisos del teléfono y bloqueo de WhatsApp · 2.50.0
+
+[Actualiza el APK](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y abre Organización Personal desde la lista de Android. En la campana verás las versiones de la app y de la web.
+
+1. Pulsa **Activar avisos de Agenda** y permite las notificaciones. Pulsa **Probar ahora** y revisa el panel de Android. Si usas minimalist phone, permite Organización Personal en su filtro.
+2. En **Personalizar avisos**, cambia la antelación por actividad o por tipo. **+ Crear aviso** abre tus recordatorios personales. **Sueño** incluye la desconexión y los avisos para acostarte. **Widgets** reúne el panel, los accesos y la agenda flotante.
+3. En **Campana → Bloqueo de WhatsApp**, elige de 1 a 99 actividades diarias. Toca **Guardar y abrir Accesibilidad** y habilita **Bloqueo de WhatsApp** en Android. Al volver, comprueba que figure **Bloqueo activo**. Este permiso es opcional e independiente del de notificaciones.
+
+Cuenta cada actividad marcada como hecha en la agenda de hoy en este teléfono. Abre la app para sincronizar cambios de otros dispositivos. Tras cumplir tu objetivo, abre WhatsApp, espera 30 segundos sin salir de la pantalla de confirmación y pulsa **Confirmar y abrir WhatsApp**. Si sales, la espera se reinicia. La confirmación vale por el día local y se anula si vuelves a quedar por debajo de la meta. Reducirla o desactivar la regla desde la app también requiere esperar 30 segundos y confirmar.
+
+El servicio reacciona cuando Android informa de la ventana de WhatsApp. Puede verse un instante de la app. Las notificaciones, la vista de recientes, WhatsApp Business y otros dispositivos quedan fuera del bloqueo. Para comprobar el objetivo antes de iniciar WhatsApp, usa **Añadir WhatsApp a Pausa** y entra por ese acceso. Android puede restringir Accesibilidad en aplicaciones instaladas mediante un APK. Sin el servicio, el icono original seguirá abriendo WhatsApp directamente.
+
 ## Mis widgets en Android · 2.49.0
 
-Abre **Agenda → Avisos y widgets → Mis widgets → Elegir** en la [aplicación de Android actualizada](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk).
+Abre **Agenda → Avisos y widgets → Widgets → Mis widgets → Elegir** en la [aplicación de Android actualizada](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk).
 
 1. Toca los apartados que quieras mostrar, en el orden que prefieras. Tócalos otra vez para quitarlos. En **Actividades de hoy** puedes marcar filas concretas. Esas filas se muestran solo hoy. Los apartados quedan guardados para los días siguientes en este teléfono.
 2. En **Ver panel y añadir otras apps**, toca **+ Widget de otra app**, busca un widget y completa los pasos que pida Android. Desde el panel puedes quitarlo. La lista muestra los widgets de inicio disponibles en tu perfil. Algunas apps limitan el acceso o requieren configuración adicional.
@@ -23,7 +35,7 @@ Abre la app para actualizar la Agenda del teléfono. Las sesiones con medalla mu
 
 - **Añadir Agenda al inicio** crea un acceso directo. Tócalo para consultar siete días con las secciones Mañana, Tarde y Noche. También puedes añadir Meditación y Pausa. [minimalist phone admite accesos directos](https://faq.minimalistphone.com/en/article/can-i-create-app-shortcuts-with-minimalist-phone-4whqhm/). Las opciones de fijar accesos y widgets dependen de la pantalla de inicio.
 - **Agenda flotante → Activar** muestra arriba la actividad actual o la siguiente y una cuenta atrás cuando se acerca la hora de acostarte. En Android 8 o posterior, permite **Mostrar sobre otras apps** y vuelve a la aplicación. Arrastra la barra para moverla. Tócala para ver la agenda, mostrar solo la fecha o quitarla. Se oculta al bloquear el teléfono y Android puede ocultarla en pantallas protegidas. Si reinicias el teléfono o detienes la barra, vuelve a activarla.
-- **Ajustes rápidos → Añadir** da acceso a la agenda al deslizar desde arriba. Si Android no presenta la solicitud, desliza dos veces, toca el lápiz y añade **Agenda**. **Mostrar la agenda en notificaciones** ofrece un resumen silencioso.
+- **Ajustes rápidos → Añadir** da acceso a la agenda al deslizar desde arriba. Si Android no presenta la solicitud, desliza dos veces, toca el lápiz y añade **Agenda**. **Mostrar resumen del día** ofrece un resumen silencioso.
 - **Avisos progresivos para dormir** usa la hora de **Acostarse** de Sueño. Elige el primer aviso 15, 30, 45 o 60 minutos antes. Los otros dos aparecen 10 minutos antes y al acostarte. El último reemplaza al anterior. Al desactivar la secuencia se recupera el aviso habitual de Sueño. Para silenciarlos todos, apaga **Aviso para bajar el ritmo** en los ajustes de Sueño.
 - Permite las notificaciones de Organización Personal en Android y en el filtro de minimalist phone. Si los avisos se retrasan, revisa el permiso de alarmas exactas. Abre la app después de cambiar horarios desde otro dispositivo para actualizar la copia del teléfono.
 
@@ -39,7 +51,7 @@ Abre la app para actualizar la Agenda del teléfono. Las sesiones con medalla mu
 
 - Abre **Agenda** desde Organización Personal o desde el icono **Pausa** de Android. Los siete días de la semana están a la vista. Toca una fecha para ver Mañana, Tarde y Noche incluso si todavía no has añadido actividades.
 - Desde **Avisos y widgets**, toca **Añadir widget de Agenda** o **Añadir widget de Pausa** y confirma su colocación en Android. Si tu pantalla de inicio no admite la colocación directa, mantén pulsado un espacio vacío, abre **Widgets** y busca **Organización Personal**.
-- Activa **Avisos por actividad** y permite las notificaciones. Puedes probar un aviso a los 10 segundos y salir a la pantalla de inicio. Si no aparece, revisa **Sonido y vibración → Actividades** y el permiso para alarmas exactas. El teléfono decide cómo presenta y cuándo entrega los avisos.
+- Toca **Activar avisos de Agenda** y permite las notificaciones. Pulsa **Probar ahora** y revisa el panel de Android. Si no aparece, revisa **Sonido y vibración → Actividades** y el permiso para alarmas exactas. El teléfono decide cómo presenta y cuándo entrega los avisos.
 - [Actualiza la app de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y ábrela para sincronizar. Cada vez que la usas, la app prepara hasta 700 avisos para hoy y los seis días siguientes. Si cambias la agenda en otro dispositivo, abre la app en el teléfono para traer los cambios. Los avisos ya programados se recuperan al reiniciar. Android puede impedir su entrega si fuerzas la detención de la app o le quitas permisos.
 - **Meditación** permite empezar la guía con temporizador o agendarla por días, hora y duración. Si ya tienes un hábito de meditación, puedes revisar su horario. La guía se sigue con la app abierta. Su inicio puede avisarse como cualquier otra actividad con hora.
 
@@ -62,7 +74,7 @@ Si tienes la app de Android 1.0.24, ya puedes usar el widget. Ábrela desde la l
 - En la campana, abre **Agenda en el teléfono** y toca **Añadir widget de Agenda**. También puedes abrirlo desde **Agenda → Detalles → Opciones → Widget de Agenda**.
 - Confirma la colocación en Android. Si el teléfono no ofrece ese botón, mantén pulsado un espacio libre en la pantalla de inicio y busca **Agenda de hoy** en **Widgets**. Puedes cambiar el tamaño y desplazarte por la lista. Toca una fila para abrir Hoy.
 - El widget incluye las actividades del día, los pasos de las rutinas y las metas de consistencia. Agrupa aparte lo que está sin hora y lo que ya hiciste. Funciona sin permiso de notificaciones.
-- **Mostrar la agenda en notificaciones** activa un resumen silencioso de la actividad actual y las siguientes. **Avisos por actividad** activa las alertas para los elementos con hora de hoy, incluso si cierras la app.
+- **Mostrar resumen del día** activa un resumen silencioso de la actividad actual y las siguientes. **Avisos por actividad** activa las alertas para los elementos con hora de hoy, incluso si cierras la app.
 - En **Personalizar avisos**, elige el aviso general y ajusta **Por tipo** o **Por actividad**. La actividad tiene prioridad sobre el tipo y el tipo sobre el ajuste general. Puedes silenciar, avisar a la hora o adelantar 5, 10, 15, 30 o 60 minutos. La opción **Auto** vuelve a usar el ajuste del tipo. Silenciar conserva la actividad en el widget y el resumen.
 - Los cambios se guardan automáticamente en este teléfono para tu cuenta. Los hábitos conservan sus excepciones al cambiar de día. **Ajustes de Android** abre los permisos del sistema. En **Sonido y vibración** puedes abrir cada canal. Android controla qué se muestra con el teléfono bloqueado y la puntualidad de las alarmas.
 - La app actualiza en el teléfono una copia de hoy y los seis días siguientes. Se renueva al usar la app. Para traer cambios de otro dispositivo, abre la app en el teléfono y deja que se sincronice. Al cerrar sesión se borra esa copia.
@@ -226,7 +238,7 @@ Copia las carpetas que necesites de [`.agents/skills`](.agents/skills) al mismo 
 
 ## Notificaciones del teléfono en la versión 2.36.4
 
-Abre la campana en el dispositivo que recibirá los avisos. Escribe el recordatorio, elige fecha y hora con AM o PM y pulsa «Programar notificación». Puedes elegir una sola vez, todos los días o varios días de la semana. Toca una fila de «Programadas» para cambiarla o eliminarla. «Probar en dispositivo» comprueba la presentación local. Los avisos personales respetan las vacaciones y tienen su propia hora, independiente del límite de avisos automáticos.
+Abre la campana en el dispositivo que recibirá los avisos. En Android, pulsa **+ Crear aviso**. Escribe el recordatorio, elige fecha y hora con AM o PM y pulsa «Programar notificación». Puedes elegir una sola vez, todos los días o varios días de la semana. Toca una fila de «Programadas» para cambiarla o eliminarla. «Probar en dispositivo» comprueba la presentación local. Los avisos personales respetan las vacaciones y tienen su propia hora, independiente del límite de avisos automáticos.
 
 En la campana, abre «Ajustes» para elegir las notificaciones automáticas, la hora del resumen y el máximo diario. «Avisos de hoy» conserva las alertas de la agenda dentro de la app.
 

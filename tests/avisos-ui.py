@@ -164,7 +164,7 @@ def verificar(browser, ancho, modo):
         p.wait_for_function("[...alarmas.keys()].some(k=>k.startsWith('su|op|') && k.endsWith('resumen'))")
         # La agenda exacta no programa el sueño. El plan de avisos debe mantenerlo.
         assert p.evaluate("[...alarmas.keys()].filter(k=>k.endsWith('|dormir')).length === 1")
-        assert p.evaluate("alarmas.has('su|op|inicio|test')")
+        assert p.evaluate("alarmas.has('agenda|prueba')")
         p.locator('#av-off').click()
         expect(p.locator('#av-on')).to_be_visible()
         assert p.evaluate("![...alarmas.keys()].some(k=>k.endsWith('resumen'))")

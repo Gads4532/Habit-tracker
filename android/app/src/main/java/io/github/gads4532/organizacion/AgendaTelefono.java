@@ -126,7 +126,10 @@ public final class AgendaTelefono extends BroadcastReceiver {
 
     static synchronized boolean guardar(Context c, String json) {
         if (json == null || json.length() > 1024 * 1024) return false;
-        if (json.isEmpty()) WidgetsExternos.limpiar(c);
+        if (json.isEmpty()) {
+            WidgetsExternos.limpiar(c);
+            WhatsAppRegla.desactivar(c);
+        }
         if (json.equals(ultimaCopia)) return true;
         SharedPreferences p = copia(c);
         SharedPreferences.Editor editor = p.edit();
@@ -173,6 +176,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
         }
         editor.apply();
         ultimaCopia = json;
+        WhatsAppRegla.agendaActualizada(c);
         actualizar(c);
         return true;
     }
