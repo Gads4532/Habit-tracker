@@ -24,6 +24,7 @@ import android.os.Environment;
 import android.os.Message;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -81,11 +82,12 @@ public class MainActivity extends Activity {
     static final String HOST = "gads4532.github.io";
     static final String PATH = "/Habit-tracker/";
     // Una dirección por versión de la interfaz evita reutilizar el HTML de la APK anterior.
-    static final String HOME = "https://" + HOST + PATH + "?interfaz=2.51.0";
+    static final String HOME = "https://" + HOST + PATH + "?interfaz=2.58.0";
     static final String UA_SUFIJO = " OrgPersonalAndroid/1";
     static final int REQ_ARCHIVO = 41;
     static final int REQ_AVISOS = 42;
     static final int REQ_GOOGLE = 43;
+    static final int REQ_DICTADO = 0x4000;
     static final String G_TASKS = "https://www.googleapis.com/auth/tasks";
     static final String G_CAL = "https://www.googleapis.com/auth/calendar.events";
 
@@ -106,6 +108,10 @@ public class MainActivity extends Activity {
     private String googlePendiente = null;   // el reqId de la ventana de permiso de Google abierta (una a la vez)
     private boolean googleRestaurado = false;   // la actividad se recreó con la ventana de Google abierta: la página ya no espera ese reqId
     private String googleRespuesta = null;   // la respuesta de Google que llegó antes de que la página terminara de cargar
+    // El identificador y el texto de un dictado nunca se restauran en otra página.
+    private volatile long documento;
+    private String dictadoPendiente;
+    private int turnoDictado = REQ_DICTADO;
 
     // Se inyecta al terminar de cargar cada página de la app: guarda las descargas blob:/data: (la copia de seguridad .json)
     // con el puente OrgAndroid y avisa del color de fondo para pintar igual las barras del sistema.
@@ -127,6 +133,7 @@ public class MainActivity extends Activity {
         if (saved != null) {
             googlePendiente = saved.getString("googlePendiente");
             googleRestaurado = googlePendiente != null;
+            turnoDictado = saved.getInt("turnoDictado", REQ_DICTADO);
         }
         boolean noche = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         fondo = noche ? Color.parseColor("#0E0E0E") : Color.WHITE;
@@ -292,6 +299,8 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) {
+            documento++;
+            dictadoPendiente = null;
             enLaApp = url != null && esDeLaApp(Uri.parse(url));
             cargada = false;
         }
@@ -299,6 +308,7 @@ public class MainActivity extends Activity {
         @Override
         public void doUpdateVisitedHistory(WebView v, String url, boolean recarga) {
             enLaApp = url != null && esDeLaApp(Uri.parse(url));
+            if (!enLaApp) dictadoPendiente = null;
         }
 
         @Override
@@ -361,6 +371,20 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == turnoDictado && dictadoPendiente != null) {
+            String id = dictadoPendiente;
+            dictadoPendiente = null;
+            String texto = "";
+            if (res == RESULT_OK && data != null) {
+                try {
+                    List<String> opciones = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                    if (opciones != null && !opciones.isEmpty() && opciones.get(0) != null)
+                        texto = corto(opciones.get(0).trim(), 8000);
+                } catch (RuntimeException ignorado) { }
+            }
+            responderDictado(id, texto, res == RESULT_CANCELED ? "cancelado" : texto.isEmpty() ? "error" : "ok");
+            return;
+        }
         if (req == REQ_ARCHIVO) {
             if (archivoCb != null) archivoCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             archivoCb = null;
@@ -379,6 +403,59 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(req, res, data);
+    }
+
+    // El reconocedor del sistema muestra su propia pantalla y devuelve solo el texto.
+    // La app no pide permiso de micrófono ni envía el contenido del campo.
+    private boolean paginaDictado() {
+        if (!enLaApp || !cargada || web == null || isFinishing() || isDestroyed()) return false;
+        String url = web.getUrl();
+        if (url == null) return false;
+        Uri u = Uri.parse(url);
+        return esDeLaApp(u) && (u.getPort() == -1 || u.getPort() == 443);
+    }
+
+    // El puente se ve también desde iframes. Solo la página principal conoce el UUID
+    // activo, que debe seguir coincidiendo al iniciar y al entregar el resultado.
+    private static String solicitudDictado(String id) {
+        return "window===window.top && location.origin==='https://" + HOST + "'"
+                + " && (location.pathname.startsWith('" + PATH + "') || location.pathname==='/Habit-tracker')"
+                + " && typeof window.opDictado==='function' && window.opDictado.id===" + JSONObject.quote(id);
+    }
+
+    private void abrirDictado(String id, long pagina) {
+        if (pagina != documento || !paginaDictado()) return;
+        web.evaluateJavascript(solicitudDictado(id), activa -> {
+            if (!"true".equals(activa) || pagina != documento || !paginaDictado()) return;
+            if (dictadoPendiente != null || googlePendiente != null || archivoCb != null) {
+                if (!id.equals(dictadoPendiente)) responderDictado(id, "", "ocupado");
+                return;
+            }
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-VE")
+                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            dictadoPendiente = id;
+            // Una respuesta de antes de recargar o recrear la actividad no corresponde al turno siguiente.
+            turnoDictado = turnoDictado >= 0x7fff ? REQ_DICTADO : turnoDictado + 1;
+            try {
+                startActivityForResult(i, turnoDictado);
+            } catch (ActivityNotFoundException | SecurityException e) {
+                dictadoPendiente = null;
+                responderDictado(id, "", "no_disponible");
+            } catch (RuntimeException e) {
+                dictadoPendiente = null;
+                responderDictado(id, "", "error");
+            }
+        });
+    }
+
+    private void responderDictado(String id, String texto, String estado) {
+        if (!paginaDictado()) return;
+        String js = "if (" + solicitudDictado(id) + ") window.opDictado("
+                + JSONObject.quote(id) + "," + JSONObject.quote(texto) + "," + JSONObject.quote(estado) + ");";
+        web.evaluateJavascript(js, null);
     }
 
     // ---------- Descargas http(s): al gestor de descargas del sistema. blob:/data: las guarda el puente (JS_PUENTE).
@@ -443,6 +520,14 @@ public class MainActivity extends Activity {
     // temporizador. addJavascriptInterface lo expone a toda página que cargue el WebView: cada método que hace algo comprueba
     // que la página principal sea la app (enLaApp); lo de fuera se abre en otra app o en Chrome y no llega aquí.
     private class Puente {
+        @JavascriptInterface
+        public void dictar(String id) {
+            if (!enLaApp || id == null || id.length() != 36
+                    || !id.matches("(?i)[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")) return;
+            long pagina = documento;
+            runOnUiThread(() -> abrirDictado(id, pagina));
+        }
+
         // La selección y el inicio de las aplicaciones se hacen solo en Android.
         @JavascriptInterface
         public void abrirPausa() {
@@ -1029,6 +1114,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         web.saveState(out);
+        out.putInt("turnoDictado", turnoDictado);
         if (googlePendiente != null) out.putString("googlePendiente", googlePendiente);
     }
 
