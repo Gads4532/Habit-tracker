@@ -54,6 +54,13 @@ public final class AgendaWidget extends AppWidgetProvider {
         return f.hora.compareTo("19:00") < 0 ? R.string.agenda_widget_tarde : R.string.agenda_widget_noche;
     }
 
+    // Los widgets se repintan al cambiar de fase, no cada minuto. Usar la hora
+    // de desconexión para que el aviso siga siendo correcto mientras esté fijo.
+    static void avisoDesconexion(RemoteViews vista, String texto) {
+        vista.setTextViewText(R.id.aw_desconexion, texto);
+        vista.setViewVisibility(R.id.aw_desconexion, texto.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
     @SuppressWarnings("deprecation") // El adaptador de servicio cubre Android 7–11 y agendas grandes.
     private static void mostrar(Context c, AppWidgetManager manager, int[] ids) {
         if (ids.length == 0 || WidgetsInicio.pausados(c,manager,ids)) return;
@@ -63,10 +70,12 @@ public final class AgendaWidget extends AppWidgetProvider {
         for (AgendaTelefono.Fila f : filas) if (f.hecha) hechas++;
         PendingIntent abrir = AgendaTelefono.abrir(c);
         String fecha = new SimpleDateFormat("EEE d MMM", new Locale("es")).format(new Date());
+        String desconexion = dia == null ? "" : AgendaTelefono.horaDesconexion(c,System.currentTimeMillis());
         // Con una agenda muy larga no conviene mandar todas las vistas en una transacción Binder.
         boolean directo = Build.VERSION.SDK_INT >= 31 && total <= 80;
         for (int id : ids) {
             RemoteViews w = new RemoteViews(c.getPackageName(), R.layout.agenda_widget);
+            avisoDesconexion(w,desconexion);
             w.setTextViewText(R.id.aw_fecha, fecha);
             w.setOnClickPendingIntent(R.id.aw_cabecera, abrir);
             w.setOnClickPendingIntent(R.id.aw_vacia, abrir);

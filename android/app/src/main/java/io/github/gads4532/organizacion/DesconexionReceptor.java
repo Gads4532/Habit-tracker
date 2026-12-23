@@ -36,7 +36,7 @@ public final class DesconexionReceptor extends BroadcastReceiver {
         return canal == null || canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
-    private static HorarioDesconexion leer(String json) throws JSONException {
+    private static HorarioDesconexion leer(String json, boolean paraAgenda) throws JSONException {
         if (json.length() > 1024) throw new IllegalArgumentException();
         JSONObject plan = new JSONObject(json);
         JSONArray dias = plan.getJSONArray("dias");
@@ -48,7 +48,18 @@ public final class DesconexionReceptor extends BroadcastReceiver {
             inicios[i] = dia.getString("inicio");
             fines[i] = dia.getString("fin");
         }
-        return new HorarioDesconexion(inicios, fines, plan.getInt("antes"));
+        // El panel se anticipa una hora, sin mover el aviso sonoro elegido por la persona.
+        return new HorarioDesconexion(inicios, fines, paraAgenda ? 60 : plan.getInt("antes"));
+    }
+
+    static HorarioDesconexion.Estado paraAgenda(Context c, long ahora) {
+        String plan = AvisoReceptor.prefs(c).getString(PLAN, "");
+        if (plan.isEmpty()) return null;
+        try {
+            return leer(plan, true).estado(ahora, TimeZone.getDefault());
+        } catch (JSONException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     static synchronized boolean configurar(Context c, String json) {
@@ -60,12 +71,16 @@ public final class DesconexionReceptor extends BroadcastReceiver {
                 AlarmManager am = c.getSystemService(AlarmManager.class);
                 if (am != null) am.cancel(alarma(c));
                 NotificationManagerCompat.from(c).cancel(ID);
+                AgendaTelefono.cambioDesconexion(c);
             }
             return true;
         }
         try {
-            HorarioDesconexion horario = leer(json);
-            if (!json.equals(p.getString(PLAN, ""))) p.edit().putString(PLAN, json).apply();
+            HorarioDesconexion horario = leer(json, false);
+            if (!json.equals(p.getString(PLAN, ""))) {
+                p.edit().putString(PLAN, json).apply();
+                AgendaTelefono.cambioDesconexion(c);
+            }
             return programar(c, horario);
         } catch (JSONException | IllegalArgumentException e) {
             return false;

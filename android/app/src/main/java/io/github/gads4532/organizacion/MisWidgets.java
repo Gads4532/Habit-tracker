@@ -62,10 +62,13 @@ public final class MisWidgets extends AppWidgetProvider {
         if (ids.length == 0 || WidgetsInicio.pausados(c,manager,ids)) return;
         PendingIntent editar = WidgetsInicio.ajustes(c);
         List<String> tipos = WidgetsElegidos.leer(c);
+        String desconexion = tipos.isEmpty() || AgendaTelefono.hoy(c) == null ? ""
+                : AgendaTelefono.horaDesconexion(c,System.currentTimeMillis());
         List<RemoteViews> filas = Build.VERSION.SDK_INT >= 31 ? filas(c, tipos) : Collections.emptyList();
         boolean directo = Build.VERSION.SDK_INT >= 31 && filas.size() <= 80;
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.mw_lista);
+            AgendaWidget.avisoDesconexion(v,desconexion);
             v.setOnClickPendingIntent(R.id.mw_cabecera, editar);
             v.setOnClickPendingIntent(R.id.mw_elegir, editar);
             v.setViewVisibility(R.id.mw_elegir, tipos.isEmpty() ? View.VISIBLE : View.GONE);

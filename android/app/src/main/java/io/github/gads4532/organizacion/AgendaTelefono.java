@@ -146,7 +146,15 @@ public final class AgendaTelefono extends BroadcastReceiver {
                 if (!Integer.valueOf(1).equals(datos.get("v")) || !(datos.get("panel") instanceof Boolean)) return false;
                 JSONArray dias = datos.getJSONArray("dias");
                 if (dias.length() == 0 || dias.length() > 7) return false;
+                // "dias" conserva el formato de la semana visible para versiones anteriores.
+                // La reserva se consulta por fecha al avanzar el reloj del teléfono.
+                if (datos.has("reserva")) {
+                    JSONArray reserva = datos.getJSONArray("reserva");
+                    if (dias.length() != 7 || reserva.length() > 7) return false;
+                    for (int i = 0; i < reserva.length(); i++) dias.put(reserva.getJSONObject(i));
+                }
                 editor.putBoolean("panel", datos.getBoolean("panel"));
+                if (Boolean.TRUE.equals(datos.opt("avisoDesconexion"))) editor.putBoolean("avisoDesconexion", true);
                 String horaCama = datos.optString("horaCama","");
                 if (HORA.matcher(horaCama).matches()) editor.putString("horaCama",horaCama);
                 WidgetsElegidos.escribir(editor,datos.optJSONArray("widgets"));
@@ -196,6 +204,56 @@ public final class AgendaTelefono extends BroadcastReceiver {
         return canal == null || canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
+    static void cambioDesconexion(Context c) {
+        if (copia(c).getBoolean("avisoDesconexion", false)) actualizar(c);
+    }
+
+    private static HorarioDesconexion.Estado desconexion(Context c, long ahora) {
+        SharedPreferences p = copia(c);
+        if (!p.getBoolean("avisoDesconexion", false)) return null;
+        HorarioDesconexion.Estado fase = DesconexionReceptor.paraAgenda(c, ahora);
+        // Si hay horario propio, respetar también sus días sin desconexión.
+        if (fase != null) return fase;
+        // Sin horario, la hora de acostarse es solo una referencia visual. No crea una
+        // desconexión, no silencia avisos y no presupone una hora de vuelta.
+        String cama = p.getString("horaCama", "");
+        if (!HORA.matcher(cama).matches()) return null;
+        Calendar t = Calendar.getInstance();
+        t.setTimeInMillis(ahora);
+        t.set(Calendar.HOUR_OF_DAY, Integer.parseInt(cama.substring(0, 2)));
+        t.set(Calendar.MINUTE, Integer.parseInt(cama.substring(3)));
+        t.set(Calendar.SECOND, 0);
+        t.set(Calendar.MILLISECOND, 0);
+        if (ahora >= t.getTimeInMillis() + 60000L) t.add(Calendar.DAY_OF_MONTH, 1);
+        long inicio = t.getTimeInMillis(), aviso = inicio - 3600000L;
+        fase = new HorarioDesconexion.Estado();
+        fase.siguiente = aviso;
+        if (ahora >= aviso) {
+            fase.inicio = inicio;
+            fase.fin = inicio + 60000L;
+            fase.previo = ahora < inicio;
+            fase.siguiente = fase.previo ? inicio : fase.fin;
+        }
+        return fase;
+    }
+
+    static String textoDesconexion(Context c, long ahora) {
+        return textoDesconexion(c, ahora, desconexion(c, ahora), true);
+    }
+
+    static String horaDesconexion(Context c, long ahora) {
+        return textoDesconexion(c, ahora, desconexion(c, ahora), false);
+    }
+
+    private static String textoDesconexion(Context c, long ahora, HorarioDesconexion.Estado fase, boolean cuenta) {
+        if (fase == null || fase.fin == 0 || AvisoReceptor.enSilencio(c, ahora)
+                || AvisoReceptor.enSilencio(c, fase.inicio)) return "";
+        if (!fase.previo) return "Deja el teléfono";
+        if (cuenta) return "Desconexión en " + ((fase.inicio - ahora + 59999L) / 60000L) + " min";
+        // La notificación solo se refresca al cambiar de actividad o de fase.
+        return "Desconexión · " + new SimpleDateFormat("h:mm a", Locale.US).format(fase.inicio);
+    }
+
     static synchronized void actualizar(Context c) {
         AppWidgetManager wm = AppWidgetManager.getInstance(c);
         boolean widget = wm != null && wm.getAppWidgetIds(new ComponentName(c, AgendaWidget.class)).length > 0;
@@ -203,18 +261,19 @@ public final class AgendaTelefono extends BroadcastReceiver {
         boolean personales = MisWidgets.activo(c);
         Dia dia = panel || ((widget || personales) && WidgetsInicio.visibles(c)) ? hoy(c) : null;
         long ahora = System.currentTimeMillis();
-        programar(c, dia, ahora);
+        HorarioDesconexion.Estado fase = dia != null ? desconexion(c, ahora) : null;
+        programar(c, dia, ahora, fase);
         if (widget) AgendaWidget.refrescar(c);
         if (personales) MisWidgets.refrescar(c);
         if (!panel || dia == null || AvisoReceptor.enSilencio(c, ahora)) {
             NotificationManagerCompat.from(c).cancel(ID);
             return;
         }
-        mostrar(c, dia, ahora);
+        mostrar(c, dia, ahora, textoDesconexion(c, ahora, fase, false));
     }
 
     // Una sola alarma sin datos personales. El receptor siempre relee la última agenda.
-    private static void programar(Context c, Dia dia, long ahora) {
+    private static void programar(Context c, Dia dia, long ahora, HorarioDesconexion.Estado fase) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         if (am == null) return;
         PendingIntent pi = PendingIntent.getBroadcast(c, ID, new Intent(c, AgendaTelefono.class), PendingIntent.FLAG_IMMUTABLE);
@@ -229,6 +288,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
         manana.set(Calendar.SECOND, 0);
         manana.set(Calendar.MILLISECOND, 0);
         long cambio = manana.getTimeInMillis();
+        if (fase != null && fase.siguiente > ahora) cambio = Math.min(cambio, fase.siguiente);
         for (Fila f : dia.filas) {
             if (f.hecha || f.hora.isEmpty()) continue;
             if (f.inicio > ahora) cambio = Math.min(cambio, f.inicio);
@@ -247,7 +307,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
         }
     }
 
-    private static void mostrar(Context c, Dia dia, long ahora) {
+    private static void mostrar(Context c, Dia dia, long ahora, String desconexion) {
         List<Fila> pendientes = new ArrayList<>(), atrasadas = new ArrayList<>();
         for (Fila f : dia.filas) {
             if (f.hecha) continue;
@@ -268,6 +328,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
             titulo = momento + " · " + f.titulo;
             detalle = f.horario() + " · " + total;
         }
+        if (!desconexion.isEmpty()) detalle = desconexion + " · " + detalle;
         NotificationManagerCompat nm = NotificationManagerCompat.from(c);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel canal = new NotificationChannel(CANAL, "Agenda de hoy", NotificationManager.IMPORTANCE_LOW);
@@ -291,6 +352,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
         if (n > 0) {
             NotificationCompat.InboxStyle lista = new NotificationCompat.InboxStyle()
                     .setBigContentTitle("Agenda de hoy · " + total);
+            if (!desconexion.isEmpty()) lista.addLine(desconexion);
             for (int i = 0; i < Math.min(n, 5); i++) {
                 Fila f = pendientes.get(i);
                 String momento = f.fin <= ahora ? "Pendiente · " : f.inicio <= ahora ? "Ahora · " : "";

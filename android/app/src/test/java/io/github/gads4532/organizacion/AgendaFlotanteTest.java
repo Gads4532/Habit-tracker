@@ -244,6 +244,20 @@ public class AgendaFlotanteTest {
         assertTrue(shadowOf(servicio).isStoppedBySelf());
     }
 
+    @Test public void laDesconexionSeVeAntesQueElAvisoDeDormir() {
+        var proxima = java.util.Calendar.getInstance();
+        proxima.add(java.util.Calendar.MINUTE,25);
+        String hora = new SimpleDateFormat("HH:mm",Locale.US).format(proxima.getTime());
+        servicio.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE).edit()
+            .putString("acostarse",hora).putInt("anticipo",30)
+            .putString("horaCama",hora).putBoolean("avisoDesconexion",true).apply();
+        continua();
+        ViewGroup fila = (ViewGroup) contenido().getChildAt(0);
+        String texto = ((TextView)fila.getChildAt(0)).getText().toString();
+        assertTrue(texto, texto.contains("Desconexión"));
+        assertTrue(texto, texto.contains("Leer el capítulo"));
+    }
+
     @Test public void panelConsultableSinAbrirLaWebYCierreManual() {
         iniciar();
         assertTrue(AgendaFlotante.activo());

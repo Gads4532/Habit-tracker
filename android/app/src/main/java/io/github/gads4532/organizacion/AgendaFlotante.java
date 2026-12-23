@@ -370,18 +370,23 @@ public final class AgendaFlotante extends Service {
         return faltan == 0 ? "Hora de acostarte" : "Dormir en " + faltan + " min";
     }
 
+    private String avisoNocturno() {
+        long ahora = System.currentTimeMillis();
+        if (AvisoReceptor.enSilencio(this,ahora)) return "";
+        String desconexion = AgendaTelefono.textoDesconexion(this,ahora);
+        return desconexion.isEmpty() ? cuentaSueno(agenda,Calendar.getInstance()) : desconexion;
+    }
+
     private void boton(boolean compacto) {
         contenido.setPadding(0,0,0,0);
         contenido.setBackground(null);
         String dia = new SimpleDateFormat("d", ES).format(new Date());
         AgendaTelefono.Dia datos = compacto ? null : AgendaTelefono.hoy(this);
         AgendaTelefono.Fila f = siguiente(datos);
-        String sueno = compacto || AvisoReceptor.enSilencio(this,System.currentTimeMillis())
-                ? "" : cuentaSueno(agenda,Calendar.getInstance());
+        String noche = compacto ? "" : avisoNocturno();
         String hora = f == null ? "" : f.activa() ? "Ahora" : f.horario().split(" – ")[0];
         String titulo = f != null ? f.titulo : datos == null ? "Abre Agenda para actualizar" : "Sin pendientes";
-        String info = !sueno.isEmpty() ? sueno : hora;
-        String cab = "Agenda" + (info.isEmpty() ? " · Día " + dia : " · " + info);
+        String cab = !noche.isEmpty() ? noche : "Agenda · " + (hora.isEmpty() ? "Día " + dia : hora);
         TextView b = rotulo(compacto ? dia : cab + "\n" + titulo,compacto ? 18 : 14,TINTA);
         b.setGravity(Gravity.CENTER);
         b.setMaxLines(compacto ? 1 : 2);
@@ -459,8 +464,7 @@ public final class AgendaFlotante extends Service {
         GradientDrawable base = fondo(FONDO,compacto ? 25 : 18);
         base.setStroke(dp(1),0xff41605d);
         contenido.setBackground(base);
-        String noche = AvisoReceptor.enSilencio(this,System.currentTimeMillis())
-                ? "" : cuentaSueno(agenda,Calendar.getInstance());
+        String noche = compacto ? "" : avisoNocturno();
         String dia = new SimpleDateFormat("d",ES).format(new Date());
         String titulo = noche.isEmpty() ? "Mis widgets · " + dia : noche;
         TextView asa = rotulo(compacto ? dia : titulo,compacto ? 18 : 15,ACENTO);
@@ -533,7 +537,8 @@ public final class AgendaFlotante extends Service {
         LinearLayout cab = new LinearLayout(this);
         cab.setGravity(Gravity.CENTER_VERTICAL);
         String fecha = new SimpleDateFormat("EEE d MMM",ES).format(new Date());
-        cab.addView(rotulo("Agenda · " + fecha,15,ACENTO),new LinearLayout.LayoutParams(0,-2,1));
+        String noche = avisoNocturno();
+        cab.addView(rotulo(noche.isEmpty() ? "Agenda · " + fecha : noche,15,ACENTO),new LinearLayout.LayoutParams(0,-2,1));
         TextView minimizar = accion("−",cerrar);
         minimizar.setContentDescription("Minimizar agenda");
         cab.addView(minimizar,dp(44),dp(44));
