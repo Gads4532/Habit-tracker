@@ -21,7 +21,9 @@ public final class AgendaListaService extends RemoteViewsService {
         Lista(Context c) { this.c = c; }
 
         @Override public void onCreate() { onDataSetChanged(); }
-        @Override public void onDataSetChanged() { filas = AgendaWidget.ordenar(AgendaTelefono.hoy(c)); }
+        @Override public void onDataSetChanged() {
+            filas = WidgetsInicio.visibles(c) ? AgendaWidget.ordenar(AgendaTelefono.hoy(c)) : Collections.emptyList();
+        }
         @Override public void onDestroy() { filas = Collections.emptyList(); }
         @Override public int getCount() { return filas.size(); }
         @Override public RemoteViews getViewAt(int i) {

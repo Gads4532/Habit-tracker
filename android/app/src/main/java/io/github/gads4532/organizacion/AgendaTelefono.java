@@ -127,8 +127,10 @@ public final class AgendaTelefono extends BroadcastReceiver {
     static synchronized boolean guardar(Context c, String json) {
         if (json == null || json.length() > 1024 * 1024) return false;
         if (json.isEmpty()) {
+            AgendaFlotante.apagar(c);
+            WidgetsInicio.olvidarModo(c);
             WidgetsExternos.limpiar(c);
-            WhatsAppRegla.desactivar(c);
+            Bloqueos.borrarTodo(c);
         }
         if (json.equals(ultimaCopia)) return true;
         SharedPreferences p = copia(c);
@@ -199,7 +201,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
         boolean widget = wm != null && wm.getAppWidgetIds(new ComponentName(c, AgendaWidget.class)).length > 0;
         boolean panel = copia(c).getBoolean("panel", false) && AvisoReceptor.permitidos(c) && canalPermitido(c);
         boolean personales = MisWidgets.activo(c);
-        Dia dia = widget || panel || personales ? hoy(c) : null;
+        Dia dia = panel || ((widget || personales) && WidgetsInicio.visibles(c)) ? hoy(c) : null;
         long ahora = System.currentTimeMillis();
         programar(c, dia, ahora);
         if (widget) AgendaWidget.refrescar(c);
@@ -310,6 +312,8 @@ public final class AgendaTelefono extends BroadcastReceiver {
             AvisosAgenda.actualizar(c, System.currentTimeMillis());
             return;
         }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(accion) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(accion))
+            AgendaFlotante.restaurar(c);
         // El cambio de actividad o de fecha solo actualiza el panel y el widget.
         // Después de reiniciar o cambiar los permisos hay que recuperar también las alarmas.
         if (accion != null) {

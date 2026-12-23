@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     static final String HOST = "gads4532.github.io";
     static final String PATH = "/Habit-tracker/";
     // Una dirección por versión de la interfaz evita reutilizar el HTML de la APK anterior.
-    static final String HOME = "https://" + HOST + PATH + "?interfaz=2.50.0";
+    static final String HOME = "https://" + HOST + PATH + "?interfaz=2.51.0";
     static final String UA_SUFIJO = " OrgPersonalAndroid/1";
     static final int REQ_ARCHIVO = 41;
     static final int REQ_AVISOS = 42;
@@ -97,7 +97,11 @@ public class MainActivity extends Activity {
     // La página principal es la app (https://gads4532.github.io/Habit-tracker/...): solo entonces el puente programa avisos o guarda archivos.
     private volatile boolean enLaApp = false;
     private boolean cargada = false;
-    private boolean esperandoSuperposicion;
+    private boolean continuaEsperada;
+    private String sesionSuperposicion;
+    private final SharedPreferences.OnSharedPreferenceChangeListener cambioFlotante = (p,k) -> {
+        if ("continua".equals(k)) refrescarFlotante();
+    };
     private String accionPendiente = null;   // «✓ Hecho» / «+5 min» tocado antes de que la página termine de cargar
     private String googlePendiente = null;   // el reqId de la ventana de permiso de Google abierta (una a la vez)
     private boolean googleRestaurado = false;   // la actividad se recreó con la ventana de Google abierta: la página ya no espera ese reqId
@@ -546,6 +550,15 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void actualizarApp() {
+            if (!enLaApp) return;
+            runOnUiThread(() -> {
+                if (enLaApp && hasWindowFocus() && !isFinishing() && !isDestroyed())
+                    startActivity(new Intent(MainActivity.this, ActualizarActivity.class));
+            });
+        }
+
+        @JavascriptInterface
         public String versionInstalada() {
             if (!enLaApp) return "";
             try {
@@ -569,7 +582,21 @@ public class MainActivity extends Activity {
             return enLaApp && canalPermitido(AvisoReceptor.CANAL_SILENCIO);
         }
 
-        // El lanzador confirma la colocación. La página no puede fijar el widget sin ese gesto.
+        @JavascriptInterface
+        public boolean flotanteContinua() {
+            return enLaApp && AgendaFlotante.continua(MainActivity.this) && Settings.canDrawOverlays(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean canalFlotantePermitido() {
+            return avisosPermitidos() && canalPermitido(AgendaFlotante.CANAL);
+        }
+
+        @JavascriptInterface
+        public void activarAvisosFlotante() {
+            activarAvisosPara(AgendaFlotante.CANAL);
+        }
+
         @JavascriptInterface
         public String estadoFlotante() {
             if (!enLaApp || !AgendaFlotante.disponible()) return "";
@@ -578,17 +605,52 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void agendaFlotante(boolean mostrar) {
+        public void agendaFlotante(boolean mostrar) { ajustarBarra(mostrar,false); }
+
+        @JavascriptInterface
+        public void agendaFlotanteContinua(boolean mostrar) { ajustarBarra(mostrar,true); }
+
+        private void ajustarBarra(boolean mostrar, boolean continua) {
             if (!enLaApp || !AgendaFlotante.disponible()) return;
             runOnUiThread(() -> {
                 if (!enLaApp || isFinishing() || isDestroyed()) return;
-                if (mostrar) confirmarFlotante();
+                if (mostrar) confirmarFlotante(continua);
                 else {
-                    esperandoSuperposicion = false;
+                    sesionSuperposicion = null;
                     AgendaFlotante.apagar(MainActivity.this);
                     refrescarFlotante();
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean widgetsInicioVisibles() {
+            return enLaApp && WidgetsInicio.visibles(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public void mostrarWidgetsInicio(boolean mostrar) {
+            if (!enLaApp) return;
+            WidgetsInicio.mostrar(getApplicationContext(),mostrar);
+            runOnUiThread(MainActivity.this::refrescarFlotante);
+        }
+
+        @JavascriptInterface
+        public void desactivarWidgets() {
+            if (!enLaApp) return;
+            WidgetsInicio.desactivar(getApplicationContext());
+            runOnUiThread(() -> {
+                sesionSuperposicion = null;
+                refrescarFlotante();
+            });
+        }
+
+        @JavascriptInterface
+        public void reactivarWidgets() {
+            if (!enLaApp) return;
+            int modo = WidgetsInicio.reactivar(getApplicationContext());
+            if (modo != WidgetsInicio.SIN_BARRA) ajustarBarra(true,modo == WidgetsInicio.CONTINUA);
+            runOnUiThread(MainActivity.this::refrescarFlotante);
         }
 
         @JavascriptInterface
@@ -656,6 +718,15 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void abrirBloqueos() {
+            if (!enLaApp) return;
+            runOnUiThread(() -> {
+                if (enLaApp && hasWindowFocus() && !isFinishing() && !isDestroyed())
+                    startActivity(new Intent(MainActivity.this, BloqueosActivity.class));
+            });
+        }
+
+        @JavascriptInterface
         public void configurarWhatsApp() {
             if (!enLaApp) return;
             runOnUiThread(() -> {
@@ -668,10 +739,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean agendaTelefono(String agenda) {
             if (!enLaApp) return false;
-            if ("".equals(agenda)) {
-                runOnUiThread(() -> esperandoSuperposicion = false);
-                AgendaFlotante.apagar(getApplicationContext());
-            }
+            if ("".equals(agenda)) runOnUiThread(() -> sesionSuperposicion = null);
             return AgendaTelefono.guardar(getApplicationContext(), agenda);
         }
 
@@ -889,6 +957,7 @@ public class MainActivity extends Activity {
         if (p.getBoolean("pidio_avisos", false)
                 && (!explicito || !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) return false;
         solicitandoAvisos = true;
+        AgendaFlotante.durantePermiso(true);
         p.edit().putBoolean("pidio_avisos", true).apply();
         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_AVISOS);
         return true;
@@ -967,42 +1036,52 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         AvisoReceptor.appVisible = true;   // a la vista, el temporizador suena en la página (la alarma no avisa)
+        AgendaFlotante.preferencias(this).registerOnSharedPreferenceChangeListener(cambioFlotante);
+        if (AgendaFlotante.continua(this) && !Settings.canDrawOverlays(this)) AgendaFlotante.apagar(this);
         AgendaFlotante.visibilidadApp();
         web.onResume();
         actualizarPermisoAvisos();
-        if (esperandoSuperposicion) {
-            esperandoSuperposicion = false;
-            if (Settings.canDrawOverlays(this)) iniciarFlotante();
+        if (sesionSuperposicion != null) {
+            String sesion = sesionSuperposicion;
+            sesionSuperposicion = null;
+            if (!sesion.equals(WidgetsExternos.sesion(this))) return;
+            if (Settings.canDrawOverlays(this)) iniciarFlotante(continuaEsperada);
             else aviso("La barra sigue apagada. Puedes usar Ajustes rápidos sin este permiso.");
         }
     }
 
-    private void confirmarFlotante() {
+    private void confirmarFlotante(boolean continua) {
         if (!hasWindowFocus() || !AgendaFlotante.disponible()) return;
+        String sesion = WidgetsExternos.sesion(this);
+        if (sesion.isEmpty()) { aviso("Abre Agenda para actualizar tus widgets."); return; }
         boolean permiso = Settings.canDrawOverlays(this);
+        String mensaje = continua
+                ? "Verás tus widgets sobre las apps, incluso al cerrar Organización Personal. Se intentarán recuperar al reiniciar el teléfono. "
+                  + "Puedes mover la barra o apagarla con × o desde la notificación."
+                : "Verás la agenda o los widgets elegidos sobre otras apps. Toca la barra para ver la agenda, ocultar los títulos o quitarla.";
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Agenda sobre otras apps")
-                .setMessage("Verás la agenda o los widgets elegidos sobre otras apps. Pueden incluir contenido personal. "
-                        + "Toca la barra para ver la agenda, ocultar los títulos o quitarla. Puedes moverla. No lee otras pantallas."
+                .setTitle(continua ? "Activar barra 24/7" : "Agenda sobre otras apps")
+                .setMessage(mensaje + " Puede mostrar datos personales. No lee otras pantallas."
                         + (permiso ? "" : "\n\nEn Android, selecciona Organización Personal, permite mostrar sobre otras apps y vuelve aquí."))
                 .setNegativeButton("Cancelar",null)
-                .setPositiveButton(permiso ? "Mostrar Agenda" : "Abrir permiso", (d, cual) -> {
-                    if (!enLaApp || isFinishing() || isDestroyed()) return;
-                    if (Settings.canDrawOverlays(this)) { iniciarFlotante(); return; }
-                    esperandoSuperposicion = true;
+                .setPositiveButton(permiso ? "Activar" : "Abrir permiso", (d, cual) -> {
+                    if (!enLaApp || isFinishing() || isDestroyed() || !sesion.equals(WidgetsExternos.sesion(this))) return;
+                    if (Settings.canDrawOverlays(this)) { iniciarFlotante(continua); return; }
+                    continuaEsperada = continua;
+                    sesionSuperposicion = sesion;
                     try {
                         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                     } catch (ActivityNotFoundException | SecurityException e) {
-                        esperandoSuperposicion = false;
+                        sesionSuperposicion = null;
                         aviso("En Ajustes de Android, busca Mostrar sobre otras apps.");
                     }
                 }).show();
     }
 
-    private void iniciarFlotante() {
+    private void iniciarFlotante(boolean continua) {
         if (!enLaApp || !AgendaFlotante.disponible() || !Settings.canDrawOverlays(this)) return;
         try {
-            startForegroundService(new Intent(this,AgendaFlotante.class));
+            AgendaFlotante.iniciar(this,continua);
             refrescarFlotante();
         } catch (RuntimeException e) {
             aviso("El teléfono no pudo mostrar la barra. Prueba Ajustes rápidos.");
@@ -1020,6 +1099,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != REQ_AVISOS) return;
         solicitandoAvisos = false;
+        AgendaFlotante.durantePermiso(false);
         // Si Android interrumpió la petición no contarla como una denegación.
         if (grantResults.length == 0) AvisoReceptor.prefs(this).edit().remove("pidio_avisos").apply();
         actualizarPermisoAvisos();
@@ -1034,6 +1114,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         AvisoReceptor.appVisible = false;
+        AgendaFlotante.preferencias(this).unregisterOnSharedPreferenceChangeListener(cambioFlotante);
         AgendaFlotante.visibilidadApp();
         web.onPause();
         CookieManager.getInstance().flush();
@@ -1042,6 +1123,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (solicitandoAvisos) AgendaFlotante.durantePermiso(false);
         if (web != null) {
             root.removeView(web);
             web.destroy();

@@ -210,6 +210,8 @@ def comprobar_acceso(browser):
         expect(p.locator('#at-panel a[href$=".apk"]')).to_be_hidden()
         expect(p.locator('#at-panel')).to_contain_text('Organización Personal')
         expect(p.locator('#at-panel')).to_contain_text('Widgets')
+        expect(p.locator('#at-panel')).to_contain_text('La barra 24/7 y su notificación requieren la app de Android')
+        expect(p.locator('#mw-control')).to_have_count(0)
         expect(p.locator('#at-anadir')).to_be_hidden()
         expect(p.locator('#at-ajustes')).to_be_visible()
         enlace = p.locator('#at-abrir-app')
