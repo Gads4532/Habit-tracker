@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Racha y medallas de estudio · 2.47.0
+
+- En **Estudio**, elige una duración de 25, 40, 50 o 90 minutos. Para medir tiempo y cantidad, selecciona **Las dos** e indica el total de cada uno. Puedes contar ejercicios, documentos u otra unidad.
+- Abre la ficha de la ruta y pulsa **Crear medalla de estudio**. En **Estudio** y **Metas** verás el avance de los dos requisitos. Al completar una sesión, registra los minutos reales y las unidades terminadas. También cuentan las sesiones que añadas por separado.
+- Al alcanzar ambos objetivos, la medalla pasa a **Cumplidas** y suma 150 XP en segundo plano. Si corriges un registro y dejas de cumplir un requisito, la medalla vuelve a estar en progreso y se retira el premio hasta que cumplas los dos.
+- En **Ajustes → Tu racha**, elige **Solo estudio** para contar los días en que completes los minutos previstos para cada materia. Los minutos extra de una materia no compensan los de otra. Los días libres y las vacaciones conservan la racha. Las demás actividades siguen disponibles y omitirlas no resta XP mientras esté activo el modo. Puedes volver a la racha general en el mismo sitio.
+
 ## Agenda, avisos y meditación · 2.46.0
 
 - Abre **Agenda** desde Organización Personal o desde el icono **Pausa** de Android. Los siete días de la semana están a la vista. Toca una fecha para ver Mañana, Tarde y Noche incluso si todavía no has añadido actividades.
