@@ -50,6 +50,16 @@ details[open] summary:after{transform:rotate(180deg)}
 .numeros{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:7px}
 .numeros button{padding:6px 0;min-height:49px;font-variant-numeric:tabular-nums}
 .numeros button small{font-size:.7rem;font-weight:400}
+.numeros.libro{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+.numeros.libro button{padding:7px 4px;overflow-wrap:anywhere;font-size:.86rem}
+.busqueda{width:100%;margin-bottom:10px;cursor:text}
+.archivos .documento[hidden],.archivos h2[hidden]{display:none}
+.archivos .documento b{font-size:.78rem;color:var(--a)}
+.plan .lectura{margin:4px 5px 3px 0;font-size:.84rem;text-align:left;color:var(--a);background:var(--suave);border-color:transparent}
+.archivo-pag{font-size:.85rem;display:flex;align-items:center;gap:4px;color:var(--m)}
+.archivo-pag input{width:59px;font-size:1rem;text-align:center;padding:3px}
+.barra .linea{gap:5px}
+.ficha h2{overflow-wrap:anywhere}
 footer{padding:10px 13px;border-top:1px solid var(--l);background:var(--c);justify-content:space-between;flex-wrap:wrap}
 footer .primary,footer .marcar{flex:1;min-width:100px}
 footer .marcar{font-size:1rem}
@@ -96,20 +106,25 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     <header></header><main></main><footer></footer></dialog>`;
   const $=q=>raiz.querySelector(q), dlg=$('dialog'), main=$('main'), pie=$('footer');
   let libro, grupos=[], lista=[], planCurso=[], paginas=[], conjunto=[], seleccionado=null, filtro='Todos', vista='inicio', modo='', pagina=0, zoom=1, revision=0;
-  let abiertos = new Set([0]), posicion=0;
+  let abiertos = new Set([0]), posicion=0, lector, buscarMaterial='', posicionMaterial=0, origen='';
   const temporal=new Map();
   const hecho=x=>!!marcas()[clave(x)]?.d;
   const contar=l=>l.reduce((s,x)=>s+Number(hecho(x)),0);
   const archivoDe=p=>libro.archivos?.find(a=>a.start<=p&&a.end>=p);
   const numero=p=>p-(archivoDe(p)?.start || 1)+1;
   const guiasHechas=()=>conjunto.filter(t=>libro.guias?.[t.id]&&t.ex.every(hecho)).length;
-  const foco=()=>planCurso.find(x=>!hecho(x));
+  const etiqueta=x=>esc(x.label || x.n);
+  const foco=()=>{
+    const registros=marcas();
+    const ultimo=planCurso.reduce((a,x)=>hecho(x) && (!a || registros[clave(x)].mod>=registros[clave(a)].mod)?x:a,null);
+    return (ultimo && planCurso.find(x=>x.seccion===ultimo.seccion&&!hecho(x))) || planCurso.find(x=>!hecho(x));
+  };
   const ok=()=>dlg.open && vigente();
   const cerrar=()=>dlg.close();
   const scrollPrevio=document.body.style.overflow;
   document.body.style.overflow='hidden';
   dlg.showModal();
-  dlg.onclose=()=>{ ++revision; temporal.clear(); host.remove(); document.body.style.overflow=scrollPrevio; salir(); };
+  dlg.onclose=()=>{ ++revision; lector?.cerrar(); temporal.clear(); host.remove(); document.body.style.overflow=scrollPrevio; salir(); };
   dlg.oncancel=e=>{e.preventDefault(); atras()};
   function cabecera(t,sub,volver=true){
     $('header').innerHTML=`${volver?'<button class="icono" data-a="atras" aria-label="Volver">‹</button>':''}
@@ -154,16 +169,18 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
           <span class="cuenta">${h}/${t.ex.length}</span>${seg(h,t.ex.length)}</button>`;
         }).join('')}</details>`;
     };
+    const guias=libro.guias && conjunto.filter(t=>libro.guias[t.id]).flatMap(t=>t.ex);
     main.innerHTML=`<div class="hero">
       <div class="linea"><div><div class="medida">${n} <span style="font-size:.56em;font-weight:500">de ${total}</span></div><small>Ejercicios hechos</small></div>
         <div style="text-align:right"><div class="medida">${total-n}</div><small>Pendientes</small></div></div>
       ${seg(n,total)}
-      ${libro.guias?`<small>${guiasHechas()} de ${Object.keys(libro.guias).length} guías completas</small>`:''}
-      ${prox?boton('seguir',`<span>Continuar · ${esc(prox.seccion)} · Ej. ${prox.n}</span><span>→</span>`,'primary'):'<strong>Completaste los ejercicios del plan.</strong>'}
+      ${guias?`<small>${guiasHechas()} de ${Object.keys(libro.guias).length} guías completas · ${contar(guias)}/${guias.length} ejercicios de guía</small>`:''}
+      ${prox?boton('seguir',`<span>Continuar · ${esc(prox.seccion)} · Ej. ${etiqueta(prox)}</span><span>→</span>`,'primary'):'<strong>Completaste los ejercicios del plan.</strong>'}
       </div>
-      ${libro.archivos?`<nav>${boton('archivos','Material · '+libro.archivos.length+' PDF')}${libro.evaluacion?boton('evaluacion',esc(libro.evaluacion.titulo)):''}</nav>`:
+      ${libro.archivos?`<nav>${boton('archivos','Material · '+libro.archivos.length+' archivos')}${libro.evaluacion?boton('evaluacion',esc(libro.evaluacion.titulo)):''}</nav>`:
         `<nav>${boton('libro','Libro de cálculo')}${boton('plan','Plan de evaluación')}</nav>`}
-      <h2>${libro.archivos?'Ejercicios por tema':'Temas por parcial'}</h2>${grupos.map((g,i)=>(g.extra?'<h2 class="sub">Fuera del plan</h2><small>Práctica opcional. Se cuenta por separado.</small>':i===3&&!libro.archivos?'<h2 class="sub">Repaso del curso</h2>':'')+fila(g,i)).join('')}
+      ${grupos[0]?.bloque?'':'<h2>'+(libro.archivos?'Ejercicios por tema':'Temas por parcial')+'</h2>'}
+      ${grupos.map((g,i)=>(g.bloque?'<h2 class="sub">'+esc(g.bloque)+'</h2>':g.extra?'<h2 class="sub">Fuera del plan</h2><small>Práctica opcional. Se cuenta por separado.</small>':i===3&&!libro.archivos?'<h2 class="sub">Repaso del curso</h2>':'')+fila(g,i)).join('')}
       <p class="meta">${libro.guias?'Al terminar todos los ejercicios de una guía sumas un documento.':'Cada ejercicio cuenta una vez.'} Registra el tiempo real de estudio al terminar la sesión.</p>`;
     main.scrollTop=posicion;
     main.querySelectorAll('details').forEach(el=>el.ontoggle=()=>el.open?abiertos.add(+el.dataset.g):abiertos.delete(+el.dataset.g));
@@ -172,9 +189,31 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     vista='archivos';++revision;
     cabecera('Material de estudio',nombre);
     main.className='archivos';
-    main.innerHTML='<p class="meta">Elige un archivo para leerlo aquí mismo.</p>'+libro.archivos.map((a,i)=>
-      (libro.archivos[i-1]?.tema===a.tema?'':'<h2>'+esc(a.tema)+'</h2>')+
-      `<button class="documento" data-archivo="${i}"><span><small>${esc(a.tipo)} · ${a.end-a.start+1} pág.</small>${esc(a.nombre)}</span>›</button>`).join('');
+    main.innerHTML='<input class="busqueda" type="search" aria-label="Buscar material" placeholder="Buscar por tema o archivo">'+
+      '<p class="meta" role="status" id="ri-resultados"></p>'+libro.archivos.map((a,i)=>{
+      const t=conjunto.find(t=>t.id===a.seccion);
+      return (libro.archivos[i-1]?.tema===a.tema?'':'<h2 data-carpeta="'+esc(a.tema)+'">'+esc(a.tema)+'</h2>')+
+      `<button class="documento" data-archivo="${i}"><span><small>${esc(a.tipo)} · ${esc((a.formato||'pdf').toUpperCase())} · ${a.end-a.start+1} pág.</small>${esc(a.nombre)}
+        ${t?`<b> · ${contar(t.ex)}/${t.ex.length} hechos</b>`:''}</span>›</button>`;
+    }).join('');
+    const campo=$('.busqueda');
+    const normal=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    campo.value=buscarMaterial;
+    campo.oninput=()=>{
+      buscarMaterial=campo.value;
+      const palabras=normal(buscarMaterial).trim().split(/\s+/), carpetas=new Set();
+      let n=0;
+      for (const b of main.querySelectorAll('[data-archivo]')) {
+        const a=libro.archivos[+b.dataset.archivo];
+        const texto=normal([a.tema,a.nombre,a.original,a.tipo,a.formato,a.seccion].join(' '));
+        b.hidden=!palabras.every(w=>texto.includes(w));
+        if(!b.hidden){ n++; carpetas.add(a.tema); }
+      }
+      main.querySelectorAll('[data-carpeta]').forEach(h=>h.hidden=!carpetas.has(h.dataset.carpeta));
+      $('#ri-resultados').textContent=n?(n===1?'1 archivo':n+' archivos')+' · '+carpetas.size+(carpetas.size===1?' carpeta':' carpetas'):'Sin resultados';
+    };
+    campo.oninput();
+    main.scrollTop=posicionMaterial;
     acciones(boton('inicio','Ver ejercicios'));
   }
   function evaluacion(){
@@ -184,7 +223,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     main.innerHTML=`<div class="plan"><h1>${esc(ev.titulo)}</h1><p>${esc(ev.fecha)}</p><small>${esc(ev.fuente)}</small></div>`+
       ev.temas.map(t=>{
         const secciones=conjunto.filter(s=>t.ids.includes(s.id));
-        return `<div class="plan"><h2>${esc(t.nombre)}</h2><p class="meta">${esc(t.detalle)}</p>`+secciones.map(s=>
+        const docs=(t.material||[]).map(i=>`<button class="lectura" data-archivo="${i}">${esc(libro.archivos[i].nombre)}</button>`).join('');
+        return `<div class="plan"><h2>${esc(t.nombre)}</h2><p class="meta">${esc(t.detalle)}</p>`+docs+secciones.map(s=>
           `<button class="documento" data-tema="${conjunto.indexOf(s)}"><span>${esc(s.name)}</span><small>${contar(s.ex)}/${s.ex.length}</small></button>`).join('')+'</div>';
       }).join('');
     acciones(boton('inicio','Todos los temas')+boton('archivos','Material'));
@@ -193,12 +233,12 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
   function irTema(t){
     tema=t;vista='tema';++revision;
     cabecera('Ejercicios',nombre);
-    const n=contar(t.ex);
+    const n=contar(t.ex), esLibro=archivoDe(t.start)?.tipo==='Libro';
     const visibles=t.ex.filter(x=>filtro==='Todos'||hecho(x)===(filtro==='Hechos'));
     main.innerHTML=`<div class="cab"><small>Sección ${esc(t.id)} · ${libro.archivos?esc(archivoDe(t.start)?.tipo):'Págs. '+t.start+'–'+t.end}</small>
-      <h1>${esc(t.name)}</h1>${seg(n,t.ex.length)}<div class="linea"><span>${n} de ${t.ex.length} hechos</span>${boton('leer',libro.archivos?'Ver PDF':'Leer el tema')}</div>
+      <h1>${esc(t.name)}</h1>${seg(n,t.ex.length)}<div class="linea"><span>${n} de ${t.ex.length} hechos</span>${boton('leer',libro.archivos&&!esLibro?'Ver PDF':'Leer el tema')}</div>
       <div class="linea">${['Todos','Pendientes','Hechos'].map(k=>`<button data-filtro="${k}" aria-pressed="${filtro===k}">${k}</button>`).join('')}</div>
-      </div><div class="numeros">${visibles.map(x=>`<button title="Ejercicio ${x.n}" data-n="${x.n}" aria-pressed="${hecho(x)}">${hecho(x)?'✓ ':''}${x.n}<small>p. ${numero(x.p)}</small></button>`).join('')}</div>
+      </div><div class="numeros${esLibro?' libro':''}">${visibles.map(x=>`<button title="Ejercicio ${etiqueta(x)}" data-n="${x.n}" aria-pressed="${hecho(x)}">${hecho(x)?'✓ ':''}${etiqueta(x)}<small>p. ${numero(x.p)}</small></button>`).join('')}</div>
       ${visibles.length?'':'<p class="aviso">No hay ejercicios con este filtro.</p>'}`;
     acciones(boton('inicio','Ver todos los temas'));
   }
@@ -211,7 +251,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
   function atras(){
     if(vista==='inicio') cerrar();
     else if(vista!=='visor') inicio();
-    else if(modo==='archivo') biblioteca();
+    else if(modo==='archivo') origen==='evaluacion'?evaluacion():biblioteca();
     else if(modo==='ejercicio'||modo==='tema') irTema(tema);
     else inicio();
   }
@@ -232,14 +272,14 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     hoja.style.width=Math.round(visor.clientWidth*zoom)+'px';
     const ancho=hoja.offsetWidth;
     visor.scrollTop=ajustar ? x?x.y*img.offsetHeight-Math.min(visor.clientHeight*.31,170):0 : ratio*ancho-visor.clientHeight/2;
-    visor.scrollLeft=ajustar ? x?(libro.archivos?(ancho-visor.clientWidth)/2:x.x*ancho-25):0 : horizontal*ancho-visor.clientWidth/2;
+    visor.scrollLeft=ajustar ? x?(libro.archivos&&zoom<=1.24?(ancho-visor.clientWidth)/2:x.x*ancho-25):0 : horizontal*ancho-visor.clientWidth/2;
   }
   function mostrar(tipo,p){
     modo=tipo;pagina=p;vista='visor';
     const ej=modo==='ejercicio',plan=modo==='plan',x=seleccionado;
-    const archivo=archivoDe(p);
+    const archivo=archivoDe(p), esLibro=archivo?.tipo==='Libro';
     const min=plan?1:archivo?.start??paginas[0],max=plan?2:archivo?.end??paginas.at(-1);
-    cabecera(ej?`Ejercicio ${x.n} · ${x.seccion}`:plan?'Plan de evaluación':archivo?'Material de estudio':'Libro de cálculo',ej||archivo?nombre:plan?libro.plan:libro.autor);
+    cabecera(ej?`Ejercicio ${x.label || x.n} · ${x.seccion}`:plan?'Plan de evaluación':archivo?'Material de estudio':'Libro de cálculo',ej||archivo?nombre:plan?libro.plan:libro.autor);
     main.className='lector visor';
     const url=archivo?.enlace || libro.enlace;
     const enlace=/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view/.test(url)
@@ -256,47 +296,65 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
       <div class="barra">
         <div class="linea">
         <button data-a="menosPagina" aria-label="Página anterior" ${p<=min?'disabled':''}>‹</button>
-        ${ej||plan||archivo?`<small>Pág. ${numero(p)}${plan?' / 2':archivo?' / '+(max-min+1):''}</small>`:
+        ${esLibro&&!ej?`<label class="archivo-pag"><input type="number" aria-label="Página del PDF" inputmode="numeric" min="1" max="${max-min+1}" value="${numero(p)}" id="ri-pag"> / ${max-min+1}</label>`:
+          ej||plan||archivo?`<small>Pág. ${numero(p)}${plan?' / 2':archivo?' / '+(max-min+1):''}</small>`:
           `<input type="number" aria-label="Página impresa" inputmode="numeric" min="${min}" max="${max}" value="${p}" id="ri-pag">`}
         <button data-a="masPagina" aria-label="Página siguiente" ${p>=max?'disabled':''}>›</button></div>
         <div class="linea"><button data-a="menos" aria-label="Reducir">−</button>
         ${boton('ajustar','Ajustar')}<button data-a="mas" aria-label="Ampliar">+</button></div>
       </div>
       <div class="papel" tabindex="0" aria-label="Página del material"><div class="aviso" role="status">Abriendo la página…</div></div>
-      ${ej?`<div class="pista" role="status">${p===x.p?'Busca el número resaltado. Desliza para ver la página.':'Consultando otra página del libro.'}</div>`:''}`;
+      ${ej?`<div class="pista" role="status">${p===x.p?'Pulsa + para ampliar el ejercicio resaltado.':'Consultando otra página del material.'}</div>`:''}`;
     if(ej) actualizarPie();
     else if(plan) acciones(boton('inicio','Temas')+boton('descargar','Descargar plan'));
-    else acciones(boton(archivo?'archivos':'inicio',archivo?'Material':'Temas')+enlace);
+    else {
+      const t=archivo && conjunto.find(t=>t.id===archivo.seccion);
+      const ejercicios=t?`<button data-tema="${conjunto.indexOf(t)}" class="primary">Ejercicios</button>`:'';
+      acciones(boton(archivo?'archivos':'inicio',archivo?'Material':'Temas')+ejercicios+
+        (archivo?.partes?boton('originalArchivo','Descargar'):enlace));
+    }
     const campo=$('#ri-pag');
     if(campo){
-      const buscar=()=>{const n=campo.valueAsNumber;if(paginas.includes(n)){if(n!==pagina)mostrar(modo,n)}
-        else{campo.value=pagina;campo.setCustomValidity('Elige una de las páginas disponibles.');campo.reportValidity();campo.setCustomValidity('')}};
+      const buscar=()=>{const n=campo.valueAsNumber+(esLibro?min-1:0);if(n>=min&&n<=max&&paginas.includes(n)){if(n!==pagina)mostrar(modo,n)}
+        else{campo.value=numero(pagina);campo.setCustomValidity('Elige una de las páginas disponibles.');campo.reportValidity();campo.setCustomValidity('')}};
       campo.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();buscar()}};
       campo.onchange=buscar;
     }
     const el=$('.papel'),id=++revision,k=(plan?'plan':'p')+pagina;
     const render=async()=>{
       try{
-        const contenido=temporal.get(k)||await pedir(k);
-        if(id!==revision||!ok())return;
-        if(!temporal.has(k)&&temporal.size>=8)temporal.delete(temporal.keys().next().value);
-        temporal.set(k,contenido);
+        const visible=()=>id===revision&&ok();
+        let src;
+        if(archivo?.partes){
+          const {lectorDeMaterial}=await import('./revision-pdf.mjs');
+          if(!visible())return;
+          lector??=lectorDeMaterial(pedir,ok);
+          src=await lector.imagen(archivo,numero(p),visible);
+        }else{
+          const contenido=temporal.get(k)||await pedir(k);
+          if(!visible())return;
+          if(!temporal.has(k)&&temporal.size>=8)temporal.delete(temporal.keys().next().value);
+          temporal.set(k,contenido);
+          src='data:image/'+(contenido.startsWith('/9j/')?'jpeg':'png')+';base64,'+contenido;
+        }
+        if(!visible())return;
         const marca=ej&&x.p===pagina?x:null;
         const hoja=document.createElement('div'), img=new Image();
         hoja.className='hoja';img.alt=(plan?'Plan de evaluación':archivo?.nombre || 'Libro de cálculo')+', página '+numero(p);
-        img.src='data:image/'+(contenido.startsWith('/9j/')?'jpeg':'png')+';base64,'+contenido;
+        img.src=src;
         await img.decode();
         if(id!==revision||!ok())return;
         hoja.append(img);
         if(marca){
           const resalte=document.createElement('span');
           resalte.className='marca';
-          resalte.style.cssText=`top:${(marca.y-.005)*100}%;left:${(marca.x-.006)*100}%;height:2.05%;width:${marca.n<10?2.9:3.85}%`;
+          const ancho=esLibro?Math.min(5.2,Math.max(3.2,1.12*String(marca.label||marca.n).split(' ').pop().length)):marca.n<10?2.9:3.85;
+          resalte.style.cssText=`top:${(marca.y-.005)*100}%;left:${(marca.x-.006)*100}%;height:2.05%;width:${ancho}%`;
           hoja.append(resalte);
         }
         el.replaceChildren(hoja);
         zoom=marca&&el.clientWidth<680
-          ? archivo ? (archivo.tipo==='Guía'?1.24:1) : Math.min(2.13,Math.max(1.86,760/el.clientWidth))
+          ? archivo ? (archivo.tipo==='Guía'?1.24:esLibro?1.08:1) : Math.min(2.13,Math.max(1.86,760/el.clientWidth))
           : 1;
         centrar();
       }catch{if(id===revision&&ok())fallo(el,'No se pudo abrir esta página. Comprueba tu conexión.','pagina')}
@@ -319,7 +377,11 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     if(!ok()){cerrar();return}
     const {a,tema:t,filtro:f,n}=b.dataset;
     if(vista==='inicio')posicion=main.scrollTop;
-    if(b.dataset.archivo!=null){mostrar('archivo',libro.archivos[+b.dataset.archivo].start);return}
+    if(b.dataset.archivo!=null){
+      origen=vista;
+      if(vista==='archivos') posicionMaterial=main.scrollTop;
+      mostrar('archivo',libro.archivos[+b.dataset.archivo].start);return
+    }
     if(t!=null){filtro='Todos';irTema(conjunto[+t]);return}
     if(f){filtro=f;irTema(tema);return}
     if(n){abrir(tema.ex.find(x=>x.n===+n));return}
@@ -335,6 +397,14 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
       case 'libro':mostrar('libro',libro.inicio);break;
       case 'plan':mostrar('plan',1);break;
       case 'descargar':descargar(b);break;
+      case 'originalArchivo':
+        b.disabled=true;
+        import('./revision-pdf.mjs').then(({lectorDeMaterial})=>{
+          if(!ok())return;
+          lector??=lectorDeMaterial(pedir,ok);
+          if (b.isConnected) return lector.descargar(archivoDe(pagina));
+        }).catch(()=>{b.textContent='Reintentar descarga'}).finally(()=>{b.disabled=false});
+        break;
       case 'prev':abrir(lista[lista.indexOf(seleccionado)-1]);break;
       case 'sig':abrir(lista[lista.indexOf(seleccionado)+1]);break;
       case 'pagina':mostrar(modo,pagina);break;
@@ -344,7 +414,10 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
       case 'menosPagina':mostrar(modo,modo==='plan'?pagina-1:paginas[paginas.indexOf(pagina)-1]);break;
       case 'masPagina':mostrar(modo,modo==='plan'?pagina+1:paginas[paginas.indexOf(pagina)+1]);break;
       case 'menos':zoom=Math.max(1,zoom-.5);centrar(false);break;
-      case 'mas':zoom=Math.min(4,zoom+.5);centrar(false);break;
+      case 'mas':{
+        const enfocar=modo==='ejercicio'&&pagina===seleccionado.p&&zoom<=1.24;
+        zoom=Math.min(4,zoom+.5);centrar(enfocar);break;
+      }
       case 'ajustar':zoom=1;centrar();break;
       case 'hecho':
         try{
