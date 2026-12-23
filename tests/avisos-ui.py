@@ -75,6 +75,35 @@ def crear_personal(p, dispositivos):
     expect(fila).to_have_count(0)
 
 
+def activar_agenda_web(p, dispositivos):
+    activar = p.locator('#av-web-on')
+    prueba = p.locator('#av-probar-tel')
+    expect(activar).to_be_in_viewport()
+    expect(prueba).to_be_hidden()
+    assert p.evaluate('pedir') == 0
+    p.locator('#av-texto').fill('Conservar este borrador')
+    activar.click()
+    expect(p.locator('#av-web-estado')).to_contain_text('Activos en este dispositivo')
+    expect(p.locator('#av-texto')).to_have_value('Conservar este borrador')
+    expect(activar).to_be_hidden()
+    prueba.click()
+    expect(p.locator('#av-personal-estado')).to_contain_text('enviada')
+    assert p.evaluate('[pedir,pruebas]') == [1,1]
+    assert dispositivos[-1]['prefs']['agenda'] is True
+    assert dispositivos[-1]['prefs']['manana'] is False
+    p.locator('#av-ajustes').click()
+    p.locator('#av-max').select_option('7')
+    p.locator('[data-k=agenda]').uncheck()
+    p.locator('[data-k=habitos]').check()
+    p.locator('#av-ok').click()
+    p.locator('#av-campana').click()
+    activar.click()
+    expect(activar).to_be_hidden()
+    prefs = dispositivos[-1]['prefs']
+    assert prefs['agenda'] and prefs['habitos'] and prefs['max'] == 7
+    assert p.evaluate('pedir') == 1
+
+
 def verificar(browser, ancho, modo):
     errores, dispositivos = [], []
     def responder(r):
@@ -101,7 +130,7 @@ def verificar(browser, ancho, modo):
     p.on('pageerror', lambda e: errores.append(str(e)))
     p.route('**/*', responder)
     p.clock.set_fixed_time('2026-12-12T11:29:55Z')
-    if modo in ('push', 'bloqueado', 'personal'):
+    if modo in ('push', 'bloqueado', 'personal', 'agenda', 'ios'):
         sesion = json.dumps({'uid':UID, 'access_token':UID, 'expires_at':4102444800000})
         p.add_init_script('localStorage.setItem("habit-auth", '+json.dumps(sesion)+')')
         p.add_init_script("""window.pedir=0;window.pruebas=0;window.bajas=0;
@@ -116,11 +145,17 @@ def verificar(browser, ancho, modo):
           addEventListener:()=>{},getRegistration:async()=>reg}})""")
         if modo == 'bloqueado':
             p.add_init_script("Notification.permission='denied'")
+        if modo == 'agenda':
+            p.add_init_script("Object.defineProperty(navigator,'userAgent',{value:'Android Chrome'})")
+        if modo == 'ios':
+            p.add_init_script("Object.defineProperty(navigator,'userAgent',{value:'iPhone Safari'})")
     if modo == 'android':
         p.add_init_script('''Object.defineProperty(navigator,'userAgent',{value:'Android OrgPersonalAndroid/1.0'});
         window.alarmas = new Map();
         window.OrgAndroid = {avisosPermitidos:()=>true,programarAviso:(id,t)=>alarmas.set(id,t),
           cancelarAviso:id=>alarmas.delete(id),avisoDado:()=>false};''')
+    if modo == 'app':
+        p.add_init_script("window.Notification = {permission:'default'}")
     p.goto(APP)
     p.locator('[data-tdn=prioridades]').click()
     expect(p.locator('#av-campana')).to_be_in_viewport(ratio=1)
@@ -132,8 +167,17 @@ def verificar(browser, ancho, modo):
     p.locator('[data-tdn=inicio]').click()
     p.locator('#av-campana').click()
     expect(p.locator('#av-personal')).to_be_visible()
-    if modo == 'personal':
-        crear_personal(p, dispositivos)
+    if modo in ('personal', 'agenda', 'ios'):
+        if modo == 'personal':
+            crear_personal(p, dispositivos)
+        else:
+            if modo == 'ios':
+                expect(p.locator('#av-web-estado')).to_contain_text('Añadir a pantalla de inicio')
+                expect(p.locator('#av-web-on')).to_be_hidden()
+                p.locator('#av-vuelve').click()
+                p.evaluate("Object.defineProperty(navigator,'standalone',{value:true})")
+                p.locator('#av-campana').click()
+            activar_agenda_web(p, dispositivos)
         assert not errores, errores
         print(ancho, modo, 'OK', flush=True)
         ctx.close()
@@ -141,6 +185,11 @@ def verificar(browser, ancho, modo):
     if modo == 'bloqueado':
         expect(p.locator('#av-programar')).to_be_disabled()
         expect(p.locator('#av-personal')).to_contain_text('bloqueadas')
+        expect(p.locator('#av-web-on')).to_be_hidden()
+    if modo == 'android':
+        expect(p.locator('#av-web-agenda')).to_have_count(0)
+    if modo == 'app':
+        expect(p.locator('#av-web-agenda #av-iniciar')).to_be_visible()
     p.locator('#av-ajustes').click()
     expect(p.locator('#av-on')).to_be_visible()
     assert p.locator('.av-panel').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
@@ -217,6 +266,6 @@ def verificar(browser, ancho, modo):
 if __name__ == '__main__':
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=which('chromium'))
-        for tipo, w in [('personal',320),('android',390),('app',320),('push',390),('bloqueado',1280)]:
+        for tipo, w in [('agenda',320),('ios',390),('personal',320),('android',390),('app',320),('push',390),('bloqueado',1280)]:
             verificar(b, w, tipo)
         b.close()

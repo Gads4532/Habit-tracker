@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Campana y acceso protegido en la web · 2.50.1
+
+Abre la **campana** en la web o en la app instalada desde el navegador. Si tienes sesión iniciada y el navegador admite notificaciones, toca **Activar avisos de Agenda**, acepta el permiso y usa **Probar en dispositivo**. En iPhone o iPad, abre el sitio en Safari, toca **Compartir → Añadir a pantalla de inicio** y entra desde ese icono.
+
+En **Acceso protegido a WhatsApp** elige tu cantidad diaria. También puedes guardar [el acceso directo](https://gads4532.github.io/Habit-tracker/?avisos=whatsapp) o utilizar el atajo de la app web si tu pantalla de inicio lo admite. Cumple la meta en la agenda, espera 30 segundos con esta pantalla al frente y confirma. Bajar la meta o quitarla requiere la misma espera. La regla se aplica en este navegador y cuenta las actividades de hoy.
+
+La web solo puede controlar sus propios accesos a WhatsApp. Para restringir el icono original en Android, toca **Bloquear también en Android** y configura **Bloqueo de WhatsApp** en el APK. Cada instalación tiene su propio permiso y su propia regla.
+
 ## Avisos del teléfono y bloqueo de WhatsApp · 2.50.0
 
 [Actualiza el APK](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y abre Organización Personal desde la lista de Android. En la campana verás las versiones de la app y de la web.
