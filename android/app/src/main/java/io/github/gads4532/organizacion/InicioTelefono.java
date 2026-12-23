@@ -63,7 +63,7 @@ final class InicioTelefono {
     }
 
     private static boolean valido(String tipo) {
-        return "agenda".equals(tipo) || "meditacion".equals(tipo) || "pausa".equals(tipo);
+        return "agenda".equals(tipo) || "meditacion".equals(tipo) || "pausa".equals(tipo) || "widgets".equals(tipo);
     }
 
     // getPinnedShortcuts también devuelve accesos de otros lanzadores. Un acceso
@@ -101,6 +101,8 @@ final class InicioTelefono {
         datos.put("fijados", new JSONArray(fijados(c, prefijo(minimal))));
         datos.put("widgetAgenda", widgetActivo(c, "agenda"));
         datos.put("widgetPausa", widgetActivo(c, "pausa"));
+        datos.put("misWidgets", MisWidgets.activo(c));
+        datos.put("externos", WidgetsExternos.ids(c).size());
         return new JSONObject(datos).toString();
     }
 
@@ -114,6 +116,11 @@ final class InicioTelefono {
         Intent destino;
         int icono;
         switch (tipo) {
+            case "widgets":
+                titulo = "Mis widgets";
+                destino = new Intent(c,PanelWidgetsActivity.class).setAction(Intent.ACTION_MAIN);
+                icono = R.drawable.inicio_agenda;
+                break;
             case "agenda":
                 titulo = "Agenda de hoy";
                 destino = new Intent(c, AgendaRapidaActivity.class).setAction(Intent.ACTION_MAIN);

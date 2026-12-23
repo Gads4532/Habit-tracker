@@ -1502,7 +1502,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.48.1';
+const APP_VERSION = '2.49.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -8558,6 +8558,25 @@ const ENFOQUE_CSS = `
   #at-sueno-primero select {margin:0;width:auto;min-height:44px;background:var(--soft);border:0;border-radius:10px;padding:8px;font-size:1rem}
   #at-panel #at-sueno p {font-size:.9rem;line-height:1.4;margin:6px 0;color:var(--text)}
   #at-inicio {padding:2px 0 8px}
+  #at-panel.mw-editando #mw ~ * {display:none!important}
+  #at-panel #mw {margin:0 0 12px;border-radius:16px;background:var(--soft);padding:0 14px}
+  #mw button {min-height:44px;font-size:.95rem;line-height:1.28;font-weight:600;overflow-wrap:anywhere}
+  #mw #at-elegir-widgets {display:flex;align-items:center;text-align:left;width:100%;padding-block:14px;gap:8px;font-size:1.06rem}
+  #at-elegir-widgets small {display:block;line-height:1.3;font-weight:400;font-size:.87rem;color:color-mix(in srgb,var(--text) 75%,var(--bg));margin-top:3px}
+  #at-elegir-widgets span {flex:1}
+  #mw .mw-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  #mw .mw-grid button {background:var(--bg);border-radius:11px;padding:8px 2px}
+  #mw .mw-grid [aria-pressed=true] {color:var(--bg);background:var(--text)}
+  #mw [aria-pressed=true]::before {content:'✓ '}
+  #mw #mw-hoy {margin-block:5px;border-bottom:1px solid var(--line)}
+  #mw-hoy .av-fila {font-size:.92rem;margin:0;padding:8px 0;overflow-wrap:anywhere}
+  #mw .mw-boton {width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0}
+  #mw .mw-boton::after {content:'›'}
+  #mw #mw-flotante {width:100%;margin:6px 0 10px}
+  #at-panel #mw p {font-size:.9rem;line-height:1.36;margin:0 0 6px}
+  #mw-opciones {padding-bottom:10px}
+  #mw-opciones #mw-hoy-lista {max-height:34vh;overflow-y:auto;overscroll-behavior:contain}
+  #mw #mw-estado:not(:empty) {padding:8px 0}
   #at-inicio .at-cab {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
   #at-inicio .at-cab b {font-weight:600}
   #at-inicio button {min-height:44px;font-weight:600;line-height:1.28}
@@ -38907,7 +38926,23 @@ function atTexto(valor, limite) {
   if (texto.length <= limite) return texto;
   return texto.slice(0,limite-1).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + '…';
 }
-function atDia(fecha, hoy, semana) {
+const MW_TIPOS = {agenda:'Agenda',habitos:'Hábitos',tareas:'Tareas',estudio:'Estudio',
+  metas:'Metas',meditacion:'Meditación',sueno:'Sueño',pausa:'Pausa'};
+const mwDisponible = () => typeof window.OrgAndroid?.verMisWidgets === 'function';
+function mwElegidos(cfg,hoy) {
+  const x = cfg.misWidgets || {};
+  const tipos = [...new Set((Array.isArray(x.tipos) ? x.tipos : []).filter(k => Object.hasOwn(MW_TIPOS,k)))];
+  const claves = new Set(x.fecha === hoy && Array.isArray(x.actividades) ? x.actividades : []);
+  return {tipos,claves};
+}
+function mwGrupo(it, meditar) {
+  if (it.tipo === 'habito') return it.ref && it.ref === meditar ? 'meditacion' : 'habitos';
+  if (it.tipo === 'tarea') return 'tareas';
+  if (it.tipo === 'sueno') return 'sueno';
+  if (it.estL || it.cat === 'estudio' || agPestDe(it) === 'estudio') return 'estudio';
+  return it.tipo === 'meta' ? 'metas' : '';
+}
+function atDia(fecha, hoy, semana, widgets) {
   // La fuente es la agenda completa del día, no la selección visible en pantalla.
   const actual = fecha === hoy, plan = planDia(fecha);
   const items = actual ? avItemsHoy() : asFilas(fecha);
@@ -38915,8 +38950,17 @@ function atDia(fecha, hoy, semana) {
   semana.push({fecha, items:citas});
   const ocultos = new Set(plan?.ocultos || []);
   const filas = [];
-  function anadir(titulo, tipo, hora, min, hecha) {
-    filas.push({titulo:atTexto(titulo,256) || 'Actividad', tipo:atTexto(tipo,100) || 'Agenda',
+  const meditar = widgets && meditacionExistente()?.id;
+  function anadir(titulo, tipo, hora, min, hecha, grupo, clave) {
+    const datos = {};
+    if (widgets) {
+      if (grupo) datos.grupo = grupo;
+      if (actual && clave) {
+        widgets.opciones?.push({clave,titulo,hora,hecha});
+        if (widgets.claves.has(clave)) datos.elegida = true;
+      }
+    }
+    filas.push({...datos,titulo:atTexto(titulo,256) || 'Actividad', tipo:atTexto(tipo,100) || 'Agenda',
       hora:avHm(hora) ? hora : '', min:Math.max(0, Math.min(1440, Math.round(+min) || 0)), hecha:!!hecha});
   }
   const visibles = items.filter(it => !it.oc && !it.mov && (actual || !(ocultos.has(agQuitClave(it)) || ocultos.has(it.ref))));
@@ -38933,21 +38977,22 @@ function atDia(fecha, hoy, semana) {
       tipo += ` · Sesión ${j.numero}/${j.total} · ${info.ganada ? 'Medalla conseguida' : 'Medalla'} · ${progreso}`;
     }
     const hecha = actual ? agHecho(it,fecha) : agmHechoFut(it);
-    anadir(titulo, tipo, it.h, agMinDe(it), hecha);
+    anadir(titulo, tipo, it.h, agMinDe(it), hecha, widgets && mwGrupo(it, meditar),
+      it.id ? 'fila:' + it.id : agQuitClave(it));
     if (!hecha) citas.push(it.id ? it : {...it, id:'auto:' + fecha + ':' + agQuitClave(it)});
   }
   if (!actual && suD().avisoOn && !items.some(it => it.tipo === 'sueno' && it.ref === 'bajar')
       && !ocultos.has('sueno:bajar') && !agQuitado(plan,'sueno:bajar')
       && !agEnPausa({tipo:'sueno',ref:'bajar'},fecha)) {
     const sueno = suBajarItem();
-    anadir(sueno.t,'Sueño',sueno.h,suD().avisoMin,false);
+    anadir(sueno.t,'Sueño',sueno.h,suD().avisoMin,false,'sueno');
     citas.push({...sueno, tipo:'sueno', ref:'bajar', id:'auto:'+fecha+':sueno:bajar', min:suD().avisoMin});
   }
   for (const c of csActivas()) {
     if (!csToca(c,fecha)) continue;
     const regla = csCb(c) ? c.comb : c;
     const h = ['antes','despues'].includes(regla.tipo) ? regla.hora : '';
-    anadir(c.t, 'Meta de consistencia', h, 0, csReg(c,fecha)?.ok);
+    anadir(c.t, 'Meta de consistencia', h, 0, csReg(c,fecha)?.ok,'metas','cs:' + c.id);
   }
   filas.sort((a,b) => (a.hora ? toMin(a.hora) : 1440) - (b.hora ? toMin(b.hora) : 1440));
   return {fecha, filas};
@@ -38956,11 +39001,14 @@ function atEnviar() {
   clearTimeout(atEspera); atEspera = null;
   if (!atCompatible() || cambioPerfil || saliendoPerfil || !comprobarPerfil()) return false;
   try {
-    const hoy = today(), semana = [], dias = ALL_DAYS.map(n => atDia(avDia(hoy,n),hoy,semana));
-    const cfg = avCfg(), D = suD();
+    const hoy = today(), semana = [], cfg = avCfg(), D = suD();
+    const seleccion = mwDisponible() ? mwElegidos(cfg,hoy) : null;
+    const dias = ALL_DAYS.map(n => atDia(avDia(hoy,n),hoy,semana,seleccion));
+    const panel = seleccion ? {widgets:seleccion.tipos,horaCama:suHD()} : {};
+    if (seleccion && dias[0].filas.some(f => f.elegida)) panel.widgets.push('elegidas');
     const dormir = window.OrgAndroid.inicioTelefono && D.avisoOn && atRegla(cfg,{tipo:'sueno',ref:'bajar'}) !== -1
       ? {acostarse:suHD(),anticipo:D.avisoMin} : {};
-    const json = JSON.stringify({v:1,panel:!!cfg.panelAgenda,dias,...dormir});
+    const json = JSON.stringify({v:1,panel:!!cfg.panelAgenda,dias,...dormir,...panel});
     if (cambioPerfil || saliendoPerfil || today() !== hoy) return false;
     // Las alarmas y el widget comparten la misma selección de días y actividades.
     if (atSemanal()) avProgramarSemana(semana);
@@ -39147,6 +39195,98 @@ function atInicioInfo() {
     return typeof info?.widgets === 'boolean' && Array.isArray(info.fijados) ? info : null;
   } catch { return null; }
 }
+function mwEstado(info,flotante) {
+  const x = mwElegidos(avCfg(),today());
+  const tipos = x.tipos.map(k => MW_TIPOS[k]);
+  if (x.claves.size) tipos.push(x.claves.size === 1 ? '1 actividad' : x.claves.size+' actividades');
+  if (info.externos > 0) tipos.push(info.externos === 1 ? '1 externo' : info.externos+' externos');
+  const resumen = tipos.length > 3 ? tipos.slice(0,2).join(', ')+' y '+(tipos.length-2)+' más' : tipos.join(' · ');
+  $('#mw-resumen').textContent = resumen || 'Elige qué ver fuera de la app';
+  for (const b of $('#mw').querySelectorAll('[data-mw-tipo]'))
+    b.setAttribute('aria-pressed',String(x.tipos.includes(b.dataset.mwTipo)));
+  const inicio = $('#mw-inicio'), fijar = $('#mw-fijar'), barra = $('#mw-flotante');
+  inicio.hidden = !info.accesos;
+  inicio.disabled = info.fijados.includes('widgets');
+  inicio.textContent = inicio.disabled ? '✓ Acceso añadido al inicio' : 'Añadir acceso al inicio';
+  fijar.hidden = !info.widgets;
+  fijar.textContent = info.misWidgets ? 'Fijar otra copia en inicio' : 'Fijar widget en inicio';
+  fijar.disabled = !x.tipos.length && !x.claves.size;
+  barra.hidden = !flotante;
+  barra.textContent = flotante === 'activo' ? 'Quitar barra flotante' : 'Mostrar sobre otras apps';
+  barra.disabled = !tipos.length && flotante !== 'activo';
+  $('#mw-pista').textContent = info.widgets ? 'El widget de inicio reúne tus apartados. Los de otras apps se ven en el panel y la barra.' :
+    'La barra muestra tu selección al salir de la app. Puedes moverla o plegarla.';
+}
+function mwPreparar() {
+  const boton = $('#at-elegir-widgets'), opciones = $('#mw-opciones'), aviso = $('#mw-estado');
+  const puente = window.OrgAndroid;
+  let fecha;
+  function actualizar() {
+    const info = atInicioInfo();
+    if (info) mwEstado(info,puente.estadoFlotante?.() || '');
+  }
+  function cargar() {
+    fecha = today();
+    const seleccion = {...mwElegidos(avCfg(),fecha),opciones:[]};
+    atDia(fecha,fecha,[],seleccion);
+    const filas = seleccion.opciones.sort((a,b) => (a.hora || '99').localeCompare(b.hora || '99'));
+    const lista = $('#mw-hoy-lista');
+    lista.innerHTML = filas.map((f,i) => `<label class="av-fila">
+      <input type="checkbox" data-mw-id="${i}" ${seleccion.claves.has(f.clave) ? 'checked' : ''}>
+      <span>${esc(f.titulo)}<small>${avHm(f.hora) ? esc(fmtHora(f.hora)) : 'Sin hora'}${f.hecha ? ' · Hecha' : ''}</small></span></label>`).join('') || '<p>Tu agenda de hoy está vacía.</p>';
+    lista.onchange = e => {
+      const fila = filas[e.target.dataset.mwId];
+      if (fila) cambiar(x => e.target.checked ? x.claves.add(fila.clave) : x.claves.delete(fila.clave));
+    };
+    actualizar();
+  }
+  function cambiar(fn) {
+    if (atRevisar() || cambioPerfil || saliendoPerfil) return;
+    if (today() !== fecha) { cargar(); aviso.textContent = 'Cambió el día. Revisa las actividades de hoy.'; return; }
+    const anterior = avCfg(), x = mwElegidos(anterior,fecha);
+    fn(x);
+    try {
+      avSetCfg({...anterior,misWidgets:{fecha,tipos:x.tipos,actividades:[...x.claves]}});
+      if (!atEnviar()) throw new Error();
+      aviso.textContent = '';
+      actualizar();
+    } catch {
+      try { avSetCfg(anterior); } catch {}
+      cargar();
+      aviso.textContent = 'No se pudo guardar. Inténtalo otra vez.';
+    }
+  }
+  boton.onclick = () => {
+    const mostrar = opciones.hidden;
+    if (mostrar) cargar();
+    opciones.hidden = !mostrar;
+    $('#at-panel').classList.toggle('mw-editando',mostrar);
+    boton.setAttribute('aria-expanded',String(mostrar));
+    boton.querySelector('b').textContent = mostrar ? 'Listo' : 'Elegir';
+    if (mostrar) boton.scrollIntoView({block:'nearest'});
+  };
+  for (const b of opciones.querySelectorAll('[data-mw-tipo]')) b.onclick = () => cambiar(x => {
+    const k = b.dataset.mwTipo;
+    if (x.tipos.includes(k)) x.tipos = x.tipos.filter(id => id !== k);
+    else x.tipos.push(k);
+  });
+  const aplicar = fn => () => {
+    if (!atRevisar() && atEnviar()) fn();
+  };
+  $('#mw-panel').onclick = aplicar(() => puente.verMisWidgets());
+  $('#mw-inicio').onclick = aplicar(() => {
+    aviso.textContent = puente.anadirAcceso('widgets') ? 'Confirma el acceso «Mis widgets» en tu inicio.' : 'No se pudo fijar el acceso.';
+  });
+  $('#mw-fijar').onclick = aplicar(() => {
+    aviso.textContent = puente.fijarMisWidgets() ? 'Confirma la colocación en Android.' :
+      'En el selector de widgets busca Organización Personal → Mis widgets.';
+  });
+  $('#mw-flotante').onclick = aplicar(() => puente.agendaFlotante(puente.estadoFlotante() !== 'activo'));
+}
+window.opAbrirMisWidgets = () => {
+  window.opAbrirAgendaTelefono();
+  if ($('#mw-opciones')?.hidden) $('#at-elegir-widgets').click();
+};
 function atInicioActualizar() {
   const panel = $('#at-inicio'), puente = window.OrgAndroid;
   if (!panel || !sheet.open) return;
@@ -39154,6 +39294,7 @@ function atInicioActualizar() {
   if (!info) return;
   const previo = panel.dataset.estado;
   const flotante = puente.estadoFlotante?.() || '';
+  if ($('#mw')) mwEstado(info,flotante);
   const firma = JSON.stringify([info,flotante]);
   if (firma === previo) return;
   panel.dataset.estado = firma;
@@ -39179,7 +39320,7 @@ function atInicioActualizar() {
       '<p>Este inicio no ofrece fijar accesos. Usa el botón de Ajustes rápidos.</p>'}
     ${!info.widgets ? `<p>${info.minimalist ? 'minimalist phone' : 'Tu pantalla de inicio'} no permite colocar widgets desde aquí. ${info.accesos ? 'El acceso abre tu semana con un toque.' : 'Si hay un selector de widgets, busca Organización Personal.'}</p>` : ''}
     ${flotante ? `<button type="button" id="at-flotante" class="at-linea" aria-pressed="${encendido}">
-      <span>Agenda flotante<small>${encendido ? 'Toca la barra para ver el día o arrástrala para moverla.' : 'Tu próxima actividad arriba, sobre otras apps.'}</small></span>
+      <span>Agenda flotante<small>${encendido ? 'Al salir de la app, toca la barra o arrástrala para moverla.' : 'Tu próxima actividad arriba, sobre otras apps.'}</small></span>
       <b>${encendido ? 'Quitar' : 'Activar'}</b></button>` : ''}
     <button class="at-linea" type="button" id="at-tile"><span>Ajustes rápidos<small>Desliza desde arriba para ver Agenda.</small></span><b>Añadir</b></button>
     <p id="at-inicio-mensaje" role="status"></p>
@@ -39295,6 +39436,21 @@ function atAbrir() {
   origen.insertAdjacentHTML('afterend', `<section id="at-panel" data-acceso="${acceso}" class="av-panel" data-sin-hecho>
     <div class="av-botones"><button id="at-volver">‹ Atrás</button><button id="at-cerrar">Cerrar</button></div>
     <h2>Agenda en el teléfono</h2>
+    ${widget && mwDisponible() ? `<section id="mw">
+      <button id="at-elegir-widgets" aria-controls="mw-opciones" aria-expanded="false">
+        <span>Mis widgets<small id="mw-resumen">Elige qué ver fuera de la app</small></span><b>Elegir</b>
+      </button>
+      <div id="mw-opciones" hidden>
+        <div class="mw-grid">${Object.entries(MW_TIPOS).map(([k,t]) => `<button type="button" data-mw-tipo="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+        <details id="mw-hoy"><summary>Actividades de hoy</summary><div id="mw-hoy-lista"></div></details>
+        <button id="mw-panel" class="mw-boton">Ver panel y añadir otras apps</button>
+        <button id="mw-flotante" class="primary">Mostrar sobre otras apps</button>
+        <button id="mw-inicio" class="mw-boton">Añadir acceso al inicio</button>
+        <button id="mw-fijar" class="mw-boton">Fijar widget en inicio</button>
+        <p id="mw-pista"></p>
+        <p id="mw-estado" role="status"></p>
+      </div>
+    </section>` : ''}
     ${widget && puente.inicioTelefono ? '<section id="at-inicio" aria-label="Agenda fuera de la app"></section>' : ''}
     ${alarmas && puente.inicioTelefono ? `<section id="at-sueno">
       <label class="av-fila"><input type="checkbox" id="at-progresivo">
@@ -39330,12 +39486,14 @@ function atAbrir() {
   </section>`);
   sheet.scrollTop = 0; $('#sheet-body').scrollTop = 0;
   $('#at-volver').onclick = () => {
+    if ($('#mw-opciones') && !$('#mw-opciones').hidden) { $('#at-elegir-widgets').click(); return; }
     $('#at-panel').remove(); origen.hidden = false;
     $('#at-abrir')?.focus({preventScroll:true});
   };
   $('#at-cerrar').onclick = closeSheet;
   $('#at-volver').focus({preventScroll:true});
   const estado = $('#at-estado');
+  if ($('#mw')) mwPreparar();
   $('#at-sueno-permiso')?.addEventListener('click', () => puente.activarAvisos?.());
   $('#at-progresivo')?.addEventListener('change', e => {
     if (atRevisar()) return;

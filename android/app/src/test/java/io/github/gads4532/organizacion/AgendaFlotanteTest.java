@@ -87,6 +87,37 @@ public class AgendaFlotanteTest {
         assertTrue(((TextView)contenido().getChildAt(0)).getText().toString().contains("Leer el capítulo"));
     }
 
+    @Test public void seMuestranLosApartadosElegidosYSePuedenPlegar() {
+        var p = servicio.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE);
+        p.edit().putString("widgets","[\"habitos\",\"meditacion\"]").apply();
+        iniciar();
+        assertTrue(AgendaFlotante.activo());
+        assertTrue(contenido().getChildAt(1) instanceof TarjetasWidgets);
+        TarjetasWidgets lista = (TarjetasWidgets) contenido().getChildAt(1);
+        LinearLayout filas = (LinearLayout) lista.getChildAt(0);
+        assertEquals(2,filas.getChildCount());
+        LinearLayout habitos = (LinearLayout) filas.getChildAt(0);
+        assertEquals("Hábitos",((TextView)habitos.getChildAt(0)).getText());
+        assertTrue(((TextView)habitos.getChildAt(1)).getText().toString().contains("Leer el capítulo"));
+        habitos.performClick();
+        assertEquals("habitos", shadowOf(servicio).getNextStartedActivity().getStringExtra("grupoWidget"));
+        ((LinearLayout)contenido().getChildAt(0)).getChildAt(1).performClick();
+        assertEquals(1,contenido().getChildCount());
+        ((LinearLayout)contenido().getChildAt(0)).getChildAt(1).performClick();
+        assertTrue(contenido().getChildAt(1) instanceof TarjetasWidgets);
+        p.edit().putString("widgets","[\"meditacion\"]").apply();
+        shadowOf(Looper.getMainLooper()).idle();
+        lista = (TarjetasWidgets) contenido().getChildAt(1);
+        assertEquals(1,((LinearLayout)lista.getChildAt(0)).getChildCount());
+        var ctlPanel = Robolectric.buildActivity(PanelWidgetsActivity.class).setup();
+        assertNull(contenido());
+        ctlPanel.pause().stop().destroy();
+        assertNotNull(contenido());
+        servicio.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNull(contenido());
+    }
+
     @Test public void sinPermisoNoHayVentana() {
         ShadowSettings.setCanDrawOverlays(false);
         iniciar();

@@ -109,9 +109,9 @@ public class InicioTelefonoTest {
             assertFalse(InicioTelefono.fijar(app, id));
         }
         assertTrue(m.getPinnedShortcuts().isEmpty());
-        String[] opciones = {"agenda", "meditacion", "pausa"};
-        String[] nombres = {"Agenda de hoy", "Meditación", "Pausa"};
-        Class<?>[] destinos = {AgendaRapidaActivity.class, MainActivity.class, PausaActivity.class};
+        String[] opciones = {"agenda", "meditacion", "pausa", "widgets"};
+        String[] nombres = {"Agenda de hoy", "Meditación", "Pausa", "Mis widgets"};
+        Class<?>[] destinos = {AgendaRapidaActivity.class, MainActivity.class, PausaActivity.class, PanelWidgetsActivity.class};
         for (int i = 0; i < opciones.length; i++) {
             String opcion = opciones[i];
             assertTrue(InicioTelefono.fijar(app, opcion));
@@ -127,7 +127,7 @@ public class InicioTelefonoTest {
             assertNull(abrir.getData());
             assertTrue(abrir.getExtras() == null || abrir.getExtras().isEmpty());
         }
-        assertEquals(3, InicioTelefono.fijados(app).size());
+        assertEquals(4, InicioTelefono.fijados(app).size());
         assertNull(shadowOf(app).getNextStartedActivity());
     }
 

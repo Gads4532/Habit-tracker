@@ -43,9 +43,10 @@ public final class AgendaRapidaActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener cambios = (p, k) -> refrescar();
     private SharedPreferences copia;
     private LinearLayout raiz;
-    private TextView fecha;
+    private TextView titulo, fecha;
     private ListView lista;
-    private Button editar;
+    private Button editar, verTodo;
+    private String filtro;
     private int dia;
     private int plegados = 1 << 4;
     private boolean visible;
@@ -55,6 +56,7 @@ public final class AgendaRapidaActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         copia = getSharedPreferences(AgendaTelefono.CANAL, MODE_PRIVATE);
+        filtro = filtroValido(estado == null ? getIntent().getStringExtra("grupoWidget") : estado.getString("grupoWidget"));
         if (estado != null) {
             dia = estado.getInt("dia");
             plegados = estado.getInt("plegados");
@@ -70,7 +72,16 @@ public final class AgendaRapidaActivity extends Activity {
         raiz.addView(contenido, ancho, LLENO);
 
         LinearLayout cabecera = fila();
-        cabecera.addView(texto("Agenda",28,TEXTO), peso());
+        titulo = texto("",28,TEXTO);
+        ViewCompat.setAccessibilityHeading(titulo,true);
+        cabecera.addView(titulo,peso());
+        verTodo = boton("Ver todo",MENTA,PANEL);
+        verTodo.setContentDescription("Ver toda la agenda");
+        verTodo.setOnClickListener(v -> {
+            filtro = null;
+            elegir(dia);
+        });
+        cabecera.addView(verTodo);
         Button cerrar = boton("Cerrar",SUAVE,FONDO);
         cerrar.setOnClickListener(v -> finish());
         cabecera.addView(cerrar);
@@ -123,14 +134,25 @@ public final class AgendaRapidaActivity extends Activity {
         finish();
     }
 
+    private static String filtroValido(String tipo) {
+        if (tipo == null) return null;
+        switch (tipo) {
+            case "habitos": case "tareas": case "estudio": case "metas": case "sueno": case "elegidas":
+                return tipo;
+            default: return null;
+        }
+    }
+
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        filtro = filtroValido(i.getStringExtra("grupoWidget"));
         elegir(0);
     }
 
     @Override protected void onSaveInstanceState(Bundle estado) {
         estado.putInt("dia",dia);
         estado.putInt("plegados",plegados);
+        estado.putString("grupoWidget",filtro);
         super.onSaveInstanceState(estado);
     }
 
@@ -178,6 +200,9 @@ public final class AgendaRapidaActivity extends Activity {
             return;
         }
 
+        titulo.setTextSize(filtro == null ? 28 : 24);
+        titulo.setText(filtro == null ? "Agenda" : WidgetsAgenda.nombre(filtro));
+        verTodo.setVisibility(filtro == null ? View.GONE : View.VISIBLE);
         Calendar cal = Calendar.getInstance();
         SimpleDateFormat formato = new SimpleDateFormat("EEEE d 'de' MMMM",ES);
         for (int i = 0; i < dias.length; i++) {
@@ -220,10 +245,14 @@ public final class AgendaRapidaActivity extends Activity {
             if (agenda == null) {
                 datos.add("Abre tu agenda para actualizar los días de este teléfono.");
             } else {
+                List<AgendaTelefono.Fila> visibles = filtro == null ? agenda.filas : WidgetsAgenda.filas(agenda,filtro);
+                String cama = "sueno".equals(filtro) ? WidgetsAgenda.horaCama(AgendaRapidaActivity.this) : "";
+                if (!cama.isEmpty()) datos.add("Acostarse · " + cama);
+                else if (filtro != null && visibles.isEmpty()) datos.add("Sin actividades para esta fecha.");
                 String ahora = new SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date());
                 for (int i = 0; i < GRUPOS.length; i++) {
                     cuenta[i] = 0;
-                    for (AgendaTelefono.Fila f : agenda.filas) {
+                    for (AgendaTelefono.Fila f : visibles) {
                         if (grupo(f) != i) continue;
                         if (cuenta[i]++ == 0) datos.add(i);
                         if (destacada == null && i < 3 && (dia > 0 || f.activa() || f.hora.compareTo(ahora) > 0))

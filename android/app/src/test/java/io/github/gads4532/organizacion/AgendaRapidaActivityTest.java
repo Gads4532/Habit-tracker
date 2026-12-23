@@ -55,14 +55,19 @@ public class AgendaRapidaActivityTest {
                     .put(fila("Revisar el proyecto","Trabajo","09:00",false))
                     .put(fila("Caminar por el parque","Hábito","16:00",false))
                     .put(fila("Lectura","Hábito","20:30",false))
-                    .put(fila("Comprar fruta","Tarea","",false))
-                    : new JSONArray().put(fila("Entrega " + i,"Estudio","12:00",false));
+                    .put(fila("Comprar fruta","Tarea","",false).put("grupo","tareas").put("elegida",true))
+                    : new JSONArray().put(fila("Entrega " + i,"Estudio","12:00",false).put("grupo","estudio"))
+                            .put(fila("Enviar carta " + i,"Otro","13:00",false).put("grupo","tareas"));
             datos.put(new JSONObject().put("fecha",fecha).put("filas",filas));
             hoy.add(Calendar.DAY_OF_MONTH,1);
         }
         assertTrue(AgendaTelefono.guardar(app, new JSONObject().put("v",1).put("panel",false)
                 .put("dias",datos).toString()));
         ctl = Robolectric.buildActivity(AgendaRapidaActivity.class).setup();
+        enlazar();
+    }
+
+    private void enlazar() {
         pantalla = ctl.get();
         lista = ReflectionHelpers.getField(pantalla,"lista");
         dias = ReflectionHelpers.getField(pantalla,"dias");
@@ -125,6 +130,73 @@ public class AgendaRapidaActivityTest {
         assertEquals(3,acceso.getIntExtra("diaAgenda",-1));
         assertEquals(1,acceso.getExtras().size());
         assertTrue(pantalla.isFinishing());
+    }
+
+    @Test public void widgetFiltraTodaLaSemanaYVerTodoConservaLaFecha() {
+        ctl.pause().stop().destroy();
+        ctl = Robolectric.buildActivity(AgendaRapidaActivity.class,
+                new Intent(app,AgendaRapidaActivity.class).putExtra("grupoWidget","tareas")).setup();
+        enlazar();
+        TextView titulo = ReflectionHelpers.getField(pantalla,"titulo");
+        assertEquals("Tareas",texto(titulo));
+        assertTrue(contenido().contains("Comprar fruta"));
+        assertFalse(contenido().contains("Caminar"));
+        for (int i = 1; i < dias.length; i++) {
+            dias[i].performClick();
+            assertTrue(contenido().contains("Enviar carta " + i));
+            assertFalse(contenido().contains("Entrega"));
+        }
+        ctl.recreate();
+        enlazar();
+        assertTrue(dias[6].isSelected());
+        assertTrue(contenido().contains("Enviar carta 6"));
+        assertFalse(contenido().contains("Entrega"));
+        Button verTodo = ReflectionHelpers.getField(pantalla,"verTodo");
+        assertTrue(verTodo.isShown());
+        verTodo.performClick();
+        assertFalse(verTodo.isShown());
+        assertTrue(dias[6].isSelected());
+        assertTrue(contenido().contains("Entrega 6"));
+        ctl.recreate();
+        enlazar();
+        assertTrue(contenido().contains("Entrega 6"));
+        assertNull(shadowOf(pantalla).getNextStartedActivity());
+    }
+
+    @Test public void cadaAccesoReemplazaElFiltroInclusoSiAbreLaAgendaCompleta() {
+        TextView titulo = ReflectionHelpers.getField(pantalla,"titulo");
+        pantalla.onNewIntent(new Intent().putExtra("grupoWidget","elegidas"));
+        assertEquals("Mi selección",texto(titulo));
+        assertTrue(contenido().contains("Comprar fruta"));
+        assertFalse(contenido().contains("Lectura"));
+        pantalla.onNewIntent(new Intent().putExtra("grupoWidget","estudio"));
+        assertTrue(contenido().contains("Sin actividades"));
+        dias[1].performClick();
+        assertTrue(contenido().contains("Entrega 1"));
+        assertFalse(contenido().contains("Enviar carta"));
+        for (String acceso : new String[]{null,"agenda","pausa","meditacion","desconocido"}) {
+            pantalla.onNewIntent(new Intent().putExtra("grupoWidget","habitos"));
+            assertEquals("Hábitos",texto(titulo));
+            assertTrue(contenido().contains("Lectura"));
+            assertFalse(contenido().contains("Comprar fruta"));
+            dias[1].performClick();
+            pantalla.onNewIntent(acceso == null ? new Intent() : new Intent().putExtra("grupoWidget",acceso));
+            assertEquals("Agenda",texto(titulo));
+            assertTrue(dias[0].isSelected());
+            assertTrue(contenido().contains("Comprar fruta"));
+        }
+    }
+
+    @Test public void suenoMuestraLaHoraDeAcostarseAunqueNoHayaActividades() {
+        app.getSharedPreferences(AgendaTelefono.CANAL,Application.MODE_PRIVATE)
+                .edit().putString("horaCama","22:25").apply();
+        pantalla.onNewIntent(new Intent().putExtra("grupoWidget","sueno"));
+        assertTrue(contenido().contains("Acostarse · 10:25 PM"));
+        assertFalse(contenido().contains("Sin actividades"));
+        assertFalse(contenido().contains("Comprar fruta"));
+        pantalla.onNewIntent(new Intent().putExtra("grupoWidget","metas"));
+        assertTrue(contenido().contains("Sin actividades"));
+        assertFalse(contenido().contains("Acostarse"));
     }
 
     @Test public void alBloquearYSalirDeCuentaNoQuedanFilasExpuestas() {

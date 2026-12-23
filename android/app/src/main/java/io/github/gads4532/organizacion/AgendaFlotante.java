@@ -37,7 +37,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-/** Ventana pequeña y opcional. Solo contiene datos de la agenda local. */
+/** Ventana opcional con la agenda local o los widgets elegidos en el teléfono. */
 public final class AgendaFlotante extends Service {
     private static final String CANAL = "agenda_flotante";
     private static final String OCULTAR = "io.github.gads4532.organizacion.OCULTAR_FLOTANTE";
@@ -51,6 +51,9 @@ public final class AgendaFlotante extends Service {
     private WindowManager ventanas;
     private WindowManager.LayoutParams posicion;
     private LinearLayout contenido;
+    private TarjetasWidgets tarjetas;
+    private boolean plegado;
+    private int desplazamiento;
     private SharedPreferences agenda;
     private boolean agregado, abierto, escuchando, arrastrando;
     private final Runnable cerrar = () -> dibujar(false);
@@ -81,6 +84,10 @@ public final class AgendaFlotante extends Service {
         barra.viendoSemana = visible;
         if (visible) barra.retirar();
         else barra.dibujar(false);
+    }
+    static void visibilidadApp() {
+        AgendaFlotante barra = actual.get();
+        if (barra != null) barra.dibujar(false);
     }
     static void apagar(Context c) { c.stopService(new Intent(c, AgendaFlotante.class)); }
 
@@ -156,6 +163,10 @@ public final class AgendaFlotante extends Service {
         hilo.removeCallbacks(cerrar);
         hilo.removeCallbacks(actualizar);
         abierto = arrastrando = false;
+        if (tarjetas != null) {
+            tarjetas.parar();
+            tarjetas = null;
+        }
         if (agregado) {
             try { ventanas.removeViewImmediate(contenido); } catch (IllegalArgumentException ignored) {}
             agregado = false;
@@ -187,12 +198,19 @@ public final class AgendaFlotante extends Service {
     private void dibujar(boolean expandir) {
         if (!activo) return;
         if (!Settings.canDrawOverlays(this)) { detener(); return; }
-        if (viendoSemana || bloqueado()) { retirar(); return; }
+        if (viendoSemana || bloqueado() || AvisoReceptor.appVisible) { retirar(); return; }
         hilo.removeCallbacks(cerrar);
         abierto = expandir;
         SharedPreferences p = getSharedPreferences(CANAL,MODE_PRIVATE);
         boolean compacto = p.getBoolean("compacto",false);
-        int w = Math.min(ancho()-dp(20),dp(expandir ? 304 : compacto ? 50 : 242));
+        boolean elegidos = !WidgetsElegidos.leer(this).isEmpty() || !WidgetsExternos.ids(this).isEmpty();
+        boolean mostrar = elegidos && !plegado && !compacto;
+        int w = Math.min(ancho()-dp(20),dp(expandir ? 304 : compacto ? 50 : mostrar ? 306 : elegidos ? 190 : 242));
+        if (tarjetas != null) {
+            desplazamiento = tarjetas.getScrollY();
+            tarjetas.parar();
+            tarjetas = null;
+        }
         if (contenido == null) {
             contenido = new LinearLayout(this) {
                 @Override public boolean onTouchEvent(MotionEvent evento) {
@@ -219,6 +237,10 @@ public final class AgendaFlotante extends Service {
             posicion.y = Math.min(posicion.y,Math.max(0,alto()-dp(370)));
             panel();
             hilo.postDelayed(cerrar,20000);
+        } else if (elegidos) {
+            int limite = Math.max(dp(94), Math.min(alto()*2/5,dp(360)));
+            if (mostrar) posicion.y = Math.min(posicion.y,Math.max(0,alto()-limite-dp(116)));
+            widgets(compacto,mostrar,w,limite);
         } else boton(compacto);
         try {
             if (agregado) ventanas.updateViewLayout(contenido,posicion);
@@ -288,6 +310,12 @@ public final class AgendaFlotante extends Service {
         b.setContentDescription((compacto ? "Agenda de hoy, día " + dia : cab + ". " + titulo)
                 + ". Toca para ver o arrastra para mover.");
         b.setOnClickListener(v -> dibujar(true));
+        moverCon(b);
+        b.setMinHeight(dp(50));
+        contenido.addView(b,-1,LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void moverCon(TextView b) {
         b.setOnTouchListener(new View.OnTouchListener() {
             float x, y;
             int inicialX, inicialY;
@@ -306,7 +334,7 @@ public final class AgendaFlotante extends Service {
                     if (!mover && Math.hypot(dx,dy) < margen) return true;
                     mover = true;
                     posicion.x = Math.max(0,Math.min(ancho()-posicion.width,inicialX+dx));
-                    posicion.y = Math.max(0,Math.min(alto()-dp(76),inicialY+dy));
+                    posicion.y = Math.max(0,Math.min(alto()-contenido.getHeight()-dp(28),inicialY+dy));
                     try { if (agregado) ventanas.updateViewLayout(contenido,posicion); }
                     catch (RuntimeException ex) { detener(); }
                 } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
@@ -323,8 +351,64 @@ public final class AgendaFlotante extends Service {
                 return true;
             }
         });
-        b.setMinHeight(dp(50));
-        contenido.addView(b,-1,LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void widgets(boolean compacto,boolean mostrar,int w,int limite) {
+        contenido.setPadding(0,0,0,0);
+        GradientDrawable base = fondo(FONDO,compacto ? 25 : 18);
+        base.setStroke(dp(1),0xff41605d);
+        contenido.setBackground(base);
+        String noche = AvisoReceptor.enSilencio(this,System.currentTimeMillis())
+                ? "" : cuentaSueno(agenda,Calendar.getInstance());
+        String dia = new SimpleDateFormat("d",ES).format(new Date());
+        String titulo = noche.isEmpty() ? "Mis widgets · " + dia : noche;
+        TextView asa = rotulo(compacto ? dia : titulo,compacto ? 18 : 15,ACENTO);
+        asa.setFocusable(true);
+        asa.setGravity(Gravity.CENTER);
+        asa.setMinHeight(dp(50));
+        asa.setContentDescription(compacto ? "Mostrar mis widgets" : "Toca para abrir el panel o arrastra para mover");
+        moverCon(asa);
+        if (compacto) {
+            asa.setOnClickListener(v -> {
+                getSharedPreferences(CANAL,MODE_PRIVATE).edit().putBoolean("compacto",false).apply();
+                plegado = false;
+                dibujar(false);
+            });
+            contenido.addView(asa,-1,-2);
+            return;
+        }
+        LinearLayout fila = new LinearLayout(this);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
+        fila.setPadding(dp(6),0,dp(6),0);
+        asa.setOnClickListener(v -> {
+            if (!bloqueado()) startActivity(new Intent(this,PanelWidgetsActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        });
+        fila.addView(asa,new LinearLayout.LayoutParams(0,-2,1));
+        TextView plegar = accion(mostrar ? "−" : "+",() -> {
+            plegado = mostrar;
+            dibujar(false);
+        });
+        plegar.setContentDescription(mostrar ? "Plegar widgets" : "Mostrar widgets");
+        fila.addView(plegar,dp(44),dp(44));
+        contenido.addView(fila,-1,-2);
+        if (!mostrar) return;
+        tarjetas = new TarjetasWidgets(this,w-dp(12),limite,false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
+        lp.leftMargin = lp.rightMargin = dp(6);
+        contenido.addView(tarjetas,lp);
+        TarjetasWidgets lista = tarjetas;
+        lista.post(() -> lista.scrollTo(0,desplazamiento));
+        LinearLayout acciones = new LinearLayout(this);
+        acciones.setPadding(dp(6),0,dp(6),dp(6));
+        acciones.addView(accion("Solo fecha",() -> {
+            getSharedPreferences(CANAL,MODE_PRIVATE).edit().putBoolean("compacto",true).apply();
+            dibujar(false);
+        }),new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams lpQuitar = new LinearLayout.LayoutParams(0,-2,1);
+        lpQuitar.leftMargin = dp(6);
+        acciones.addView(accion("Quitar",this::detener),lpQuitar);
+        contenido.addView(acciones);
     }
 
     private TextView accion(String nombre,Runnable tarea) {
