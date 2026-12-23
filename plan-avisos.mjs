@@ -541,7 +541,17 @@ function estudioDe(C, fecha) {
         const i = terminadas.indexOf(b), hora = esSesion(b) && hoy ? hoy[i < 0 ? terminadas.length : i] : '';
         const fila = filas.get(b.id), prevista = hmOk(fila?.h) ? fila.h : '';
         const h = fila?.horaHoy ? prevista : hora || prevista || (hmOk(b.h) ? b.h : '');
-        const ej = Math.max(ejN(b.ej), esSesion(b) ? Math.max(ejN(r.minEjSesion), Math.floor(faltan / n) + Number(Math.max(0, quedan.indexOf(b)) < faltan % n)) : 0);
+        const pos = Math.max(0, quedan.indexOf(b));
+        let sugeridos = Math.floor(faltan / n) + Number(pos < faltan % n);
+        if (r.metaTipo === 'ambas' && faltan >= n) {
+          // Igual que estEjPlan, conserva la pauta mientras se siga el ritmo.
+          const meta = ejN(r.metaEj), total = plan.filter(esSesion).length, inicio = total - n;
+          const alRitmo = total > 0 && Math.round(meta * inicio / total) === usados;
+          const acumulado = i => alRitmo ? Math.round(meta * (inicio + i) / total) : Math.round(faltan * i / n);
+          sugeridos = acumulado(pos + 1) - acumulado(pos);
+        }
+        if (r.minEjSesion > 0 && r.minEjSesion === r.config?.ejDia) sugeridos = r.minEjSesion;
+        const ej = Math.max(ejN(b.ej), esSesion(b) ? Math.max(ejN(r.minEjSesion), sugeridos) : 0);
         const min = r.metaTipo === 'ej' ? 0 : ejN(fila?.minMan ? fila.min : b.min);
         const texto = estTexto(b, materia, temas) || nombre || (ej ? 'Ejercicios' : '');
         if ((!ej && !min) || !texto) continue;
@@ -839,7 +849,9 @@ function candidatos(C, fecha) {
   // Sale solo si faltan 3 o menos (de noche no se presiona), igual que el aviso de la app. Si hoy ya se sabe que no quedó agendado desde la víspera, no sale (hoy no puede contar). Va con el tipo
   // «Hábitos». Sin XP. Con enfoque.metrica = 'xp' (el XP a la vista), no sale. Las vacaciones lo callan como a todo. Solo con la app que ya
   // tiene la regla de agendar en marcha (enfoque.agendaRegla.desde, la pone la app desde 2.25.2): una cuenta que no la abre no lo recibe.
-  if (hayTipo('habitos') && E.metrica !== 'xp' && E.agendaRegla && typeof E.agendaRegla === 'object' && fechaOk(E.agendaRegla.desde)) sueltos.push({ nominal: '20:00', tags: ['racha'], tipo: 'habitos', parte: at => {
+  // Una racha de estudio depende del tiempo registrado por materia. Se mantienen los avisos de cada sesión.
+  const soloEstudio = fechaOk(E.soloEstudio?.desde) && fecha >= E.soloEstudio.desde;
+  if (!soloEstudio && hayTipo('habitos') && E.metrica !== 'xp' && E.agendaRegla && typeof E.agendaRegla === 'object' && fechaOk(E.agendaRegla.desde)) sueltos.push({ nominal: '20:00', tags: ['racha'], tipo: 'habitos', parte: at => {
     if (!tipoOn('habitos', at)) return null;
     const R = E.agendaRegla;
     if (fecha >= R.desde && !vacVuelta(E, fecha)) {

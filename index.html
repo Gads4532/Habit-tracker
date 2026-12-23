@@ -1502,8 +1502,9 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.46.0';
+const APP_VERSION = '2.47.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Símbolos de línea fina, todos en una rejilla de 24×24.
@@ -1560,7 +1561,7 @@ function globalStats() {
   for (let i = 0; i < 3660 && hs.length; i++) {
     const k = dayKey(d);
     if (any(k)) streak++;
-    else if (!(excused(k) || !anySched(k))) break;
+    else if (!(soloEstudioDia(k) || excused(k) || !anySched(k))) break;
     if (!hs.some(h => h.creado <= k)) break;
     d = addDays(d, -1);
   }
@@ -1569,7 +1570,7 @@ function globalStats() {
   for (let i = 0; i < 7; i++) {
     const day = dayKey(addDays(new Date(), -i));
     for (const h of hs) {
-      if (h.creado > day || !isSched(h, day) || (i === 0 && !mark(h, day)) || isJust(h, day)) continue;
+      if (h.creado > day || !isSched(h, day) || (i === 0 && !mark(h, day)) || hbNeutro(h, day)) continue;
       possible++;
       if (isDone(h, day)) ok++;
     }
@@ -2262,6 +2263,16 @@ function normEnfoque(e) {
   e.consPreg = typeof e.consPreg === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.consPreg) ? e.consPreg : '';   // 2.18 (M) · metas a largo plazo (≤ 40): etapas, avances, vínculos y revisiones   // 2.16 (B) · bloques de tiempo (≤ 300, 60 días) y eventos por quitar de Google Calendar (≤ 100)
   e.espiritu = espNorm(e.espiritu);   // 2.15 (V) · Vida espiritual: normas (≤ 40), hechos (120 días), propósitos (60 días), jaculatoria, configurado
   e.estudio = estNorm(e.estudio);   // 2.14 · Estudio: materias, rutas (temas, config, plan, hechos, pendientes) y cfg; defensivo, acotado
+  // Un cliente anterior sustituía la plantilla de 40 por 50 y descartaba ses.
+  // Recuperar solo el caso inequívoco de una ruta de medalla, ya numerada.
+  for (const r of e.estudio.rutas) {
+    if (!r.ses && r.config.minDia === 40 && r.config.bloqueMin === 50 && r.plan.length &&
+        r.plan.every((b,i) => b.min === 40 && b.sn === i + 1) &&
+        e.metas.some(m => m.metrica === 'Medalla de estudio' && m.vinc.some(v => v.tipo === 'ruta' && v.ref === r.id))) {
+      r.config.bloqueMin = 40;
+      r.ses = { L:40, n:r.plan.length, mod:r.cambiado };
+    }
+  }
   // 2.13 (J) · Lo que el cierre dejó para mañana por una identidad sin votos: { id, t, d }; se descarta si ya pasó el día.
   e.idenManana = e.idenManana && typeof e.idenManana === 'object' && typeof e.idenManana.id === 'string' && String(e.idenManana.t || '').trim() && /^\d{4}-\d\d-\d\d$/.test(e.idenManana.d || '') && e.idenManana.d >= hoy
     ? { id: e.idenManana.id.slice(0, 60), t: String(e.idenManana.t).trim().slice(0, 100), d: e.idenManana.d } : null;
@@ -2787,6 +2798,21 @@ function vacFusion(a, b) {
 // 2.26.0 (RA) · La racha manda. raXp(): ¿se ve el XP? Solo con ES.metrica = 'xp' (sin valor, para todos, manda la racha y el XP queda
 // oculto; se sigue calculando por dentro). ES.rachaAv = { roto, libre }: el último aviso visto de cada tipo (la fusión, el más reciente).
 function raXp() { try { const E = state && state.enfoque; return !!E && E.metrica === 'xp'; } catch { return true; } }
+// Preferencia por cuenta. Al volver a la racha general se conserva la fecha de modificación
+// para que un teléfono que sigue con la de estudio no la reactive al sincronizar.
+function raSoloDesde(modo = state.enfoque?.soloEstudio) {
+  const d = modo?.desde;
+  return typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d + 'T12:00Z')) && raCierreDia(d, 0) === d ? d : '';
+}
+function soloEstudioDia(d) {
+  const inicio = state.enfoque?.soloEstudio?.desde;
+  return !!inicio && d >= inicio && d <= today() && !!raSoloDesde();
+}
+function raSoloFusion(a, b) {
+  const ms = x => Number.isSafeInteger(x?.mod) && x.mod > 0 ? x.mod : 0;
+  const q = ms(a) >= ms(b) ? a : b;
+  return { desde: raSoloDesde(q || {}), mod: ms(q) };
+}
 function raAvFusion(a, b) {
   const ok = v => v && typeof v === 'object' && !Array.isArray(v), dia = d => /^\d{4}-\d\d-\d\d$/.test(d || ''), A = ok(a) ? a : {}, B = ok(b) ? b : {}, o = {};
   for (const k of ['roto', 'libre']) { const v = [A[k], B[k]].filter(dia).sort().pop(); if (v) o[k] = v; }
@@ -2807,6 +2833,8 @@ function raIaSistema(s) {
     .replace(/^- El XP informa, no paga:[^\n]*$/m, '- No prometas premios ni puntos en tus sugerencias ni los uses para convencer.')
     .replace('sin imperativos ni XP', 'sin imperativos ni premios').replace('ni restan XP', 'ni restan nada')
     .replace(/^[^\n]*\bXP\b[^\n]*\n?/gm, '');
+  if (raSoloDesde()) return s + RA_IA.replace(/^- La racha:.*\n- La consistencia:.*/m,
+    '- La racha es de estudio. Solo cuentan los días con minutos programados desde que se activó. Para sumar un día hay que cumplir el tiempo de cada materia con los minutos registrados ese día. Las vacaciones y los días sin sesiones son neutros. La consistencia se mide sobre los días de estudio.');
   return s + RA_IA;
 }
 // ES.rachaCierre = { d0, s }: el veredicto de cada día cerrado (s[i] es el día d0 + i: 'o' cuenta, 'v' vacaciones, 'f' no cumplió, '_' sin
@@ -2912,6 +2940,7 @@ function mergeStates(a, b) {
     ...(eN.agendaRegla || eO.agendaRegla ? { agendaRegla: adReglaFusion(eN.agendaRegla, eO.agendaRegla) } : {}),   // 2.25.2 (D) · día libre y lo restado
     ...(eN.vacaciones || eO.vacaciones ? { vacaciones: vacFusion(eN.vacaciones, eO.vacaciones) } : {}),   // 2.25.3 (VAC) · modo vacaciones
     ...(eN.rachaAv || eO.rachaAv ? { rachaAv: raAvFusion(eN.rachaAv, eO.rachaAv) } : {}),   // 2.26.0 (RA) · avisos de la racha vistos
+    ...(eN.soloEstudio || eO.soloEstudio ? { soloEstudio: raSoloFusion(eN.soloEstudio, eO.soloEstudio) } : {}),
     ...(eN.rachaCierre || eO.rachaCierre ? { rachaCierre: raCierreFusion(eN.rachaCierre, eO.rachaCierre) } : {}),   // 2.26.0 (RA) · los días cerrados
     ...(eN.ntAuto || eO.ntAuto ? { ntAuto: ntaFusion(eN.ntAuto, eO.ntAuto) } : {}),   // 2.25.1 (A) · lo enviado a Notion solo
     categoriasAgenda: fusionCategoriasAgenda(eN.categoriasAgenda,eO.categoriasAgenda),
@@ -3375,6 +3404,8 @@ const isJust = (h, day) => mark(h, day) === 'just' || (!isDone(h, day) && (h2Pro
 const JUST_PER_MONTH = 2;
 const justUsed = (h, month) => Object.keys(state.log[h.id] || {}).filter(d => d.startsWith(month) && mark(h, d) === 'just').length;
 
+// El modo de estudio solo cambia el cálculo. El hábito sigue disponible y cualquier marca real cuenta.
+function hbNeutro(h, d) { return isJust(h, d) || (!isDone(h, d) && soloEstudioDia(d)); }
 function stats(h) {
   const t = today();
   const creado = hbDiaOk(h.creado) ? h.creado : t;
@@ -3386,7 +3417,7 @@ function stats(h) {
   let missed = 0;
   for (let d = new Date(inicio + 'T12:00'); dayKey(d) < t; d = addDays(d, 1)) {
     const k = dayKey(d);
-    if (isSched(h, k) && !isDone(h, k) && !isJust(h, k)) missed++;
+    if (isSched(h, k) && !isDone(h, k) && !hbNeutro(h, k)) missed++;
   }
   // Racha: cuenta hacia atrás desde hoy; si hoy aún no está, desde ayer. Los días que no tocan no la rompen.
   let streak = 0, d = new Date();
@@ -3394,14 +3425,14 @@ function stats(h) {
   while (dayKey(d) >= inicio) {
     const k = dayKey(d);
     if (isDone(h, k) && mpVigente(h, k)) streak++;
-    else if (!(isJust(h, k) || !isSched(h, k))) break;
+    else if (!(hbNeutro(h, k) || !isSched(h, k))) break;
     d = addDays(d, -1);
   }
   // Ayer: el último día que tocaba antes de hoy.
   let yd = addDays(new Date(), -1);
   while (dayKey(yd) >= inicio && !isSched(h, dayKey(yd))) yd = addDays(yd, -1);
   const yesterday = dayKey(yd);
-  const missedYesterday = inicio <= yesterday && isSched(h, yesterday) && !isDone(h, yesterday) && !isJust(h, yesterday);
+  const missedYesterday = inicio <= yesterday && isSched(h, yesterday) && !isDone(h, yesterday) && !hbNeutro(h, yesterday);
   if (hbSemN(h)) return { age, done, streak: hbSemRacha(h), missedYesterday: false, yesterday, semanas: true };   // 2.22.5 (W) · racha en semanas
   return { age, done, streak, missedYesterday, yesterday };
 }
@@ -4377,7 +4408,7 @@ function hbUltimos(h, n) {
   const t = today(), out = [];
   for (let d = new Date(), i = 0; i < 800 && out.length < n && dayKey(d) >= h.creado; d = addDays(d, -1), i++) {
     const k = dayKey(d);
-    if (!isSched(h, k) || isJust(h, k) || (k === t && !isDone(h, k))) continue;
+    if (!isSched(h, k) || hbNeutro(h, k) || (k === t && !isDone(h, k))) continue;
     out.push(isDone(h, k));
   }
   return out;
@@ -4478,7 +4509,7 @@ const h2Tu = t => String(t || '').replace(/(^|[^\p{L}])(estoy|tengo|me|mi|mis|co
 // Días que tocaban en los últimos «dias» días del calendario (hoy solo si ya está hecho; justificados y protegidos no cuentan).
 function h2Ventana(h, dias) {
   const t = today(), out = [];
-  for (let i = 0; i < dias; i++) { const k = h2K(-i); if (k < h.creado) break; if (!isSched(h, k) || isJust(h, k) || (k === t && !isDone(h, k))) continue; out.push(isDone(h, k)); }
+  for (let i = 0; i < dias; i++) { const k = h2K(-i); if (k < h.creado) break; if (!isSched(h, k) || hbNeutro(h, k) || (k === t && !isDone(h, k))) continue; out.push(isDone(h, k)); }
   return out;
 }
 
@@ -4608,7 +4639,7 @@ const h2BajadaActiva = (h, t = today()) => !!(h.bajada && h2Valida(h.bajada.desd
 const h2Revision = h => { const b = h.bajada, t = today(); return !!(b && h2Valida(b.hasta) && !b.revisada && t > b.hasta && daysBetween(b.hasta, t) <= 7); };
 function h2Pesa(h) {
   if (h.rutina) return null; const t = today(); let n = 0, m = 0;
-  for (let i = 0; i < 800 && m < 7; i++) { const k = h2K(-i); if (k < h.creado) break; if (!isSched(h, k) || (k === t && !isDone(h, k))) continue; m++; if (!isDone(h, k) && !isJust(h, k)) n++; }
+  for (let i = 0; i < 800 && m < 7; i++) { const k = h2K(-i); if (k < h.creado) break; if (!isSched(h, k) || ((k === t || soloEstudioDia(k)) && !isDone(h, k))) continue; m++; if (!isDone(h, k) && !isJust(h, k)) n++; }
   return n >= 3 ? { n, m } : null;
 }
 function h2PesandoOk(h) { return !h.rutina && mpVigente(h, today()) && !h2BajadaActiva(h) && !h2Revision(h) && !(h2Valida(h.pesandoVisto) && daysBetween(h.pesandoVisto, today()) < 14) && !!h2Pesa(h); }
@@ -4639,7 +4670,7 @@ function h2PesandoSheet(h, manual = false) {
 // Lo que salió durante la bajada, sobre los días que tocaban (sin justificados ni protegidos).
 function h2BajadaCuenta(h) {
   const b = h.bajada; let n = 0, m = 0;
-  for (let k = b.desde, i = 0; k <= b.hasta && i < 31; k = h2Sig(k), i++) { if (k < h.creado || !isSched(h, k) || isJust(h, k)) continue; m++; if (isDone(h, k)) n++; }
+  for (let k = b.desde, i = 0; k <= b.hasta && i < 31; k = h2Sig(k), i++) { if (k < h.creado || !isSched(h, k) || hbNeutro(h, k)) continue; m++; if (isDone(h, k)) n++; }
   return { n, m };
 }
 // Un escalón intermedio: un cuarto del hábito de antes (en múltiplos de 5 desde 20).
@@ -5515,12 +5546,12 @@ function estNorm(x) {
   const A = v => Array.isArray(v) ? v : [];
   const ID = (v, n = 40) => String(v || crypto.randomUUID()).slice(0, n);
   const SID = (v, n = 60) => typeof v === 'string' ? v.slice(0, n) : '';
-  const TIPOS = ['estudio', 'practica', 'repaso', 'simulacro', 'ligero'], VISP = ['ligero', 'normal', 'libre'], BLQ = [25, 50, 90];
+  const TIPOS = ['estudio', 'practica', 'repaso', 'simulacro', 'ligero'], VISP = ['ligero', 'normal', 'libre'];
   let CO = null; try { CO = Array.isArray(COLORS) ? COLORS : null; } catch {}
   const color = v => typeof v === 'string' && v && (CO ? CO.includes(v) : /^#[0-9a-f]{6}$/i.test(v)) ? v : '';
   x = O(x);
   const c0 = O(x.cfg);
-  const cfg = { minDia: N(c0.minDia, 90, 15, 480), horaPref: H(c0.horaPref) || '17:00', bloqueMin: BLQ.includes(+c0.bloqueMin) ? +c0.bloqueMin : 50, ejDia: N(c0.ejDia, 0, 0, 200),
+  const cfg = { minDia: N(c0.minDia, 90, 15, 480), horaPref: H(c0.horaPref) || '17:00', bloqueMin: EST_BLOQUES_MIN.includes(+c0.bloqueMin) ? +c0.bloqueMin : 50, ejDia: N(c0.ejDia, 0, 0, 200),
     vispera: VISP.includes(c0.vispera) ? c0.vispera : 'ligero', repasos: typeof c0.repasos === 'boolean' ? c0.repasos : true,
     descanso: [...new Set(A(c0.descanso).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b) };
   const materias = A(x.materias).filter(m => m && typeof m === 'object').map(m => ({ id: ID(m.id), nombre: S(m.nombre, 40), color: color(m.color), iden: SID(m.iden), habito: SID(m.habito), creado: Z(m.creado), archivada: !!m.archivada })).filter(m => m.nombre).slice(0, 20);
@@ -5551,7 +5582,7 @@ function estNorm(x) {
     const gv = Object.entries(O(r.gcal)).slice(0, 1500).filter(([k, v]) => typeof v === 'string' && v), gx = new Set(gv.filter(([k]) => k.startsWith('ev:')).map(([k]) => k.slice(3))), gb = ([k, v]) => k.startsWith('ev:') && v[0] === '-';
     const gcal = {}; for (const [k, v] of [...gv.filter(e => !gb(e) && (e[0].startsWith('ev:') || !gx.has(e[1].split('|')[0]))), ...gv.filter(gb).sort((x, y) => x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : x[0] < y[0] ? -1 : 1).slice(0, 200)].slice(0, 700)) gcal[k.slice(0, 80)] = v.slice(0, 120);
     return { id: ID(r.id), area: S(r.area, 20) || 'estudio', materia: SID(r.materia), nombre: S(r.nombre, 80), tipo: r.tipo === 'examen' ? 'examen' : 'examen', fecha: F(r.fecha), hora: H(r.hora), examenMin: N(r.examenMin,60,1,720), lugar: S(r.lugar, 60), temas,
-      config: { diasAntes: N(c.diasAntes, 14, 1, 60), minDia: N(c.minDia, cfg.minDia, 15, 480), porDia, horaPref: H(c.horaPref) || cfg.horaPref, bloqueMin: BLQ.includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia: N(c.ejDia, 0, 0, 200), unidadEj: SID(c.unidadEj).trim(), vispera: VISP.includes(c.vispera) ? c.vispera : cfg.vispera, repasos: typeof c.repasos === 'boolean' ? c.repasos : cfg.repasos },
+      config: { diasAntes: N(c.diasAntes, 14, 1, 60), minDia: N(c.minDia, cfg.minDia, 15, 480), porDia, horaPref: H(c.horaPref) || cfg.horaPref, bloqueMin: EST_BLOQUES_MIN.includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia: N(c.ejDia, 0, 0, 200), unidadEj: SID(c.unidadEj).trim(), vispera: VISP.includes(c.vispera) ? c.vispera : cfg.vispera, repasos: typeof c.repasos === 'boolean' ? c.repasos : cfg.repasos },
       plan, hechos, deshechos, pendientes,
       sesiones: A(r.sesiones).filter(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && F(x.d) && (Z(x.min, 1440) > 0 || Z(x.ej, 10000) > 0)).map(x => ({ id: x.id.slice(0, 40), d: F(x.d), min: Z(x.min, 1440), ej: Z(x.ej, 10000), tema: typeof x.tema === 'string' && temaIds.has(x.tema) ? x.tema : '', en: Z(x.en), mod: Z(x.mod) })).filter((x, i, L) => L.findIndex(y => y.id === x.id) === i).slice(-300),   // 2.21.7 (E) · estudio anotado aparte
       iden: SID(r.iden), obj: SID(r.obj), habito: SID(r.habito), notion, gcal,
@@ -5562,7 +5593,7 @@ function estNorm(x) {
       ...(() => { const f = estFechasN(r.fechas); return f ? { fechas: f } : {}; })(), ...(r.inicio && typeof r.inicio === 'object' && F(r.inicio.d) ? { inicio: { d: F(r.inicio.d), mod: Z(r.inicio.mod) } } : {}),   // 2.22.3 (I) · el día en que empieza ...(typeof r.fechasH === 'string' && r.fechasH ? { fechasH: r.fechasH.slice(0, 24) } : {}),   // 2.21.8 (K) · cambios por fecha y la huella del plan
       ...(Z(r.minEjSesionMod) || Z(r.minEjSesion) ? { minEjSesion: Z(r.minEjSesion, 10000), minEjSesionMod: Z(r.minEjSesionMod) } : {}),
       ...(['horas', 'ej', 'ambas'].includes(r.metaTipo) ? { metaTipo: r.metaTipo, metaEj: Z(r.metaEj, 100000), metaEjMod: Z(r.metaEjMod), ...(Z(r.metaHAnt, 18000) > 0 ? { metaHAnt: Z(r.metaHAnt, 18000) } : {}) } : {}),   // 2.22.6 (E) · la meta: horas, ejercicios o las dos
-      ...(r.ses && typeof r.ses === 'object' && Z(r.ses.n, 2000) > 0 && BLQ.includes(+r.ses.L) ? { ses: { n: Z(r.ses.n, 2000), L: +r.ses.L, ...(Z(r.ses.h, 18000) ? { h: Z(r.ses.h, 18000) } : {}), mod: Z(r.ses.mod), ...(r.ses.sucio === true ? { sucio: true } : {}) } } : {}),   // 2.22.5 (R) · sesiones
+      ...(r.ses && typeof r.ses === 'object' && Z(r.ses.n, 2000) > 0 && EST_BLOQUES_MIN.includes(+r.ses.L) ? { ses: { n: Z(r.ses.n, 2000), L: +r.ses.L, ...(Z(r.ses.h, 18000) ? { h: Z(r.ses.h, 18000) } : {}), mod: Z(r.ses.mod), ...(r.ses.sucio === true ? { sucio: true } : {}) } } : {}),   // 2.22.5 (R) · sesiones
       turnos: estTurnosNorm(r.turnos),
       ...(() => { const o = O(r.sesFuera), q = {}; for (const [k, v] of Object.entries(o).slice(0, 60)) { const f = F(k); if (f && Array.isArray(v)) { const ids = v.filter(x => typeof x === 'string' && x).map(x => x.slice(0, 80)).slice(0, 30); if (ids.length) q[f] = [...new Set(ids)]; } } return Object.keys(q).length ? { sesFuera: q } : {}; })(),   // 2.22.5 (R) · lo dejado fuera de su día
       ...(r.archivada && r.terminada && typeof r.terminada === 'object' && Z(r.terminada.en) ? { terminada: { en: Z(r.terminada.en) } } : {}) };   // 2.20.1 (T)
@@ -6829,6 +6860,7 @@ function dayStatus(h, day) {
   if (m === 'min') return 'half';
   if (m === 'just') return 'just';
   if (day === t) return 'pending';
+  if (soloEstudioDia(day)) return 'estudio';
   return 'miss';
 }
 
@@ -6853,7 +6885,7 @@ function renderCal() {
     const st = dayStatus(h, day);
     if (st in counts) counts[st]++;
     const tarde = hbTardeNota(h, day);   // 2.22.5 (H) · hecho después: un punto, y al tocarlo, cuándo se agregó
-    const tappable = st === 'miss' || st === 'just' || (st === 'pending') || !!tarde;
+    const tappable = st === 'miss' || st === 'just' || st === 'pending' || !!tarde || (st === 'estudio' && hbDiaPuede(day) && hbAplica(h, day));
     cells += `<button class="day ${st}${day === today() ? ' today' : ''}" data-day="${day}" style="--i:${n}"
       ${tappable ? '' : 'disabled'} aria-label="${longDate(day)}${tarde ? ', ' + tarde.toLowerCase() : ''}">${n}${tarde ? '<i class="hb-cal-t" aria-hidden="true"></i>' : ''}</button>`;
   }
@@ -6886,6 +6918,7 @@ $('#view-cal').addEventListener('click', e => {
   if (b.dataset.estdia) { estCalDia(b.dataset.estdia); return; }   // 2.14 (X)
   if (b.dataset.day) {
     const h = state.habits.find(x => x.id === calHabit), day = b.dataset.day;
+    if (dayStatus(h, day) === 'estudio') { hbVerDia(day); return; }
     if (isDone(h, day) && hbTardeNota(h, day)) {   // 2.22.5 (H)
       showMsg(`<h2>Día hecho</h2>
         <p class="meta">${esc(h.nombre)} · ${longDate(day)}</p>
@@ -7005,7 +7038,7 @@ function pintarPrioridades(editar, mensaje = '') {
     (panel.querySelector(destino) || panel.querySelector(`[data-quitar="${subir || bajar}"]`))?.focus();
   };
 }
-function renderAll() { window.agRefrescarSelectorTareas?.(); if (view === 'prioridades') pintarPrioridades(); try { window.estFechasSync?.(); } catch {} render(); if (view === 'inicio') window.renderInicio?.(); if (view === 'identidad') window.renderIdentidad?.(); if (view === 'metas') window.renderMetas?.(); if (view === 'espiritu') window.renderEspiritu?.(); if (view === 'enfoque') window.renderEnfoque?.(); if (view === 'ia') window.renderIA?.(); if (agEnVista()) window.renderAgendaTab?.(); if (view === 'bloques') window.renderBloques?.(); if (view === 'estudio') window.renderEstudio?.(); if (view === 'journal') window.renderJournal?.(); if (view === 'emociones') window.renderEmociones?.(); if (view === 'libro') window.renderLibro?.(); if (view === 'pizarra') window.renderPizarras?.(); if (view === 'bienestar') window.renderBienestar?.(); if (view === 'cal') renderCal(); if (view === 'tareas') renderTareas(); if (view === 'analisis') renderAnalisis(); }
+function renderAll() { window.agRefrescarSelectorTareas?.(); if (view === 'prioridades') pintarPrioridades(); try { window.estFechasSync?.(); window.medallasRevisar?.(); } catch {} render(); if (view === 'inicio') window.renderInicio?.(); if (view === 'identidad') window.renderIdentidad?.(); if (view === 'metas') window.renderMetas?.(); if (view === 'espiritu') window.renderEspiritu?.(); if (view === 'enfoque') window.renderEnfoque?.(); if (view === 'ia') window.renderIA?.(); if (agEnVista()) window.renderAgendaTab?.(); if (view === 'bloques') window.renderBloques?.(); if (view === 'estudio') window.renderEstudio?.(); if (view === 'journal') window.renderJournal?.(); if (view === 'emociones') window.renderEmociones?.(); if (view === 'libro') window.renderLibro?.(); if (view === 'pizarra') window.renderPizarras?.(); if (view === 'bienestar') window.renderBienestar?.(); if (view === 'cal') renderCal(); if (view === 'tareas') renderTareas(); if (view === 'analisis') renderAnalisis(); }
 
 // ---------- Tareas: listas ilimitadas, una tarea por línea, completadas aparte.
 let tareasShowDone = false, justDoneTask = null, newTaskId = null, undoneTask = null, cleanJust = false;
@@ -8296,7 +8329,8 @@ function anaDays(h, from) {
     if (!isSched(h, k) && !mark(h, k)) continue;
     const m = mark(h, k);
     if (k === t && !m) continue;
-    out.push({ day: k, st: isDone(h, k) ? 'done' : isJust(h, k) ? 'just' : 'miss' });
+    const st = isDone(h, k) ? 'done' : isJust(h, k) ? 'just' : 'miss';
+    if (st !== 'miss' || !soloEstudioDia(k)) out.push({ day: k, st });
   }
   return out;
 }
@@ -8307,7 +8341,7 @@ function bestStreak(h) {
   for (let d = new Date(h.creado + 'T12:00'); dayKey(d) <= today(); d = addDays(d, 1)) {
     const k = dayKey(d);
     if (isDone(h, k)) { cur++; best = Math.max(best, cur); }
-    else if (isSched(h, k) && !isJust(h, k) && k !== today()) cur = 0;
+    else if (isSched(h, k) && !hbNeutro(h, k) && k !== today()) cur = 0;
   }
   return best;
 }
@@ -8367,7 +8401,7 @@ function renderAnalisis() {
   const selD = sel.filter(h => !hbSemN(h)), bestSem = !selD.length && sel.length > 0;   // 2.22.5 (W) · días y semanas no se mezclan
   const best = Math.max(0, ...(bestSem ? sel : selD).map(bestStreak));
   const votes = sel.reduce((n, h) => n + stats(h).done, 0);
-  const vueltas = sel.reduce((n, h) => { let prev = null, c = 0; for (let d = new Date(Math.max(Date.parse(h.creado + 'T12:00'), Date.parse((from === '0000-00-00' ? h.creado : from) + 'T12:00'))); dayKey(d) <= today(); d = addDays(d, 1)) { const k = dayKey(d); if (!isSched(h, k)) continue; if (prev && !isDone(h, prev) && !isJust(h, prev) && isDone(h, k)) c++; prev = k; } return n + c; }, 0);
+  const vueltas = sel.reduce((n, h) => { let prev = null, c = 0; for (let d = new Date(Math.max(Date.parse(h.creado + 'T12:00'), Date.parse((from === '0000-00-00' ? h.creado : from) + 'T12:00'))); dayKey(d) <= today(); d = addDays(d, 1)) { const k = dayKey(d); if (!isSched(h, k)) continue; if (prev && !isDone(h, prev) && !hbNeutro(h, prev) && isDone(h, k)) c++; prev = k; } return n + c; }, 0);
 
   // Semana a semana (lunes a domingo).
   const weeks = new Map();
@@ -8694,6 +8728,8 @@ const ENFOQUE_CSS = `
   #act-vista .act-resumen { display:grid; grid-template-columns:fit-content(58%) minmax(0,1fr); gap:5px 10px; align-items:baseline; font-size:.9rem; }
   #act-vista .act-hora { font-size:.78rem; font-variant-numeric:tabular-nums; }
   #act-vista .act-nombre { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #act-vista .act-estudio {white-space:normal;overflow-wrap:anywhere}
+  #act-vista .act-estudio .ag-carga-est {display:block;font-size:.85rem;color:var(--muted)}
   #act-vista .act-nota { grid-column:1 / -1; color:var(--muted); font-size:.84rem; }
   .hb-dia-editar.link {font-size:.87rem;min-height:44px;color:var(--text);text-decoration:underline;text-underline-offset:3px;}
   :host { display: block; font: 16px/1.5 var(--font); color: var(--text);
@@ -18009,6 +18045,10 @@ agStyle.textContent += `
   .ag-est:has(.ag-jornada) > .t {grid-column:3/-1;grid-row:1;min-width:0;width:100%}
   .ag-est:has(.ag-jornada) .rel-t > div:first-child {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;white-space:normal}
   .ag-est .ag-tema {overflow-wrap:anywhere;flex:1 1 7em}
+  .ag-carga-est {display:block;margin:3px 0;font-size:.9rem;font-weight:550;line-height:1.35;color:color-mix(in srgb,var(--text) 82%,var(--bg));overflow-wrap:anywhere;text-wrap:balance}
+  .ag-esencial #ag-tablero-hoy .ag-franja .ag-it.ag-est:not(.ag-ab,.ag-ver-controles) > .t .ag-jornada {
+    display:block; text-align:start; font-weight:450; line-height:1.35; margin:0;
+  }
   .ag-est .ag-jornada {font-size:.82rem;text-align:right;color:var(--muted);white-space:normal;margin-inline-start:auto}
   .ag-est .ag-avance {display:block;color:var(--text);font-size:.78rem;font-variant-numeric:tabular-nums}
   .ag-lista .ag-it.ag-est:has(.ag-jornada) > .ag-rk {grid-column:1;grid-row:1;display:inline-grid;place-items:center}
@@ -18477,6 +18517,13 @@ agStyle.textContent += `
 // distinguen aunque el título se corte. Lo demás, su texto tal cual.
 function agJornada(it, fecha = today()) {
   return it.tipo === 'estudio' ? window.est?.jornadaInfo(it.ref, fecha) || '' : '';
+}
+// Duración y cantidad en una sola línea, incluso en la lista compacta.
+function agNombreJornada(nombre, it, jornada, habito) {
+  const minutos = agMinNombre(it);
+  if (!jornada) return nombreConDuracionHtml(nombre, minutos, habito);
+  const datos = [jornada.carga, minutos && fmtMin(minutos)].filter(Boolean);
+  return nombreConDuracionHtml(nombre, 0) + (datos.length ? `<span class="ag-carga-est">${esc(datos.join(' · '))}</span>` : '');
 }
 function agJornadaHtml(jornada) {
   if (!jornada) return '';
@@ -19491,6 +19538,67 @@ function agListaSimple(pest, hechas, total, previa) {
   }
 }
 
+// Cada sesión se registra en su fila de Agenda. El resumen sigue visible cuando
+// la lista compacta oculta lo completado y nunca crea tareas o premios adicionales.
+function agEstudioHtml(d, items) {
+  const partes = [];
+  for (const it of items) {
+    if (it?.tipo !== 'estudio' || !it.ref || agEnPausa(it, d)) continue;
+    const r = estRutaDeBloque(it.ref, true);
+    if (!r || !medallaDe(r)) continue;
+    const info = medallaInfo(r), j = agJornada(it, d);
+    if (!info || !j) continue;
+    const inicio = minutosReloj(it.h), min = agMinDe(it);
+    partes.push({ it, r, info, j, inicio, min, fin: inicio + min });
+  }
+  if (!partes.length) return '';
+  partes.sort((a,b) => (a.it.h || '99:99').localeCompare(b.it.h || '99:99'));
+  const filas = partes.map(({it,r,info,j,inicio,min}, i) => {
+    const anterior = partes[i-1], pausa = anterior && inicio - anterior.fin;
+    const libre = pausa > 0 && pausa <= 60 && !items.some(x => {
+      if (!x || x === it || x === anterior.it) return false;
+      const h = minutosReloj(x.h);
+      return h < inicio && h + agMinDe(x) > anterior.fin;
+    });
+    const intermedio = libre ? `<div class="ae-pausa"><span>Descanso · ${fmtMin(pausa)}</span>
+      <span>${esc(textoIntervalo(horaFinBloque(anterior.it.h, anterior.min), pausa))}</span></div>` : '';
+    const registro = r.hechos[it.ref], duracion = textoIntervalo(it.h, min) || 'Sin hora';
+    const unidad = info.unidad === 'documentos de ejercicios' ? 'documentos' : info.unidad;
+    const carga = [fmtMin(min),j.carga].filter(Boolean).join(' · ');
+    const progreso = `${fmtMin(info.min)} de ${fmtMin(info.objetivoMin)} · ${info.cantidad}/${info.objetivoCantidad} ${unidad}`;
+    return intermedio + `<button type="button" class="ae-sesion" data-ae-ruta="${esc(r.id)}">
+      ${medallaInsignia(info.variante,info.ganada,true)}
+      <span class="ae-info">
+        <span class="ae-linea"><strong>${esc(info.nombre)}</strong><span>Sesión ${j.numero}/${j.total}</span></span>
+        <span class="ae-horas">${esc(duracion)}</span>
+        <span class="ae-carga">${esc(carga)}</span>
+        ${registro ? `<span class="ae-anotado">Registrado · ${esc(fmtMin(registro.min))} · ${esc(euEjT(registro.ej || 0,r))}</span>` : ''}
+        <span class="ae-meta">${info.ganada ? 'Medalla conseguida' : 'Medalla'} · ${esc(progreso)}</span>
+      </span></button>`;
+  }).join('');
+  return `<section class="ae-plan" aria-label="Sesiones de estudio">
+    <div class="ae-linea ae-cab"><strong>Estudio</strong><span>${partes.length} ${partes.length === 1 ? 'sesión' : 'sesiones'} · ${esc(fmtMin(partes.reduce((n,x)=>n+x.min,0)))}</span></div>
+    ${filas}</section>`;
+}
+agW.addEventListener('click', e => {
+  const b = e.target.closest('[data-ae-ruta]');
+  if (b) estAPI.abrir(b.dataset.aeRuta);
+});
+agStyle.textContent += `
+  .ae-plan { margin:12px 0 16px; border:1px solid var(--line); border-radius:17px; overflow:hidden; background:var(--card); }
+  .ae-plan .ae-linea,.ae-plan .ae-pausa { display:flex; flex-wrap:wrap; gap:3px 8px; align-items:baseline; justify-content:space-between; }
+  .ae-plan .ae-cab { padding:12px 14px 0; font-size:1rem; }
+  .ae-plan .ae-linea > span,.ae-plan .ae-meta { font-size:.8rem; color:color-mix(in srgb,var(--text) 73%,var(--bg)); }
+  .ae-plan .ae-sesion { display:flex; width:100%; align-items:center; gap:12px; padding:13px 14px; text-align:left; color:var(--text); font:inherit; line-height:1.35; border:0; border-radius:0; background:transparent; }
+  .ae-plan .ae-sesion:focus-visible { outline:2px solid currentColor; outline-offset:-3px; border-radius:10px; }
+  .ae-plan .ae-sesion:hover { background:var(--soft) }
+  .ae-plan .ae-sesion svg { width:48px !important; height:auto !important; flex:0 0 48px !important; }
+  .ae-plan .ae-info { display:grid; flex:1; min-width:0; gap:3px; overflow-wrap:anywhere; }
+  .ae-plan .ae-horas,.ae-plan .ae-carga { font-size:.91rem; font-variant-numeric:tabular-nums; }
+  .ae-plan .ae-anotado { font-size:.85rem; color:var(--green); }
+  .ae-plan .ae-pausa { padding:9px 14px; background:var(--soft); font-weight:550; font-size:.84rem; }
+`;
+
 function renderAg() {
   if (!agW || agW.querySelector('.ag-lista [data-arr-visual="1"], .ag-lista[data-arr-visual="1"]')) return;
   if (agcArr && Date.now() - agcArrT < 20000) { agcPend = true; return; }   // 2.21 (K) · en medio de un arrastre del calendario: al soltar
@@ -19546,7 +19654,7 @@ function renderAg() {
     const habito = it.tipo === 'habito' ? agFuente(it) : null;
     const mas = [Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div ${agColorFila(it)} class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
-      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${nombreConDuracionHtml(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), agMinNombre(it), habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
+      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${agNombreJornada(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), it, jornada, habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
       ${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${iniV || agcOn ? agTagHtml(it, cadM, tardeIt) : agHorarioFila(it)}${!iniV && !agcOn ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a"><button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
@@ -19582,7 +19690,7 @@ function renderAg() {
     ${simple || its.length ? `<div class="ag-av"><div class="ag-av-m"><div class="meter"><span>${iniV ? 'Iniciativas de hoy' : org0 ? 'Día organizado' : 'Agenda de hoy'}</span><b class="${U0.n && hechas === U0.n ? 'green' : ''}">${hechas} de ${U0.n} hechas${raXp() ? ` · ${xpHoy()} XP hoy` : ''}</b></div><div class="meter-bar"><i style="width:${U0.n ? hechas / U0.n * 100 : 0}%"></i></div></div>
       <button class="link" id="ag-add" aria-label="Añadir a la agenda">+ Añadir</button>${!iniV && (its.length || agRutinasEditables().length) ? agEditarHorasBoton() : ''}${agMenuHtml(org0, its, hayAyer, simple)}</div>${its.length && (pest === 'todo' || pest.length === 1) ? cadDiaHtml(pest === 'todo' ? pest : pest[0]) : ''}`
     : `${org0 ? '<p class="note ag-libre">Tu agenda de hoy está libre. Tus hábitos siguen en Hábitos.</p><div class="actions ag-libre-a" style="justify-content:flex-start;margin:0 0 6px"><button class="link" id="ag-libre-org">Organizar mi día</button><button class="link" data-goview="hoy">Ver mis hábitos</button><button class="link" id="ag-add">Añadir una cosa</button></div>' : '<div class="actions" style="justify-content:flex-start;margin:0 0 6px"><button class="link" id="ag-add">Añadir una cosa</button></div>'}${!iniV && agRutinasEditables().length ? agEditarHorasBoton() : ''}${agMenuHtml(org0, its, hayAyer, simple)}`}</div>
-    ${iniV ? '' : agEnlacesDia() + agConsHoyHtml()}
+    ${iniV ? '' : agEnlacesDia() + agConsHoyHtml() + agEstudioHtml(today(), items)}
     ${agcOn ? agcAgendaHtml(vis, cadM, org0, pestHtml, pest, extras) : `<div class="ag-lista">${pestHtml}${!iniV && Array.isArray(pest) && !pest.length ? '<p class="meta">Elige al menos un filtro para ver actividades. <button class="link" data-ag-ver-todo>Mostrar todo</button></p>' : ''}
     ${!iniV ? `<div class="ag-tablero" id="ag-tablero-hoy" tabindex="-1" role="region" aria-label="Actividades de hoy">${tramos()}</div>${pTodo && org0 && its.length && !sinPendientes ? nowL() : ''}` : `${filas.length ? `<div class="rows ag-rows-h">${filas.join('')}</div>` : ''}
     ${sinH.filter(visE).some(pendE) ? `<h3 style="margin-top:${filas.length ? 20 : 0}px">Sin hora</h3><div class="rows ag-rows-s">${sinH.filter(visE).filter(pendE).map(filaE).join('')}</div>${!agHorasOcultas() && agNotaHora() ? '<p class="meta">Toca «Poner hora»: con hora se cumple más.</p>' : ''}` : ''}
@@ -19816,9 +19924,11 @@ function acTodas(d = agdVer() || today()) {
       <button type="button" data-act-abrir="${fecha}"${fecha === hoy ? ' aria-current="date"' : ''}>
         <span class="act-titulo">${dia} · ${asCorta(fecha)} <span aria-hidden="true">›</span></span>
         <span class="act-resumen">${filas.slice(0,2).map(it => {
-          const nombre = pasado ? it.t : agJornada(it,fecha)?.titulo || agTituloEst(it,fecha);
+          const jornada = !pasado && agJornada(it,fecha);
+          const nombre = pasado ? it.t : jornada?.titulo || agTituloEst(it,fecha);
+          const carga = jornada && [jornada.carga, agMinNombre(it) && fmtMin(agMinNombre(it))].filter(Boolean).join(' · ');
           const hora = it.h && textoIntervalo(it.h,agMinDe(it));
-          return `<span class="act-hora" ${agColorFila(it)}>${esc(hora || 'Sin hora')}</span><span class="act-nombre">${esc(nombre)}</span>`;
+          return `<span class="act-hora" ${agColorFila(it)}>${esc(hora || 'Sin hora')}</span><span class="act-nombre${carga ? ' act-estudio' : ''}">${esc(nombre)}${carga ? `<span class="ag-carga-est">${esc(carga)}</span>` : ''}</span>`;
         }).join('')}${nota ? `<span class="act-nota">${nota}</span>` : ''}</span>
       </button>
       ${accion ? `<button type="button" data-act-revisar="${fecha}" aria-label="${accion} el ${esc(fechaLarga(fecha))}">${accion}</button>` : ''}
@@ -19889,7 +19999,7 @@ function agdPasadoHtml(d) {
     ${c.n || xp ? `<div class="agd-res"><div class="meter"><span>Ese día</span><b class="${c.n && c.h === c.n ? 'green' : ''}">${esc(agdResumen(d))}</b></div>${c.n ? `<div class="meter-bar"><i style="width:${c.h / c.n * 100}%"></i></div>` : ''}</div>` : ''}
     ${L.length ? agcSegHtml() : ''}</div>
     ${compacto && L.length ? '<p class="meta">De ese día solo queda lo hecho que votó por una identidad.</p>' : ''}
-    ${cuerpo}
+    ${agEstudioHtml(d,L)}${cuerpo}
     ${nP && !cal ? `<div class="actions agd-acc">${nP > 1 ? `<button type="button" class="link agd-todo" data-agd-todo>Pasar lo pendiente a hoy (${nP})</button>` : ''}</div>` : ''}
     ${nP && cal ? `<p class="more"><button type="button" class="link agd-todo" data-agd-todo>Pasar lo pendiente a hoy (${nP})</button></p>` : ''}
     ${agmTodoHtml(L, d)}
@@ -20377,11 +20487,12 @@ function agmFuturoHtml(d, propuesta, base) {
     const editar = habito ? `<button type="button" class="agm-editar-dia" data-ag-editar-habito="${esc(habito.id)}" data-dia="${esc(d)}"
       aria-label="Hora y detalles de ${esc(n)}" title="Hora y detalles">${icon('lapiz')}</button>` : '';
     const ropa = window.hbRopaTexto(habito,L);
-    const contenido = `<span class="agm-tt">${nombreConDuracionHtml(n,agMinNombre(it),habito)}${hbRopaHtml(ropa)}</span>
+    const etiqueta = [n, jornada?.carga, jornada && agMinNombre(it) && fmtMin(agMinNombre(it))].filter(Boolean).join(' · ');
+    const contenido = `<span class="agm-tt">${agNombreJornada(n,it,jornada,habito)}${hbRopaHtml(ropa)}</span>
       <small>${editable ? '' : `<b>${esc(hora)}</b>`}<span>${esc(etq)}${editable && it.sugerida ? ' · Hora sugerida' : ''}${ok ? ' · ✓ Hecha' : ''}</span></small>
       ${hbDatosHoy(habito,true,!!Object.keys(hbDatosDia(habito,d)).length,d)}${agContexto(it,d,true)}`;
-    return `<div ${agColorFila(it)} class="row agd-it agm-it${ok ? ' ok' : ''}" role="listitem" aria-label="${esc(`${n}. ${etq}. ${hora}.${ropa ? ' '+ropa : ''}${ok ? ' Hecha' : ''}`)}">
-      ${mv ? `<button type="button" class="t agd-tb" data-agm-it="${pos}" title="Mover a otro día" aria-haspopup="dialog" aria-label="${esc(`Mover: ${n}. ${hora}.${ropa ? " "+ropa : ""}`)}">${contenido}</button>`
+    return `<div ${agColorFila(it)} class="row agd-it agm-it${ok ? ' ok' : ''}" role="listitem" aria-label="${esc(`${etiqueta}. ${etq}. ${hora}.${ropa ? ' '+ropa : ''}${ok ? ' Hecha' : ''}`)}">
+      ${mv ? `<button type="button" class="t agd-tb" data-agm-it="${pos}" title="Mover a otro día" aria-haspopup="dialog" aria-label="${esc(`Mover: ${etiqueta}. ${hora}.${ropa ? " "+ropa : ""}`)}">${contenido}</button>`
         : `<span class="t">${contenido}</span>`}
       ${editar}${quitar}${agJornadaHtml(jornada)}${editable ? acIntervalo(it,i,n) : ''}</div>`;
   };
@@ -20416,7 +20527,7 @@ function agmFuturoHtml(d, propuesta, base) {
     <div class="agm-edicion">
       <button type="button" data-hora-habito aria-label="Editar hora de hábitos y rutinas">Hábitos y rutinas</button>
       ${L.length || agRutinasEditables().length ? agEditarHorasBoton() : ''}
-    </div>${cuerpo}
+    </div>${agEstudioHtml(d,L)}${cuerpo}
     <div class="actions agd-acc">${(() => { const n = L.filter(it => agmMovible(it, d)).length; return n > 1 ? `<button type="button" class="link agd-todo" data-agm-todo>Mover lo pendiente a… (${n})</button>` : ''; })()}<button type="button" class="link agm-org" data-agm-org="${esc(d)}">+ Añadir tarea</button>
       ${agPausaClaves(d).size ? '<button type="button" class="link" data-ag-pausas>Elementos quitados</button>' : ''}</div></section>`;
 }
@@ -24157,7 +24268,7 @@ function compartirMensaje(pacto) {
   const t = today(), ks = Array.from({ length: 7 }, (_, i) => dayKey(addDays(new Date(), i - 6))), s = HT();
   const habs = (s.habits || []).filter(h => !h.rutina).map(h => {
     let n = 0, ok = 0;
-    for (const k of ks) { if ((h.creado && k < h.creado) || !isSched(h, k) || isJust(h, k) || window.hbProtegido?.(h, k) || (k === t && !mark(h, k))) continue; n++; if (isDone(h, k)) ok++; }
+    for (const k of ks) { if ((h.creado && k < h.creado) || !isSched(h, k) || hbNeutro(h, k) || window.hbProtegido?.(h, k) || (k === t && !mark(h, k))) continue; n++; if (isDone(h, k)) ok++; }
     return { h, n, ok };
   }).filter(x => x.n).sort((a, b) => b.n - a.n || b.ok - a.ok).slice(0, 3).map(x => `${x.h.nombre} ${x.ok} de ${x.n}`);
   const ini = ks.reduce((a, k) => a + (+dayOf(k).ini4 || 0), 0);
@@ -24241,7 +24352,7 @@ function aciertoSemana(lun) {
   const s = HT(); let n = 0, ok = 0;
   for (let i = 0; i < 7; i++) {
     const k = dayKey(addDays(e212bDia(lun), i));
-    for (const h of s.habits || []) { if (h.rutina || (h.creado && k < h.creado) || !isSched(h, k) || isJust(h, k) || window.hbProtegido?.(h, k)) continue; n++; if (isDone(h, k)) ok++; }
+    for (const h of s.habits || []) { if (h.rutina || (h.creado && k < h.creado) || !isSched(h, k) || hbNeutro(h, k) || window.hbProtegido?.(h, k)) continue; n++; if (isDone(h, k)) ok++; }
   }
   return n ? ok / n : null;
 }
@@ -25975,14 +26086,26 @@ function estTurnoDia(r, fecha, sesiones = estJornadas(r)) {
 function estJornadaInfo(id, fecha = today()) {
   const r = estRutaDeBloque(id, true);
   if (!r) return '';
-  const sesiones = estJornadas(r), i = sesiones.findIndex(b => b.id === id);
+  const sesiones = estJornadas(r);
+  let i = sesiones.findIndex(b => b.id === id);
   if (i < 0) return null;
+  // La agenda futura reutiliza el primer bloque pendiente. Para mostrar la jornada
+  // y la cantidad previstas usamos el bloque de la fecha, sin cambiar su referencia.
+  if (fecha > today() && sesiones[i].d !== fecha) {
+    const indice = sesiones.findIndex(b => b.d === fecha && !r.hechos[b.id]);
+    if (indice >= 0) i = indice;
+  }
+  const b = sesiones[i], registro = r.hechos[b.id];
+  const objetivo = estEjSug(r, b) || r.config?.ejDia || 0;
+  const carga = registro && (objetivo || registro.ej)
+    ? (objetivo && registro.ej < objetivo ? registro.ej + ' de ' + euEjT(objetivo, r) : euEjT(registro.ej || 0, r))
+    : objetivo ? euEjT(objetivo, r) : '';
   const hechas = sesiones.filter(b => r.hechos[b.id]).length;
   const turno = estTurnoDia(r, fecha, sesiones);
   const materia = estMatNombre(r);
   const titulo = materia ? `Estudio para ${materia}` : r.nombre;
   const tema = sesiones[i].tema ? estTexto({ ...sesiones[i], ruta: r.id }, false) : '';
-  return { numero: i + 1, total: sesiones.length, hechas, ruta: r.nombre, titulo, tema, delDia: turno.hechas.length, cantidad: turno.cantidad, fecha };
+  return { numero: i + 1, total: sesiones.length, hechas, ruta: r.nombre, titulo, tema, carga, delDia: turno.hechas.length, cantidad: turno.cantidad, fecha };
 }
 function estDiaDeJornada(r, fecha) {
   const ajuste = r.fechas?.[fecha];
@@ -26069,7 +26192,7 @@ function estMetaImplicita(r) { if (!r) return 0; const hoy = today(), h = r.hech
 // Lo más que cabe en un día con meta: de la hora preferida a las 23:00, en bloques del tamaño elegido con 10 min entre uno y otro (y nunca más
 // de 480). Es lo que el motor usa en cada día; hoy, además, desde ahora.
 function estMetaTope(r) {
-  const c = (r && r.config) || {}, cfg = estD().cfg, bm = [25, 50, 90].includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, hp = estH(c.horaPref) || cfg.horaPref, T = 23 * 60 - estMinutos(hp) + 10;
+  const c = (r && r.config) || {}, cfg = estD().cfg, bm = EST_BLOQUES_MIN.includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, hp = estH(c.horaPref) || cfg.horaPref, T = 23 * 60 - estMinutos(hp) + 10;
   let best = 0; for (let k = 1; k <= 60 && 15 * k <= 480 && 25 * k <= T; k++) { const v = Math.min(480, T - 10 * k, k * bm); if (v >= 15 * k && v > best) best = v; }
   return { min: best, desde: hp };
 }
@@ -26191,7 +26314,7 @@ function estPlanificar(r, desde = today(), opts = {}) {
   const metaB = estMetaBaseDe(r, meta, desde, opts), flexK = !!metaB && estFechasAct(r);   // 2.21.8 (K) · con meta: la base guardada y encima los cambios por fecha (flexK: con cambios, cualquier día de 15 min o más se parte en bloques)
   const minDe = f => { const v = c.porDia ? c.porDia[estWd(f)] : null; return v === null || v === undefined ? (+c.minDia || cfg.minDia) : +v; };
   const pend = r.temas.length ? r.temas.filter(t => !t.hecho) : [{ id:'', t:'Estudio', peso:1 }];
-  const bloqueMin = [25, 50, 90].includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia = Math.max(0, +c.ejDia || 0), repasos = c.repasos !== false, horaPref = estH(c.horaPref) || cfg.horaPref;
+  const bloqueMin = EST_BLOQUES_MIN.includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia = Math.max(0, +c.ejDia || 0), repasos = c.repasos !== false, horaPref = estH(c.horaPref) || cfg.horaPref;
   const ahora = new Date(), ahoraMin = Math.ceil((ahora.getHours() * 60 + ahora.getMinutes()) / 5) * 5, FIN = 23 * 60;
   // La primera hora libre de un día: la preferida (hoy, no antes de ahora) y después de lo que ese día ya tiene hora.
   const t0De = f => { let t = estMinutos(horaPref); if (f === hoy && ahoraMin > t) t = ahoraMin; for (const b of fijos) if (b.d === f && estH(b.h)) t = Math.max(t, estMinutos(b.h) + b.min + 10); return t; };
@@ -26689,7 +26812,7 @@ function estResumenIA() {
 // en la agenda de su día. El repaso de un tema y la víspera ligera no son sesiones. Si no cuadran con N, o el plan no está en sesiones
 // (ses ausente o sucio), la ruta pide «Reacomodar» (el motor de siempre y después estSesionar).
 // ====================================================================
-const estSesLen = r => { const v = +(r && r.config && r.config.bloqueMin), d = +estD().cfg.bloqueMin; return [25, 50, 90].includes(v) ? v : [25, 50, 90].includes(d) ? d : 50; };
+const estSesLen = r => { const v = +(r && r.config && r.config.bloqueMin), d = +estD().cfg.bloqueMin; return EST_BLOQUES_MIN.includes(v) ? v : EST_BLOQUES_MIN.includes(d) ? d : 50; };
 const estSesTipo = b => !!b && typeof b === 'object' && b.tipo !== 'repaso' && b.tipo !== 'ligero';
 // Sin meta: lo estudiado más las sesiones que quedan por delante en el plan (sin repasos ni víspera ligera).
 function estSesHorasPlan(r) { if (!r) return 0; const hoy = today(), h = r.hechos || {}; let m = estMetaReal(r); for (const b of r.plan || []) if (estSesTipo(b) && !h[b.id] && !estRepartido(r, b) && (!r.fecha || b.d < r.fecha)) m += +b.min || 0; return Math.round(m); }
@@ -26799,12 +26922,19 @@ function estEjPlan(r) {
   }
   L.sort(estSesCron);
   const rest = Math.max(0, meta - hechos), k = L.length, base = k ? Math.floor(rest / k) : 0, extra = k ? rest % k : 0, map = new Map();
-  L.forEach((b, i) => map.set(b.id, base + (i < extra ? 1 : 0)));
+  // Equilibra los restos en lugar de acumularlos al principio. Si se sigue el plan
+  // conserva los redondeos originales; tras un cambio distribuye solo lo que falta.
+  const n = r.plan.filter(estSesTipo).length, inicio = n - k;
+  const alRitmo = n > 0 && Math.round(meta * inicio / n) === hechos;
+  const acumulado = i => alRitmo ? Math.round(meta * (inicio + i) / n) : Math.round(rest * i / k);
+  L.forEach((b, i) => map.set(b.id, r.metaTipo === 'ambas' && rest >= k
+    ? acumulado(i + 1) - acumulado(i) : base + (i < extra ? 1 : 0)));
   const v = { map, por: k ? Math.ceil(rest / k) : rest, k, rest, hechos, meta }; estEjC.set(r, { f, v }); return v;
 }
 // Los ejercicios sugeridos de un bloque sin hacer (sin meta de ejercicios, los del bloque).
 function estEjSug(r, b) {
   if (!r || !b) return 0; const raw = Math.max(estSesTipo(b) ? r.minEjSesion || 0 : 0, Math.round(+b.ej || 0)); if (!estEjOn(r)) return raw;
+  if (r.minEjSesion > 0 && r.minEjSesion === r.config?.ejDia && estSesTipo(b)) return raw;
   const pl = estEjPlan(r), s = pl.map.has(b.id) ? pl.map.get(b.id) : estSesTipo(b) ? pl.por : 0; return Math.max(s, raw);
 }
 function estEjInfo(x) {
@@ -26816,7 +26946,7 @@ function estEjInfo(x) {
   const tot = dias.size, pas = [...dias].filter(d => d < hoy).length, vivo = !r.archivada && !r.terminada;
   const esperado = tot ? Math.floor(meta * pas / tot) : 0, deuda = vivo ? Math.max(0, esperado - hechos) : 0;
   let horasOk = true; if (tipo === 'ambas') { try { const m = estMetaInfo(r); horasOk = !(m && m.on && m.deuda); } catch {} }
-  return { on, tipo, meta, hechos, faltan, esperado, deuda, alDia: deuda === 0, por: Math.max(r.minEjSesion || 0, pl.por), ses: pl.k, horasOk };
+  return { on, tipo, meta, hechos, faltan, esperado, deuda, alDia: deuda === 0, por: r.minEjSesion > 0 && r.minEjSesion === r.config?.ejDia ? r.minEjSesion : Math.max(r.minEjSesion || 0, pl.por), ses: pl.k, horasOk };
 }
 // Con meta de ejercicios: «Meta 300 ejercicios · Hechos 40 · Faltan 260 · Al día» (texto; la interfaz lo pinta con colores).
 function estEjT(x) {
@@ -27469,7 +27599,6 @@ function euCantidadLeer(body, p) {
   return { ejDia: euNum(body.querySelector('#' + p + '-ej').value, 0, 0, 200), unidadEj: body.querySelector('#' + p + '-unidad').value.trim() };
 }
 const euBlT = n => euPl(n, 'bloque', 'bloques');
-const euHorasT = m => `${String(Math.round(m / 6) / 10).replace('.', ',')} h`;
 const euDiasT = n => !Number.isFinite(n) ? 'sin fecha' : n < 0 ? 'ya pasó' : n === 0 ? 'es hoy' : n === 1 ? 'mañana' : `${n} días`;
 const euCuando = f => { const t = today(); return f === t ? 'Hoy' : f === euDia(t, 1) ? 'Mañana' : f === euDia(t, -1) ? 'Ayer' : euFL(f); };
 // 2.22.3 (I) · El día en que empiezas: «Empieza el lun 18 nov». En «Nueva ruta» y en Ajustes: Hoy, Mañana, Lunes próximo o una fecha.
@@ -27726,6 +27855,7 @@ function euCardHtml(r) {
     </button>
     <p class="meta">Examen ${esc(euFL(r.fecha))}${r.hora ? ` · ${esc(fmtHora(r.hora))}` : ''}${euF(r.fecha) ? ` · ${euDiasT(s.diasRestantes)}` : ''}</p>${euIniFut(r) && !r.archivada ? `<p class="meta eu-ini-t"><b>${esc(euEmpiezaT(euIniFut(r)))}</b></p>` : ''}
     <p><strong>${completadas} de ${sesiones.length}</strong> sesiones completadas${dia.plan || dia.hechas.length ? ` · Hoy <strong>${dia.hechas.length}/${dia.cantidad}</strong>` : ''}</p>
+    ${medallaDe(r) ? medallaHtml(r, true) : ''}
     ${euMetaDiariaHtml(r)}
     ${r.minEjSesion ? `<p class="meta">Mínimo de <strong>${esc(euEjT(r.minEjSesion, r))}</strong> por sesión</p>` : ''}
     <details class="eu-sec"><summary>Detalles del plan</summary>${euSesLinea(r)}<p class="meta">${s.bloquesTotal ? euProgBl(s) : 'Sin bloques en el plan'}${r.metaTipo === 'ej' || euIniFut(r) && !semPlan ? '' : ` · ${semHecho} de ${semPlan} min esta semana`}</p>${euMetaProgHtml(r) || euRealHtml(r)}${euBalCard(r)}${euEjLinea(r)}</details>
@@ -27802,7 +27932,7 @@ function euNuevaRuta(pre = {}) {
   euN = { paso: 1, metaTipo: ['horas','ambas'].includes(pre.metaTipo) ? pre.metaTipo : 'ej', materia, nueva: !materia, materiaNombre, materiaColor: '',
     nombre: euS(pre.nombre, 80), fecha: euF(pre.fecha), hora: euH(pre.hora), lugar: euS(pre.lugar, 60), iden: euS(pre.iden, 60), habito: euS(pre.habito, 60), obj: euS(pre.obj, 60), inicio: euF(pre.inicio) > today() ? euF(pre.inicio) : '',
     temas: (Array.isArray(pre.temas) ? pre.temas : []).map(x => typeof x === 'string' ? { t: euS(x, 80), peso: 2 } : x && typeof x === 'object' ? { t: euS(x.t, 80), peso: [1, 2, 3].includes(+x.peso) ? +x.peso : 2 } : null).filter(x => x && x.t).slice(0, 30),
-    config: { minDia: euNum(pc.minDia, c.minDia, 15, 480), horaPref: euH(pc.horaPref) || c.horaPref, bloqueMin: [25, 50, 90].includes(+pc.bloqueMin) ? +pc.bloqueMin : c.bloqueMin, ejDia: euNum(pc.ejDia, c.ejDia, 0, 200), unidadEj: pc.unidadEj || '', vispera: ['ligero', 'normal', 'libre'].includes(pc.vispera) ? pc.vispera : c.vispera, repasos: typeof pc.repasos === 'boolean' ? pc.repasos : c.repasos, diasAntes: euNum(pc.diasAntes, 0, 1, 60), porDia } };
+    config: { minDia: euNum(pc.minDia, c.minDia, 15, 480), horaPref: euH(pc.horaPref) || c.horaPref, bloqueMin: EST_BLOQUES_MIN.includes(+pc.bloqueMin) ? +pc.bloqueMin : c.bloqueMin, ejDia: euNum(pc.ejDia, c.ejDia, 0, 200), unidadEj: pc.unidadEj || '', vispera: ['ligero', 'normal', 'libre'].includes(pc.vispera) ? pc.vispera : c.vispera, repasos: typeof pc.repasos === 'boolean' ? pc.repasos : c.repasos, diasAntes: euNum(pc.diasAntes, 0, 1, 60), porDia } };
   euPaso(1);
 }
 function euPaso(n) { if (!euN) return; euN.paso = n; euLeerPaso = null; [euPaso1,euPaso2,euPaso3][n - 1](); const sb = euBody(); if (sb) sb.scrollTop = 0; }
@@ -27867,12 +27997,12 @@ function euTemasWire(body, N) {
 }
 function euTiempoHtml(p, c, hasta, mt) {
   return `${mt ? euMetaHtml(p, mt) + `<details class="eu-sec eu-pormin" id="${p}-pormin"><summary>Prefiero fijar minutos por día</summary><p class="meta" style="margin:6px 0 10px">Con esto mandan los minutos por día en vez de las horas en total.</p>` : ''}<div class="field"><label>Días previos al examen${hasta ? ` <span class="meta">(faltan ${hasta})</span>` : ''}</label>${euNumChips(p + '-dias', [3, 5, 7, 10, 14, 21], c.diasAntes, 1, 60)}</div>
-    <div class="field"><label>Minutos por día</label>${euNumChips(p + '-min', [30, 45, 60, 90, 120], c.minDia, 15, 480)}</div>
+    <div class="field"><label>Minutos por día</label>${euNumChips(p + '-min', [30, 40, 45, 60, 90, 120], c.minDia, 15, 480)}</div>
     <details class="eu-sec" style="margin:-6px 0 18px;border:0"><summary>Por día de la semana</summary><p class="meta" style="margin:6px 0 8px">Vacío = los minutos generales · 0 = día libre.</p><div class="eu-pd">${[1, 2, 3, 4, 5, 6, 0].map(wd => `<div><label for="${p}-pd-${wd}">${EU_WD[wd]}</label><input type="number" id="${p}-pd-${wd}" inputmode="numeric" min="0" max="480" value="${c.porDia[wd] ?? ''}" placeholder="${c.minDia}"></div>`).join('')}</div></details>${mt ? '</details>' : ''}
     <div class="field"><label for="${p}-hp">Hora de estudio</label>${horaInput(p + '-hp', c.horaPref)}</div>
     <details class="eu-sec"><summary>Horarios rápidos, bloques y repasos</summary>
     ${franjaChips(p + '-hp', c.horaPref)}
-    <div class="field"><label>Bloques de</label>${euPickChips(p + '-bloque', [[25, '25 min'], [50, '50 min'], [90, '90 min']], c.bloqueMin)}</div>
+    <div class="field"><label>Bloques de</label>${euPickChips(p + '-bloque', EST_BLOQUES_MIN.map(m => [m, m + ' min']), c.bloqueMin)}</div>
     <div class="field"><label>Víspera del examen</label>${euPickChips(p + '-visp', [['ligero', 'Ligera'], ['normal', 'Normal'], ['libre', 'Libre']], c.vispera)}</div>
     <div class="field"><label>Repasos espaciados</label>${euPickChips(p + '-rep', [['1', 'Sí'], ['0', 'No']], c.repasos ? '1' : '0')}</div></details>`;
 }
@@ -28227,7 +28357,7 @@ function euPaso3() {
     ${falta4 >= 15 ? `<div id="eu-nocabe"><p class="meta amber" style="margin:0 0 8px">No cabe: quedan ${esc(fmtMin(falta4))} fuera (${esc(euTopeT(mi.tope))}). Suma días o baja las horas.</p>${baja4 < mi.min ? `<div class="chips" style="margin:0 0 12px"><button type="button" class="chip" id="eu-baja">Bajar a ${esc(fmtMin(baja4))}</button></div>` : ''}</div>` : ''}
     ${mi.on && euFxAct(r) && euP4Vista !== 'cal' ? `<p class="eu-bal" id="eu-p4-bal" aria-live="polite">${euBalHtml(mi)}</p>` : ''}
     ${N.config.ejDia ? `<p class="meta">Meta diaria · <strong>${esc(euEjT(N.config.ejDia, N))}</strong></p>` : ''}${euEjP4(N, r)}<div class="chips eu-p4-v" id="eu-p4-vista" role="group" aria-label="Ver el plan"><button type="button" class="chip${euP4Vista !== 'cal' ? ' on' : ''}" data-v="lista" aria-pressed="${euP4Vista !== 'cal'}">Lista</button><button type="button" class="chip${euP4Vista === 'cal' ? ' on' : ''}" data-v="cal" aria-pressed="${euP4Vista === 'cal'}">Calendario</button></div>
-    <p class="note" id="eu-resumen"><b>${euBlT(plan.length)}${N.metaTipo === 'ej' ? '' : ' · ' + euHorasT(min)}${ej && !['ej', 'ambas'].includes(N.metaTipo) ? ` · ${esc(euEjT(ej, N))}` : ''} en ${euPl(dias.size, 'día', 'días')}</b>${plan.length ? '' : euNocheUltima(N.fecha) ? ' · Ya es de noche y el examen es mañana: no quedan días para repartir. Si quieres, haz un repaso ligero ahora.' : ' · No hay días para repartir: revisa la fecha, los días previos o los días libres.'}</p>
+    <p class="note" id="eu-resumen"><b>${euBlT(plan.length)}${N.metaTipo === 'ej' ? '' : ' · ' + fmtMin(min)}${ej && !['ej', 'ambas'].includes(N.metaTipo) ? ` · ${esc(euEjT(ej, N))}` : ''} en ${euPl(dias.size, 'día', 'días')}</b>${plan.length ? '' : euNocheUltima(N.fecha) ? ' · Ya es de noche y el examen es mañana: no quedan días para repartir. Si quieres, haz un repaso ligero ahora.' : ' · No hay días para repartir: revisa la fecha, los días previos o los días libres.'}</p>
     ${r.aviso ? `<div id="eu-av"><p class="meta amber" style="margin:0 0 8px">${esc(euAvTexto(r))}</p><div class="chips" style="margin:0 0 16px">${euAvSubirT(r, N.config.minDia) ? `<button type="button" class="chip" id="eu-av-subir">${esc(euAvSubirT(r, N.config.minDia))}</button>` : ''}<button type="button" class="chip" id="eu-av-temas" ${N.temas.length ? '' : 'hidden'}>Quitar temas</button><button type="button" class="chip" id="eu-av-igual">Empezar igual</button></div></div>` : ''}
     ${euP4Vista === 'cal' ? '<div id="eu-p4-cal"></div>' : ''}${euP4Vista === 'cal' ? '' : euPlanDiasHtml(plan, [], b => `<div class="row eu-b"><span class="t"><div>${b.h ? esc(fmtHora(b.h)) + ' · ' : ''}${esc(EU_TIPO[b.tipo] || 'Estudio')}</div><small>${[N.metaTipo === 'ej' ? '' : b.min + ' min', E.ejSug(r,b) ? esc(euEjT(E.ejSug(r,b), r)) : ''].filter(Boolean).join(' · ')}</small></span></div>`, N.metaTipo === 'ej')}
     <div class="actions eu-acciones"><button class="link" id="eu-back">Atrás</button><button class="primary" id="eu-save">Guardar la ruta</button></div></div>`);
@@ -28330,6 +28460,8 @@ function euRutaSheet(id, sec = '') {
   const extrasHtml = extras.map(x => { let h = ''; try { h = String(x.html(r) ?? ''); } catch { h = '<p class="meta">Esta conexión no se pudo pintar.</p>'; } return `<div class="eu-card" data-extra="${esc(String(x.id || ''))}">${h}</div>`; }).join('');
   showSheet(`<p class="paso"><strong>${esc(m ? m.nombre : 'Estudio')}</strong> · ${!euF(r.fecha) ? 'sin fecha' : pasado ? 'examen pasado' : euDiasT(s.diasRestantes)}${r.terminada ? ' · terminada' : r.archivada ? ' · archivada' : ''}</p><h2>${esc(r.nombre)}</h2>
     <p class="meta">Examen ${esc(euFL(r.fecha))}${r.hora ? ` a las ${esc(fmtHora(r.hora))}` : ''}${r.lugar ? ` · ${esc(r.lugar)}` : ''}</p>${euIniFut(r) && !r.archivada ? `<p class="meta eu-ini-t" id="eu-f-ini"><b>${esc(euEmpiezaT(euIniFut(r)))}</b></p>` : ''}
+    ${medallaDe(r) ? medallaHtml(r, true) : ''}
+    ${medallaDe(r) || (medallaInfo(r) && !r.terminada) ? `<button type="button" class="outline" id="eu-medalla">${medallaDe(r) ? 'Ver medalla' : 'Crear medalla de estudio'}</button>` : ''}
     ${euMetaDiariaHtml(r)}${euSesLinea(r, true)}<p class="meta" id="eu-f-res">${s.bloquesTotal ? euProgBl(s) : 'sin bloques'}${r.metaTipo === 'ej' ? '' : ' · ' + s.minHechos + ' de ' + s.minPlan + ' min'}${(s.ejPlan || s.ejHechos) && !euEjOnR(r) ? ` · ${s.ejHechos} de ${esc(euEjT(s.ejPlan, r))}` : ''}</p>${euMetaProgHtml(r, true)}${euRealHtml(r, true, !!euMetaProgHtml(r, true))}${euBalCard(r)}${euEjLinea(r, true)}
     ${s.diasRestantes > 0 && !r.archivada ? `<p class="meta">${euSinFuturo(r) ? `Sin bloques por delante: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>` : s.alDia ? (euBalOn(r) || estSesMalR(r) || euEjOnR(r) ? '' : '<span class="green">Al día</span>') : `${euBlT(s.sinHacer)} sin hacer: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>`}</p>` : ''}
     ${r.terminada ? `<p class="meta" id="eu-ter-info"><b>Terminada el ${esc(euTerFecha(r))}.</b> Lo que hiciste queda como registro.${r.resultado ? ` «${esc(r.resultado.nota)}»` : ''}</p>${euEjTer(r, 'eu-ter-ej')}${(() => { const L = euTerMetas(r); return L.length ? `<p class="meta" id="eu-ter-meta">${euTerMetasTxt(L)} <button class="link" data-ter-meta="${esc(L[0].id)}" style="min-height:44px">Ver la meta</button></p>` : ''; })()}<p style="margin:8px 0 4px"><button class="link" id="eu-react" style="min-height:44px">Reactivar</button></p>`
@@ -28356,6 +28488,10 @@ function euRutaSheet(id, sec = '') {
     <div class="actions" id="eu-acciones">${btcRuta(r)}${r.terminada ? '' : `<button class="link" id="eu-arch">${r.archivada ? 'Reactivar' : 'Archivar'}</button>`}<button class="link" id="eu-del">Borrar</button><button class="primary" id="eu-cerrar">Cerrar</button></div>
     <div class="actions" id="eu-del-conf" hidden><span class="meta" style="margin:0">¿Borrar la ruta con su plan y su registro?</span><button class="link" id="eu-del-no">Cancelar</button><button class="primary" id="eu-del-si">Sí, borrar</button></div>`);
   const body = euBody(); euVincularAjustes(r, mtA, () => { sec = 'ajustes'; pintar(); });
+  body.querySelector('#eu-medalla')?.addEventListener('click', () => {
+    const m = medallaDe(r);
+    if (m) mtFicha(m.id); else medallaCrear(r);
+  });
   if (r.terminada) euTerSoloLeer(body);   // 2.20.1 (T)
   const pintar = () => { if (!E.ruta(id)) { closeSheet(); renderEstudio(); return; } euRutaSheet(id, sec); renderEstudio(); };
   euWireBloques(body, pintar); euWirePend(body, pintar);
@@ -36936,6 +37072,7 @@ function xpTardeRevisar() {
   if (!(nubeLista || !(auth || window.claude?.use))) return;
   let nuevos = [];
   for (const it of xpTardeItems()) {
+    if (soloEstudioDia(today()) && it.tipo !== 'estudio') continue;
     let hecho = false; try { hecho = agHecho(it); } catch {}
     if (hecho || ES.xpPen?.[today()]?.[xpTardeRef(it)]) continue;
     let c = ''; try { c = window.cat?.de?.(it.tipo, it) || ''; } catch {}
@@ -36958,7 +37095,7 @@ window.xpTardeBloquea = ref => {
   const P = ES.xpPen?.[today()]; if (!P) return false;
   const A = ES.agendaHoy; if (!A || A.fecha !== today()) return false;
   for (const it of A.items || []) {
-    if (!it || !P[xpTardeRef(it)]) continue;
+    if (!it || !P[xpTardeRef(it)] || (soloEstudioDia(today()) && it.tipo !== 'estudio')) continue;
     try { if (agVisible(it) && !agVivo(it)) continue; } catch {}   // 2.21.4 (S) · un hábito ya restado hoy (2.21.3) sigue sin dar su XP
     if (!agVisible(it) && String(it.id || '').startsWith('auto:') && +it.alta > +A.organizado) continue;   // … salvo si lo metió solo un teléfono con 2.21.3
     const r = it.tipo === 'habito' ? ['h:' + it.ref, 'h+:' + it.ref] : it.tipo === 'tarea' ? ['t:' + it.ref] : it.tipo === 'prio' ? ['p:' + it.ref] : it.tipo === 'ini' ? [] : it.tipo === 'libre' ? (it.extraIni ? [] : ['a:' + it.id]) : it.tipo === 'cons' ? ['k:' + it.ref + ':' + today()] : [];
@@ -37262,6 +37399,7 @@ function mtAbrirFuente(v) {
 // Las metas (no archivadas) que tienen vinculada esa cosa.
 function mtDe(tipo, ref) { ref = String(ref); return mtTodas().filter(m => m && !m.archivada && m.vinc.some(v => v.tipo === tipo && (v.ref === ref || (tipo === 'tarea' && mtCadena(v.ref).some(x => x.id === ref))))); }
 function mtVincular(m, tipo, ref, etapa = '', guardarYa = true) {
+  if (esMedalla(m)) return false;
   if (!m || !MT_TIPO[tipo] || ref == null || ref === '') return false;
   if (m.plazo && (tipo !== 'habito' || !HT().habits.some(h => !h.rutina && h.id === ref))) return false;
   ref = String(ref).slice(0, 60); etapa = etapa && m.etapas.some(e => e.id === etapa) ? etapa : '';
@@ -37271,7 +37409,7 @@ function mtVincular(m, tipo, ref, etapa = '', guardarYa = true) {
   m.cambiado = Date.now(); if (guardarYa) guardar();
   return true;
 }
-function mtDesvincular(m, vid) { const v = m && m.vinc.find(x => x.id === vid); if (!v) return false; if (m.plazo && m.vinc.length === 1) { toast('Vincula otro hábito antes de quitar el último.'); return false; } forget(v.id); m.vinc = m.vinc.filter(x => x !== v); m.cambiado = Date.now(); guardar(); return true; }
+function mtDesvincular(m, vid) { if (esMedalla(m)) return false; const v = m && m.vinc.find(x => x.id === vid); if (!v) return false; if (m.plazo && m.vinc.length === 1) { toast('Vincula otro hábito antes de quitar el último.'); return false; } forget(v.id); m.vinc = m.vinc.filter(x => x !== v); m.cambiado = Date.now(); guardar(); return true; }
 function mtPintar() { try { if (view === 'metas') renderMetas(); if (view === 'inicio') window.renderInicio?.(); } catch {} }
 
 // ---------- Avances, etapas y cumplir (XP con deshacer, categoría de la meta)
@@ -37977,7 +38115,171 @@ document.getElementById('list').addEventListener('click', e => {
   if (b) mtHabForm(null, b.dataset.mhHabito);
 });
 
+// Medallas de estudio. Una meta por etapas enlazada a una ruta con dos umbrales.
+// Se conservan en Metas, incluso en clientes que no conocen todavía las medallas.
+function esMedalla(m) {
+  return m?.modo === 'etapas' && m.metrica === 'Medalla de estudio' && m.etapas?.length === 2 &&
+    m.vinc?.length === 1 && m.vinc[0].tipo === 'ruta';
+}
+function medallaDe(r) {
+  return r && mtTodas().find(m => esMedalla(m) && m.vinc[0].ref === r.id);
+}
+function medallaInfo(r) {
+  if (!r || r.metaTipo !== 'ambas' || !estMetaOn(r) || !estEjOn(r)) return null;
+  const nombre = estMatNombre(r) || r.nombre, min = estMetaReal(r), cantidad = estEjHechos(r);
+  const objetivoMin = estMetaOn(r).min, objetivoCantidad = estMetaEjN(r);
+  const unidad = r.config?.unidadEj || 'ejercicios';
+  const variante = /estad[ií]stica/i.test(nombre) ? 'datos' : /c[aá]lculo/i.test(nombre) ? 'calculo' : 'estudio';
+  return { nombre, min, objetivoMin, cantidad, objetivoCantidad, unidad, variante,
+    ganada: min >= objetivoMin && cantidad >= objetivoCantidad };
+}
+function medallaEtapas(r, info) {
+  return ['Estudiar ' + fmtMin(info.objetivoMin), 'Completar ' + euEjT(info.objetivoCantidad, r)].map(t => t.slice(0, 100));
+}
+function medallaCrear(r) {
+  const info = medallaInfo(r);
+  if (!info || medallaDe(r)) return;
+  if (mtTodas().length >= 40) { toast('Ya tienes 40 metas. Revisa las guardadas antes de añadir otra.'); return; }
+  const ahora = Date.now(), inicio = estIni(r) || today(), fecha = mtDiaMas(r.fecha, -1);
+  const m = { id: crypto.randomUUID(), t: ('Medalla de ' + info.nombre).slice(0, 100), cat: 'estudio', iden: '', porque: '',
+    modo: 'etapas', metrica: 'Medalla de estudio', meta: 2, unidad: 'etapas', base: 0, inicio, fecha,
+    etapas: medallaEtapas(r, info).map((t, orden) => ({ id: crypto.randomUUID(), t, senal: '', fecha, hecho: false, hechoEn: '', orden, cambiado: ahora })),
+    vinc: [{ id: crypto.randomUUID(), tipo: 'ruta', ref: r.id, t: r.nombre, sub: info.nombre, etapa: '', en: ahora }],
+    avances: [], revisiones: [], hecho: false, hechoEn: '', manual: false, premiada: false,
+    archivada: false, orden: mtActivas().length, creado: today(), cambiado: ahora };
+  ES.metas = [...mtTodas(), m];
+  medallasRevisar(r.id);
+  guardar(); renderEstudio(); mtFicha(m.id);
+}
+// Una edición, una sesión suelta o una fusión pueden cambiar ambos contadores.
+// El libro de XP usa la misma referencia al dar, retirar y recuperar el premio.
+let medallasActualizando = false;
+function medallasRevisar(id = '', celebrar = false) {
+  if (medallasActualizando) return;
+  medallasActualizando = true;
+  try {
+    let cambios = false;
+    for (const m of mtTodas()) {
+      if (!esMedalla(m) || m.archivada || (id && m.vinc[0].ref !== id)) continue;
+      const r = estRuta(m.vinc[0].ref), info = medallaInfo(r);
+      // Si se eliminó la ruta, se conserva el último resultado, sin fabricar avances.
+      if (!info) continue;
+      const previo = m.hecho, referencia = 'mc:' + m.id, fecha = mtDiaMas(r.fecha, -1);
+      const estado = [info.min >= info.objetivoMin, info.cantidad >= info.objetivoCantidad];
+      const titulos = medallaEtapas(r, info);
+      let cambio = previo !== info.ganada || !!m.manual || !!m.premiada !== info.ganada || m.fecha !== fecha;
+      for (const [i, e] of mtEtapas(m).entries()) {
+        if (e.hecho === estado[i] && e.t === titulos[i] && e.fecha === fecha) continue;
+        e.hecho = estado[i]; e.hechoEn = e.hecho ? e.hechoEn || today() : '';
+        e.t = titulos[i]; e.fecha = fecha; e.cambiado = Math.max(Date.now(), e.cambiado + 1);
+        cambio = true;
+      }
+      if (cambio) {
+        m.fecha = fecha; m.hecho = info.ganada; m.hechoEn = m.hecho ? m.hechoEn || today() : '';
+        m.manual = false; m.premiada = m.hecho; m.cambiado = Math.max(Date.now(), m.cambiado + 1);
+        cambios = true;
+      }
+      if (info.ganada && !xpActivoAlgunDia(referencia)) {
+        xpGanar(150, 'Medalla de estudio · ' + info.nombre, referencia, { cat: 'estudio', unica: true, sinPop: true });
+        if (celebrar && !previo) { buzz([40, 60, 90]); toast('¡Medalla de ' + info.nombre + ' desbloqueada!'); }
+      } else if (!info.ganada && xpActivoAlgunDia(referencia)) {
+        xpQuitar(referencia, { cualquierDia: true, sinPop: true });
+      }
+    }
+    if (cambios) guardar();
+  } finally { medallasActualizando = false; }
+}
+window.est.escuchar((evento, x) => {
+  if (!['bloque', 'anotado', 'sesion', 'ruta'].includes(evento)) return;
+  medallasRevisar(evento === 'ruta' ? x.id : x.ruta, true);
+  if (view === 'metas') renderMetas();
+});
+window.medallasRevisar = medallasRevisar;
+function medallaFicha(m) {
+  const r = estRuta(m.vinc[0].ref), info = medallaInfo(r);
+  const sinRuta = r ? 'Para seguir avanzando, selecciona «Las dos» en la meta de tu ruta y configura el tiempo y la cantidad.' : 'La ruta vinculada ya no está disponible. Conservas el último resultado.';
+  showSheet(`<p class="paso">Estudio · ${esc(mtQueda(m))}</p><h2>${esc(m.t)}</h2>
+    ${info ? medallaHtml(r) : '<p class="meta">' + esc(sinRuta) + '</p>'}
+    ${info ? `<p class="note">${info.ganada ? 'Completaste los dos objetivos.' : 'Se desbloquea al alcanzar ambos objetivos. Anota el tiempo y la cantidad en Estudio.'}</p>` : ''}
+    ${m.hecho && m.hechoEn ? `<p class="meta green">Conseguida el ${esc(mtFechaTxt(m.hechoEn))}.</p>` : ''}
+    <div class="actions stack">${r ? '<button class="primary" id="med-ver">Ver ruta de estudio</button>' : ''}
+      <button class="link" id="med-fin">Cerrar</button><button class="link" id="med-del">Eliminar medalla</button></div>`);
+  $('#med-ver')?.addEventListener('click', () => { closeSheet(); estAPI.abrir(r.id); });
+  $('#med-fin').onclick = () => closeSheet();
+  $('#med-del').onclick = () => mtEliminar(m);
+}
+
+// SVG sin referencias externas ni identificadores compartidos entre fichas y tarjetas.
+function medallaInsignia(variante, ganada, compacta) {
+  const datos = variante === 'datos', calculo = variante === 'calculo';
+  const [base, luz, sombra] = datos ? ['#069bb8','#31d7da','#025f85']
+    : calculo ? ['#8652ee','#b897ff','#562ca8'] : ['#24ac78','#60de90','#087968'];
+  const [canto, aro, brillo] = ganada ? ['#db7504','#ffc320','#fff296'] : ['#8797b0','#d3e2ef','#f9fdff'];
+  const motivo = datos
+    ? '<rect x="36" y="46" width="11" height="19" rx="3"/><rect x="51" y="28" width="11" height="37" rx="3"/><rect x="66" y="37" width="10" height="28" rx="3"/>'
+    : calculo
+      ? '<path d="M37 63c0 11 14 12 16-1l6-30c3-13 16-11 16 0" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>'
+      : '<path d="M35 32q11-2 19 4v30q-9-5-19-4Zm42 0q-11-2-19 4v30q9-5 19-4Z"/>';
+  const cinta = `<path d="M29 68 13 111q-1 5 4 4l16-6 10 12q4 4 6-2l10-39Z" fill="${sombra}"/>
+    <path d="m31 69-16 42 19-8 12 14 11-40Z" fill="${base}"/>
+    <path d="m37 77-11 29 8-3 3 4 8-26Z" fill="${luz}"/>`;
+  return `<svg class="med-insignia" viewBox="0 0 112 126" aria-hidden="true" focusable="false"
+    style="display:block;width:${compacta ? 'clamp(54px,23%,82px)' : '112px'};max-width:100%;height:auto;flex:none">
+    ${cinta}<g transform="translate(112) scale(-1 1)">${cinta}</g>
+    <circle cx="56" cy="53" r="44" fill="${canto}"/>
+    <circle cx="56" cy="48" r="44" fill="${aro}"/>
+    <path d="M15 48a41 41 0 0 1 77-20A48 48 0 0 0 15 56Z" fill="${brillo}"/>
+    <path d="M17 49a39 39 0 0 1 19-35M42 11l4-1" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+    <circle cx="56" cy="49" r="33" fill="${brillo}"/>
+    <circle cx="56" cy="47" r="33" fill="${sombra}"/>
+    <circle cx="56" cy="49" r="31" fill="${base}"/>
+    <path d="M25 49a31 31 0 0 1 60-11Q72 31 56 46T26 57Z" fill="${luz}" opacity=".68"/>
+    <g fill="currentColor" color="${sombra}" transform="translate(0 3)">${motivo}</g>
+    <g fill="currentColor" color="white">${motivo}</g>
+    <g transform="translate(88 84)">
+      <circle r="19" fill="var(--bg)"/><circle r="16" fill="${ganada ? '#198947' : '#414d68'}"/>
+      ${ganada ? '<path d="m-8 0 5 5L8-6" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        : '<path d="M-5-1v-3a5 5 0 1 1 10 0v3" fill="none" stroke="#fff" stroke-width="3"/><rect x="-8" y="-2" width="16" height="11" rx="3" fill="#fff"/>'}
+    </g>
+    ${ganada ? '<path fill="#ffb400" d="M12 9Q13 23 24 24 13 25 12 38 11 25 0 24 11 23 12 9ZM98 3q1 10 10 11-9 1-10 11-1-10-10-11Q97 13 98 3ZM8 69q1 8 7 9-6 1-7 9-1-8-7-9 6-1 7-9Z"/>' : ''}
+  </svg>`;
+}
+
+// Se usa tanto dentro del botón de la meta como en la ficha abierta y en Estudio.
+function medallaHtml(r, compacta = false) {
+  const m = medallaInfo(r);
+  if (!m) return '';
+  const color = m.variante === 'datos' ? '#089ab7' : m.variante === 'calculo' ? '#8a64ef' : '#1da568';
+  const unidad = m.unidad === 'documentos de ejercicios' ? 'Documentos' : m.unidad || 'Ejercicios';
+  const barra = (etiqueta, real, meta, formato = String) => {
+    const pct = Math.max(0, Math.min(100, 100 * real / meta)) || 0;
+    return `<span style="display:block">
+      <span style="display:flex;align-items:baseline;justify-content:space-between;gap:0 6px;flex-wrap:wrap">
+        <span style="font-weight:550;overflow-wrap:anywhere">${esc(etiqueta)}</span>
+        <span style="font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${esc(formato(real))} de ${esc(formato(meta))}</span>
+      </span>
+      <span aria-hidden="true" style="display:block;border-radius:10px;margin-top:4px;background:var(--empty);overflow:hidden">
+        <span style="display:block;width:${pct}%;height:${compacta ? 7 : 10}px;border-radius:inherit;background:${pct >= 100 ? 'var(--green)' : color};box-shadow:inset 0 -2px #0001"></span>
+      </span>
+    </span>`;
+  };
+  return `<span class="med-estudio" style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:${compacta ? 10 : 18}px;text-align:left;line-height:1.35;color:var(--text);margin:12px 0">
+    ${medallaInsignia(m.variante, m.ganada, compacta)}
+    <span style="display:grid;min-width:0;gap:${compacta ? 8 : 12}px;flex:1 1 ${compacta ? '10rem' : '14rem'};font-size:${compacta ? '.86rem' : '.95rem'}">
+      <span style="font-weight:700;color:color-mix(in srgb,${m.ganada ? 'var(--green)' : color} 59%,var(--text))">${m.ganada ? 'Medalla desbloqueada' : 'Medalla en progreso'}</span>
+      ${barra('Tiempo', m.min, m.objetivoMin, fmtMin)}
+      ${barra(unidad.charAt(0).toUpperCase() + unidad.slice(1), m.cantidad, m.objetivoCantidad)}
+    </span>
+  </span>`;
+}
+
 function mtCardHtml(m) {
+  if (esMedalla(m)) {
+    const r = estRuta(m.vinc[0].ref);
+    return `<button class="mt-card${m.hecho ? ' ok' : ''}" data-mt-ver="${esc(m.id)}">
+      <span class="mt-l1"><span>Estudio</span><span>${esc(mtQueda(m))}</span></span>
+      <b>${esc(m.t)}</b>${medallaHtml(r, true) || '<small>Revisar la ruta vinculada</small>'}</button>`;
+  }
   const P = mtProgreso(m), e = mtEtapaAhora(m), sem = mtSemana(m), V = m.vinc.length;
   return `<button class="mt-card${m.hecho ? ' ok' : ''}" data-mt-ver="${esc(m.id)}"><span class="mt-l1"><span>${esc(mtPlazoTexto[m.plazo] || mtCatN(m.cat))}</span><span>${esc(m.plazo ? m.vinc.filter(v => v.tipo === 'habito').map(v => mtFuente(v).t).join(' · ') : mtQueda(m))}</span></span>
     <b>${esc(m.t)}</b>
@@ -37987,11 +38289,12 @@ function mtCardHtml(m) {
     ${m.hecho ? '' : `<small>${V ? `${sem ? `Esta semana: ${mtPl(sem, 'acción', 'acciones')}` : 'Sin acciones esta semana'} · ${mtPl(V, 'cosa vinculada', 'cosas vinculadas')}` : 'Aún sin nada vinculado'}</small>`}</button>`;
 }
 function mtPremiosPendientes() {
-  const P = mtTodas().filter(m => !m.plazo && m.hecho && !m.premiada); if (!P.length) return;
+  const P = mtTodas().filter(m => !esMedalla(m) && !m.plazo && m.hecho && !m.premiada); if (!P.length) return;
   guardarAlPintar(() => { for (const m of P) { if (!m.hecho || m.premiada) continue; m.premiada = true; if (!m.hechoEn) m.hechoEn = today(); xpGanar(150, `Meta cumplida: ${m.t}`, 'mc:' + m.id, { cat: m.cat, unica: true }); } guardar(); });
 }
 function renderMetas() {
   if (!mtR) return;
+  medallasRevisar();
   try { mtPremiosPendientes(); } catch {}
   const A = mtActivas(), C = mtTodas().filter(m => m.hecho && !m.archivada).sort((a, b) => (b.hechoEn || '') < (a.hechoEn || '') ? -1 : 1), Ar = mtTodas().filter(m => m.archivada);
   const cab = mpPanel();
@@ -38016,6 +38319,7 @@ mtW.addEventListener('click', e => {
 // ---------- La ficha de la meta
 function mtFicha(id) {
   const m = mtGet(id); if (!m) { toast('Esa meta ya no está.'); return; }
+  if (esMedalla(m)) return medallaFicha(m);
   if (m.plazo) { mtHabForm(m); return; }
   const P = mtProgreso(m), E = mtEtapas(m), ahora = mtEtapaAhora(m), sem = mtSemana(m), desde = mtSemanaDesde(), lunes = xmLunes(), rev = m.revisiones.find(r => r.sem === lunes);
   const ritmo = mtRitmo(m), sugerir = !m.hecho && m.modo === 'numero' && m.etapas.length && m.etapas.every(e => e.hecho);
@@ -38424,14 +38728,14 @@ var MT_DE_FICHA = { tarea: 'tarea', habito: 'habito', ini: 'ini', ruta: 'ruta', 
 function mtAccion(tipo, ref, cls = 'link', style = '') {
   try {
     const t = MT_DE_FICHA[tipo]; if (!t || ref == null || ref === '') return '';
-    const L = mtDe(t, String(ref));
-    if (!L.length && !mtActivas().length) return '';
+    const L = mtDe(t, String(ref)).filter(m => !esMedalla(m));
+    if (!L.length && !mtActivas().some(m => !esMedalla(m))) return '';
     const txt = L.length ? `Meta: ${L[0].t.length > 40 ? L[0].t.slice(0, 39) + '…' : L[0].t}${L.length > 1 ? ` y ${L.length - 1} más` : ''}` : 'Vincular a una meta';
     return `<button type="button" class="${esc(cls)}" data-mt-tipo="${esc(t)}" data-mt-ref="${esc(ref)}"${style ? ` style="${style}"` : ''}>${esc(txt)}</button>`;
   } catch { return ''; }
 }
 function mtVincularSheet(tipo, ref) {
-  const f = mtFuente({ tipo, ref }), L = mtTodas().filter(m => (!m.plazo || tipo === 'habito') && !m.archivada && (!m.hecho || m.vinc.some(v => v.tipo === tipo && v.ref === ref)));
+  const f = mtFuente({ tipo, ref }), L = mtTodas().filter(m => !esMedalla(m) && (!m.plazo || tipo === 'habito') && !m.archivada && (!m.hecho || m.vinc.some(v => v.tipo === tipo && v.ref === ref)));
   showSheet(`<p class="paso">${esc(MT_TIPO[tipo])}</p><h2>«${esc(f.t)}» y tus metas</h2>
     <p class="meta">Toca una meta para vincularla o quitar el vínculo. Lo que haces aquí cuenta en «Lo que la mueve».</p>
     ${L.length ? `<div class="rows">${L.map(m => { const on = m.vinc.some(v => v.tipo === tipo && v.ref === ref); return `<button class="row" data-mt-vs="${esc(m.id)}"><span class="t"><div>${esc(m.t)}</div><small>${esc(mtCatN(m.cat))} · ${esc(mtQueda(m))}${on ? ' · vinculada' : ''}</small></span><span class="tag">${on ? '✓' : '+'}</span></button>`; }).join('')}</div>` : '<p class="meta">Aún no tienes metas en marcha.</p>'}
@@ -38510,6 +38814,7 @@ function mtToolActualizar(a) {
   a = a && typeof a === 'object' ? a : {};
   const L = mtTodas().filter(m => !m.archivada), m = buscar(L, String(a.meta || '').trim(), 't');
   if (!m) throw new Error(`No encontré esa meta. Metas: ${nombresDe(L, 't')}.`);
+  if (esMedalla(m)) throw new Error('Esta medalla se actualiza al registrar el estudio de su ruta.');
   if (m.plazo) throw new Error('Edita esta meta desde Hábitos. El avance se calcula al cumplir los hábitos vinculados.');
   const E = mtEtapas(m), et = E[(a.etapa | 0) - 1];
   switch (a.accion) {
@@ -41779,9 +42084,9 @@ function agUnaHoy(its) {
   const paso = it && (agFuente(it)?.paso || it.paso);
   const dia = agdHoyNavHtml(`<p class="paso">${esc(cap(fechaLarga(today())))}</p>`);
   const habito = it?.tipo === 'habito' ? agFuente(it) : null;
-  agW.innerHTML = `${agCabeceraHtml()}${dia}${agcSegHtml(true)}${agEnlacesDia()}${agConsHoyHtml()}<section class="ag-una" ${it ? agColorFila(it) : ''} aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
+  agW.innerHTML = `${agCabeceraHtml()}${dia}${agcSegHtml(true)}${agEnlacesDia()}${agConsHoyHtml()}${agEstudioHtml(today(),agItems())}<section class="ag-una" ${it ? agColorFila(it) : ''} aria-labelledby="ag-una-t" ${it ? `data-foco-id="${esc(it.id)}"` : ''}>
     ${it ? `<div class="ag-una-cab"><span>Paso ${its.length - pendientes.length + 1} de ${its.length}</span>${editable ? `<button type="button" class="link" id="ag-una-h" aria-label="Cambiar hora · ${esc(hora)}">${esc(hora)}</button>` : `<span>${esc(hora)}</span>`}</div>
-    <div class="ag-una-nombre"><h2 id="ag-una-t" tabindex="-1">${hbNombreHtml(habito, nombre)}</h2>${duracionNombreHtml(nombre,agMinNombre(it))}</div>${hbRopaHtml(window.hbRopaTexto(habito,its))}<small>${agOrigen(it)}</small>${hbDatosHoy(habito, true, true)}${agContexto(it)}${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
+    <div class="ag-una-nombre"><h2 id="ag-una-t" tabindex="-1">${hbNombreHtml(habito, nombre)}</h2>${duracionNombreHtml(nombre,agMinNombre(it))}</div>${!ejercicios && jornada?.carga ? `<span class="ag-carga-est">${esc(jornada.carga)}</span>` : ''}${hbRopaHtml(window.hbRopaTexto(habito,its))}<small>${agOrigen(it)}</small>${hbDatosHoy(habito, true, true)}${agContexto(it)}${agJornadaHtml(jornada)}${paso ? `<p>Primer paso · ${esc(paso)}</p>` : ''}
     <div class="ag-una-acciones"><button type="button" class="primary" data-foco="hecho">${ejercicios ? (ejercicios.ej ? 'Anotar · ' + esc(euEjT(ejercicios.ej, window.est.ruta(ejercicios.ruta))) : 'Anotar cantidad') : 'Hecho'}</button>${conExamen ? '<button type="button" class="outline" id="ag-una-examen">Modo examen</button>' : ''}${agPlayHtml(it,true)}
     ${it.tipo === 'habito' && hbRutDe(agFuente(it)) ? `<button type="button" class="link" data-rutina-editar="${esc(hbRutDe(agFuente(it)))}">Editar rutina</button>` : ''}
     <button type="button" class="link" id="ag-una-ficha">Ver detalles</button></div>`
@@ -48037,9 +48342,10 @@ function vacSet() {
 }
 function vacVueltaDe(d) { try { const S = vacSet(); return S ? S.vu.get(d) || '' : ''; } catch { return ''; } }
 // La regla de agendar: un día de vacaciones, el de volver y el siguiente cuentan como agendados.
-function vacAgendaLibre(d) { return vacDia(d) || !!vacVueltaDe(d); }
+function vacAgendaLibre(d) { return soloEstudioDia(d) || vacDia(d) || !!vacVueltaDe(d); }
 // ¿No resta esta pérdida? Todo en un día de vacaciones; el día de volver y el siguiente, la regla de agendar y las tareas vencidas de antes.
 function vacPenExenta(d, ref) {
+  if (soloEstudioDia(d) && !String(ref).startsWith('pa:estudio:')) return true;
   if (vacDia(d)) return true;
   const v = vacVueltaDe(d); if (!v || typeof ref !== 'string') return false;
   if (ref.startsWith('pg:agenda:')) return true;
@@ -48054,7 +48360,7 @@ function vacPenExenta(d, ref) {
 function vacDevolver() {
   let c = false;
   try {
-    if (!vacSet()) return false;
+    if (!vacSet() && !raSoloDesde()) return false;
     const P = ES.xpPen; if (!P || typeof P !== 'object') return false;
     const ahora = Date.now();
     for (const [d, m] of Object.entries(P)) for (const [ref, v] of Object.entries(m || {})) {
@@ -48383,7 +48689,7 @@ xpPenPoner = (f => function (dia, ref, n, c, m) {
 // El aviso de «Lo que quedó sin hacer»: sin lo de los días de vacaciones (no restó nada).
 xpAvisoPerdido = (f => function (P, L0, L1) {
   let L = P;
-  try { L = (Array.isArray(P) ? P : []).filter(x => !(x && !(+x.n > 0) && (vacDia(x.d) || (vacVueltaDe(x.d) && /^Tarea/.test(x.tipo || ''))))); } catch {}
+  try { L = (Array.isArray(P) ? P : []).filter(x => !(x && !(+x.n > 0) && (soloEstudioDia(x.d) || vacDia(x.d) || (vacVueltaDe(x.d) && /^Tarea/.test(x.tipo || ''))))); } catch {}
   if (!L.length) return;
   return f.call(this, L, L0, L1);
 })(xpAvisoPerdido);
@@ -48406,14 +48712,19 @@ function vacSemPide(h, k, N) {
 }
 hbSemMeta = (f => function (h, k) { return vacSemPide(h, k, f.apply(this, arguments)); })(hbSemMeta);
 const vacSemFria = (h, k) => { try { return !!vacSet() && hbSemNd(h, k) > 0 && hbSemMeta(h, k) === 0; } catch { return false; } };
+// La meta semanal original queda disponible. Solo la semana lograda suma a la racha.
+function hbSemanaEnPausa(h, k) {
+  return vacSemFria(h, k) || (hbSemNd(h, k) > 0 && hbSemDias(k).some(d =>
+    (!h.creado || d >= h.creado) && mpVigente(h, d) && soloEstudioDia(d) && !hbSemVale(h, d)));
+}
 hbSemRacha = function (h) {
   const t = today(); let r = hbSemOk(h, t) ? 1 : 0, l = new Date(hbSemLunes(t) + 'T12:00');
-  for (let i = 0; i < 520; i++) { l = addDays(l, -7); if (h.creado && dayKey(addDays(l, 6)) < h.creado) break; const k = dayKey(l); if (hbSemOk(h, k)) r++; else if (vacSemFria(h, k)) continue; else break; }
+  for (let i = 0; i < 520; i++) { l = addDays(l, -7); if (h.creado && dayKey(addDays(l, 6)) < h.creado) break; const k = dayKey(l); if (hbSemOk(h, k)) r++; else if (hbSemanaEnPausa(h, k)) continue; else break; }
   return r;
 };
 hbSemMejor = function (h) {
   const t = today(), fin = hbSemLunes(t); let best = 0, cur = 0, l = new Date(hbSemLunes(h.creado && /^\d{4}-\d\d-\d\d$/.test(h.creado) ? h.creado : t) + 'T12:00');
-  for (let i = 0; i < 520 && dayKey(l) <= fin; i++, l = addDays(l, 7)) { const k = dayKey(l); if (hbSemOk(h, k)) best = Math.max(best, ++cur); else if (vacSemFria(h, k)) continue; else if (k !== fin) cur = 0; }
+  for (let i = 0; i < 520 && dayKey(l) <= fin; i++, l = addDays(l, 7)) { const k = dayKey(l); if (hbSemOk(h, k)) best = Math.max(best, ++cur); else if (hbSemanaEnPausa(h, k)) continue; else if (k !== fin) cur = 0; }
   return best;
 };
 hbSemTxt = (f => function (h, d = today()) { try { if (vacSemFria(h, d)) return 'Semana de vacaciones'; } catch {} return f.apply(this, arguments); })(hbSemTxt);
@@ -48768,10 +49079,77 @@ function raCierreMapa() {
   if (k !== raCierreK) { raCierreK = k; raCierreM = raCierreDec(C); }
   return raCierreM;
 }
+// Racha opcional de estudio, independiente del historial de la racha general.
+// Un bloque atrasado suma cuando se estudió. Una sesión anotada aparte tiene su propio día.
+function raEstudioIndice(desde, hasta) {
+  const dias = new Map(), materias = new Map((ES.estudio?.materias || []).map(m => [m.id, m.nombre]));
+  const enRango = d => raOkDia(d) && d >= desde && d <= hasta;
+  for (const r of ES.estudio?.rutas || []) {
+    const id = r.materia || r.id, nombre = materias.get(id) || r.nombre || 'Estudio';
+    const fila = d => {
+      if (!dias.has(d)) dias.set(d, new Map());
+      const m = dias.get(d);
+      if (!m.has(id)) m.set(id, { nombre, plan: 0, real: 0 });
+      return m.get(id);
+    };
+    for (const [k, h] of Object.entries(r.hechos || {})) {
+      if (k === 'aviso' || !(h?.min > 0)) continue;
+      const d = raDk(h.en);
+      if (enRango(d)) fila(d).real += +h.min;
+    }
+    for (const x of r.sesiones || []) if (x.min > 0 && enRango(x.d)) fila(x.d).real += +x.min;
+    // En una ruta por cantidad los minutos internos solo reservan sitio en la agenda.
+    if (r.metaTipo === 'ej') continue;
+    const cierre = r.archivada || r.terminada ? raDk(r.terminada?.en || r.cambiado) : '';
+    if (r.archivada && !cierre) continue;
+    const plan = new Map();
+    for (const b of r.plan || []) if (enRango(b.d)) plan.set(b.d, (plan.get(b.d) || 0) + b.min);
+    for (const [d, min] of Object.entries(r.meta?.base || {})) if (enRango(d)) plan.set(d, min);
+    for (const [d, x] of Object.entries(r.fechas || {})) if (enRango(d) && x.min >= 0) plan.set(d, x.min);
+    for (const [d, min] of plan) {
+      if (!(min > 0) || d < r.inicio?.d || (r.fecha && d >= r.fecha) || (cierre && (d > cierre || (d === cierre && !dias.get(d)?.get(id)?.real)))) continue;
+      if (r.turnos?.[d]?.horas?.length === 0) continue;
+      fila(d).plan += +min;
+    }
+  }
+  return dias;
+}
+function raEstudioDia(d, desde, indice = raEstudioIndice(d, d)) {
+  // vacDia también protege el regreso para la racha general. En Estudio el regreso
+  // ya cuenta si tiene sesiones, desde el primer día después del descanso.
+  const V = vacLeer(), incluye = v => v?.desde && v.desde <= d && (!v.hasta || d <= v.hasta);
+  const vac = !!(incluye(V?.act) || (Array.isArray(V?.hist) && V.hist.some(incluye)));
+  const materias = d < desde || vac ? [] : [...(indice.get(d)?.values() || [])].filter(m => m.plan > 0);
+  const tot = materias.reduce((n, m) => n + m.plan, 0);
+  // El exceso en una materia nunca cubre los minutos que faltan en otra.
+  const hech = materias.reduce((n, m) => n + Math.min(m.plan, m.real), 0);
+  const k = d < desde ? 'antes' : vac ? 'vac' : !tot ? 'descanso' : hech >= tot ? 'ok' : d === today() ? 'hoy' : 'falla';
+  return { k, d, vac, materias, T: { tot, hech }, falta: tot - hech };
+}
+function raEstudioCalc(t, desde) {
+  const inicio = desde < agpDia(t, -730) ? agpDia(t, -730) : desde;
+  const indice = raEstudioIndice(inicio, t), dias = {}, c0 = agpDia(t, -RA_CONS);
+  let racha = 0, mejor = 0, met = 0, ele = 0;
+  for (let d = inicio < t ? inicio : t; d <= t; d = agpDia(d, 1)) {
+    const e = raEstudioDia(d, desde, indice);
+    if (e.k === 'ok') mejor = Math.max(mejor, ++racha);
+    if (e.k === 'falla') racha = 0;
+    if (d >= c0) {
+      dias[d] = { k: e.k === 'falla' ? 'roto' : e.k, e };
+      if (e.k === 'ok' || e.k === 'falla') { ele++; if (e.k === 'ok') met++; }
+    }
+  }
+  return { t, desde, racha, mejor, dias, hoy: dias[t].e, hoyK: dias[t].k, cons: { met, ele, pct: ele ? Math.round(met * 100 / ele) : null } };
+}
 // Todo el cálculo: la racha de hoy, la mejor, los días (de las últimas 3 semanas) y los avisos. Con caché por día y por cambio.
 function raCalc() {
-  const t = today(), k = `${t}|${+state.cambiado || 0}|${raGen}`;
-  if (raCache.k === k && raCache.v) return raCache.v;
+  const t = today(), estudio = raSoloDesde(), k = `${t}|${+state.cambiado || 0}|${raGen}|${estudio}`;
+  if (raCache.k === k && raCache.cuenta === state.enfoque && raCache.v) return raCache.v;
+  if (estudio) {
+    const v = raEstudioCalc(t, estudio);
+    raCache = { k, v, cuenta: state.enfoque };
+    return v;
+  }
   let cur = 0, mejor = 0, lun = '', libreUsado = false, ultRoto = '', antes = 0, ultLibre = '';
   const dias = {}, desde = agpDia(t, -27), M = raCierreMapa(), vivo = agpDia(t, -RA_VIVO), K2 = { o: 'ok', v: 'vac', f: 'falla' };
   const c0 = agpDia(t, -RA_CONS); let cMet = 0, cEle = 0;   // la consistencia: los últimos 28 días hasta ayer
@@ -48802,7 +49180,7 @@ function raCalc() {
   const hoy = dias[t]?.e || raEval(t);
   const cons = { met: cMet, ele: cEle, pct: cEle ? Math.round(cMet * 100 / cEle) : null };
   const v = { t, racha: cur, mejor, dias, hoy, hoyK: dias[t]?.k || 'hoy', ultRoto, antes, ultLibre, cons };
-  raCache = { k, v };
+  raCache = { k, v, cuenta: state.enfoque };
   return v;
 }
 function raRacha() { return raCalc().racha; }
@@ -48822,6 +49200,14 @@ function raLibreManana(m) {
 // ---------- Textos
 // corto: para la cabecera (cabe en una o dos líneas en un teléfono estrecho).
 function raHoyLinea(C = raCalc(), corto = false) {
+  if (C.desde) {
+    const e = C.hoy;
+    if (e.k === 'antes') return `Estudio desde el ${vacFL(C.desde)}`;
+    if (e.vac) return 'Estudio · Vacaciones';
+    if (!e.T.tot) return 'Estudio · Día de descanso';
+    const completas = e.materias.filter(m => m.real >= m.plan).length;
+    return corto ? `Estudio · ${e.T.hech}/${e.T.tot} min` : `Estudio · ${completas} de ${raPl(e.materias.length, 'materia', 'materias')} al día`;
+  }
   const e = C.hoy; if (!e || e.k === 'vac') return corto ? 'Hoy: de vacaciones' : 'Hoy: de vacaciones, tu racha está congelada';
   if (e.vac && e.k === 'ok') return corto ? 'Hoy: de vacaciones · cuenta ✓' : 'Hoy: de vacaciones · ya cuenta para tu racha';
   const sh = e.ag === true ? 'Hoy: nada que cuente aún' : 'Hoy: sin nada programado', T = e.T || { tot: e.H.tot, hech: e.H.hech };   // agendado solo con un evento o el recordatorio de dormir (no cuentan)
@@ -48831,6 +49217,7 @@ function raHoyLinea(C = raCalc(), corto = false) {
 }
 function raFaltaTxt(C = raCalc()) {
   const e = C.hoy; if (!e || e.k === 'vac' || e.vac) return '';
+  if (C.desde) return !e.T.tot ? '' : !e.falta ? 'hoy ya cuenta' : e.falta === 1 ? 'falta 1 min' : `faltan ${e.falta} min`;
   if (e.k === 'ok') return 'hoy ya cuenta';
   if (e.ag === false) return C.hoyK === 'hoy-libre' ? 'tu día libre cuida la racha' : 'agenda mañana y tu próxima racha empieza ahí';
   if (e.sinHab) return 'con una cosa hecha, hoy cuenta';
@@ -48838,6 +49225,7 @@ function raFaltaTxt(C = raCalc()) {
 }
 // De qué sale el total de hoy: «Hábitos 0 de 3 · Agenda 1 de 2 · Tareas 0 de 7 · Estudio 1 de 1» (solo lo que tiene algo).
 function raPartesTxt(e) {
+  if (e?.materias) return e.materias.map(m => `${m.nombre} ${m.real}/${m.plan} min`).join(' · ');
   const P = e && e.T && e.T.P; if (!P || e.sinHab) return '';
   return [['hab', 'Hábitos'], ['ag', 'Agenda'], ['tar', 'Tareas'], ['est', 'Estudio']].filter(([k]) => P[k] && P[k].tot > 0).map(([k, n]) => `${n} ${P[k].hech} de ${P[k].tot}`).join(' · ');
 }
@@ -48856,6 +49244,7 @@ function raQuien(d) { const t = today(); return d === t ? 'Hoy' : d === agpDia(t
 function raAvLeer() { const A = ES.rachaAv; return A && typeof A === 'object' && !Array.isArray(A) ? A : {}; }
 // El aviso pendiente (uno): racha reiniciada o día libre usado, de la última semana, si aún no se vio.
 function raAviso(C = raCalc()) {
+  if (C.desde) return null;
   const A = raAvLeer(), t = today(), lim = agpDia(t, -7), out = [];
   // «Hoy empieza otra» solo el día siguiente al que la rompió; después, con el día y lo que ya llevas.
   if (C.ultRoto && C.ultRoto >= lim && !(raOkDia(A.roto) && A.roto >= C.ultRoto)) {
@@ -48884,18 +49273,53 @@ function raSemana(d = today()) {
   for (let i = 0; i < 7; i++) {
     const x = agpDia(L, i), r = C.dias[x]; let k = r ? r.k : x > t ? 'fut' : 'antes';
     if (k === 'hoy' && r.e.k === 'ok') k = 'ok';
-    const s = { ok: 'cumplido', libre: 'protegido (día libre)', 'hoy-libre': 'protegido (día libre)', vac: 'vacaciones', roto: 'roto', hoy: 'hoy, aún en curso', fut: 'aún no llega', antes: 'sin datos' }[k];
+    const s = { ok: 'cumplido', libre: 'protegido (día libre)', 'hoy-libre': 'protegido (día libre)', vac: 'vacaciones', descanso: 'sin estudio programado', roto: 'roto', hoy: 'hoy, aún en curso', fut: 'aún no llega', antes: C.desde ? 'antes del inicio' : 'sin datos' }[k];
     out.push({ d: x, k, s: x === t && k !== 'hoy' ? `hoy, ${s}` : s, n: RA_DIAS[i], num: +x.slice(8), hoy: x === t });
   }
   return out;
 }
 function raSemanaHtml(d) {
   const S = raSemana(d);
-  const ico = k => ({ ok: '✓', libre: 'Libre', 'hoy-libre': 'Libre', vac: 'Vac', roto: '✕', hoy: '·', fut: '', antes: '·' }[k] ?? '·');
+  const ico = k => ({ ok: '✓', libre: 'Libre', 'hoy-libre': 'Libre', vac: 'Vac', descanso: '–', roto: '✕', hoy: '·', fut: '', antes: '·' }[k] ?? '·');
   return `<div class="ad-sem ra-sem" role="list" aria-label="Tu semana">${S.map(x => `<span class="ad-d ra-d ra-${x.k} ad-${({ ok: 'ok', libre: 'libre', 'hoy-libre': 'libre', vac: 'vac', roto: 'pen', fut: 'fut' })[x.k] || 'antes'}${x.hoy ? ' ad-hoy ra-hoy' : ''}" role="listitem" data-k="${x.k}" aria-label="${esc(`${x.n} ${x.num}: ${x.s}`)}"><small>${x.n.slice(0, 2)}</small><b>${ico(x.k)}</b></span>`).join('')}</div>`;
+}
+function raCambiarEstudio(activar) {
+  ES.soloEstudio = { desde: activar ? today() : '', mod: Math.max(Date.now(), (+ES.soloEstudio?.mod || 0) + 1) };
+  raGen++;
+  guardar();
+  raPintar(); adRepintar();
+  raSheet();
+}
+function raEstudioSheet(C) {
+  const e = C.hoy, falta = raFaltaTxt(C);
+  const materias = e.materias.map(m => `<div class="ra-materia">
+    <div><b>${esc(m.nombre)}</b><span>${m.real} / ${m.plan} min${m.real >= m.plan ? ' ✓' : ''}</span></div>
+    <progress max="${m.plan}" value="${Math.min(m.real, m.plan)}" aria-label="${esc(m.nombre)}"></progress></div>`).join('');
+  showSheet(`<div class="ra-h" id="ra-sheet">
+    <p class="paso">Racha de estudio · Desde el ${esc(vacFL(C.desde))}</p>
+    <h2 id="ra-tit"><span aria-hidden="true">🔥</span> ${raDiasTxt(C.racha)}</h2>
+    <p class="meta" id="ra-mejor">Mejor racha de estudio · ${raDiasTxt(C.mejor)}</p>
+    <h3 id="ra-hoy">${esc(raHoyLinea(C))}</h3>
+    <div id="ra-partes">${materias}</div>
+    ${falta ? `<p class="note">${esc(cap(falta))}.</p>` : ''}
+    <h3>Tu semana</h3>${raSemanaHtml()}
+    <p class="meta ra-ley">✓ Cumplido · – Descanso · Vac Vacaciones · ✕ Incompleto</p>
+    ${C.cons.ele ? `<p class="meta" id="ra-cons">Últimas 4 semanas · ${C.cons.met} de ${raDiasTxt(C.cons.ele)} de estudio cumplidos (${C.cons.pct} %)</p>` : ''}
+    <h3>Cómo funciona</h3>
+    <ol class="ra-reglas" id="ra-reglas">
+      <li>Cumple los minutos de cada materia en su día. Los minutos extra de una materia no cubren otra.</li>
+      <li>Cuentan los minutos que guardes en Estudio al completar un bloque o al anotar una sesión. Los ejercicios y documentos se registran aparte.</li>
+      <li>Si al terminar el día faltan minutos, la racha vuelve a cero. Las vacaciones y los días sin sesiones programadas mantienen la racha.</li>
+    </ol>
+    <p class="meta">La racha general conserva su historial. Si vuelves a activar solo estudio, empezarás desde ese día.</p>
+    <div class="actions"><button type="button" class="link" id="ra-modo">Volver a la racha general</button><button type="button" class="primary" id="ra-ok">Entendido</button></div>
+  </div>`);
+  $('#ra-modo').onclick = () => raCambiarEstudio(false);
+  $('#ra-ok').onclick = closeSheet;
 }
 function raSheet() {
   const C = raCalc(), A = raAviso(C), f = raFaltaTxt(C), vac = C.hoy?.k === 'vac';
+  if (C.desde) return raEstudioSheet(C);
   showSheet(`<div class="ra-h" id="ra-sheet"><h2 id="ra-tit"><span aria-hidden="true">🔥</span> ${raDiasTxt(C.racha)}</h2>
     <p class="meta" id="ra-mejor">Mejor racha: ${raDiasTxt(Math.max(C.mejor, C.racha))}</p>
     ${raConsTxt(C) ? `<p class="meta" id="ra-cons">${esc(raConsTxt(C))} (${C.cons.met} de ${raDiasTxt(C.cons.ele)})</p>` : ''}
@@ -48908,7 +49332,10 @@ function raSheet() {
     ${(() => { try { return adEstado().k !== 'ok' && !vac; } catch { return false; } })() ? '<p class="meta" id="ra-man"><button type="button" class="outline ra-btn" id="ra-ag-man">Agendar mañana</button></p>' : ''}
     <ol class="ra-reglas" id="ra-reglas"><li>Un día cuenta si quedó agendado desde la víspera y haces al menos el 80% de todo.</li><li>Todo: hábitos, agenda, tareas y Estudio de ese día. Si no hay nada programado, basta con una cosa hecha.</li><li>Cada semana tienes un día libre que cuida la racha, y las vacaciones la congelan.</li></ol>
     <p class="meta" id="ra-cons-nota">La consistencia mira las últimas 4 semanas: el día libre cuenta como no cumplido y los días de vacaciones no cuentan.</p>
-    <div class="actions"><button class="primary" id="ra-ok">Entendido</button></div></div>`);
+    <h3>Solo estudio</h3>
+    <p class="meta">Desde hoy puedes medir una racha aparte por los minutos que estudies en cada materia. Se conserva tu historial general.</p>
+    <div class="actions"><button type="button" class="link" id="ra-modo">Activar racha de estudio</button><button class="primary" id="ra-ok">Entendido</button></div></div>`);
+  $('#ra-modo').onclick = () => raCambiarEstudio(true);
   $('#ra-ok').onclick = () => { if (A) raAvVisto(); closeSheet(); };
   $('#ra-ag-man')?.addEventListener('click', () => { closeSheet(); try { adAbrirManana(); } catch (e) { console.warn('Racha', e); } });
 }
@@ -48918,11 +49345,12 @@ function raChip() {
   const b = document.getElementById('xp-chip'); if (!b) return;
   const C = raCalc(), e = C.hoy, ok = e?.k === 'ok', vac = e?.k === 'vac';
   const T = e?.T || { tot: e?.H?.tot || 0, hech: e?.H?.hech || 0 };
-  const w = vac ? 0 : ok ? 100 : e?.sinHab ? 0 : Math.round(Math.min(1, T.hech / Math.max(1, raMin80(T.tot))) * 100);
+  const w = vac ? 0 : ok ? 100 : e?.sinHab ? 0 : Math.round(Math.min(1, T.hech / Math.max(1, C.desde ? T.tot : raMin80(T.tot))) * 100);
   // En el Inicio la tarjeta ya dice la racha y lo de hoy: la cabecera (mismo sitio y alto, para que nada se mueva) dice la mejor racha.
   let ini = false; try { ini = view === 'inicio'; } catch {}
-  const html = ini ? `<span class="ra-ct">Mejor racha: ${raDiasTxt(Math.max(C.mejor, C.racha))}</span>` : `<span class="ra-ct">${esc(raHoyLinea(C, true))}</span> <span class="xc-bar" aria-hidden="true"><i style="width:${w}%"></i></span>${ok ? ' <span class="xc-hoy ok">hoy cuenta</span>' : ''}`;
+  const html = ini ? `<span class="ra-ct">${C.desde ? 'Estudio · ' : ''}Mejor racha: ${raDiasTxt(Math.max(C.mejor, C.racha))}</span>` : `<span class="ra-ct">${esc(raHoyLinea(C, true))}</span> <span class="xc-bar" aria-hidden="true"><i style="width:${w}%"></i></span>${ok ? ' <span class="xc-hoy ok">hoy cuenta</span>' : ''}`;
   if (html !== raChipHtml) { b.innerHTML = html; raChipHtml = html; }
+  b.classList.toggle('ra-estudio', !!C.desde && raOn());
   b.setAttribute('aria-label', `Tu racha: ${raDiasTxt(C.racha)}. ${raHoyLinea(C)}. Toca para ver tu racha.`);
   b.classList.add('ra-chip'); if (b.hidden) b.hidden = false;
   if (!b.dataset.raw) { b.dataset.raw = '1'; b.addEventListener('click', e => { if (!raOn()) return; e.stopImmediatePropagation(); raSheet(); }, true); }
@@ -48931,9 +49359,9 @@ function raGlobal() {
   const g = document.getElementById('global'); if (!g || !raOn()) return;
   const C = raCalc(), prev = g.dataset.raN;
   const s = g.querySelector('.g-streak'); if (!s) return;
-  const n = C.racha;
-  if (!s.classList.contains('ra-g') || prev !== String(n)) {
-    s.outerHTML = `<button type="button" class="g-streak ra-g${prev !== undefined && prev !== String(n) ? ' bump' : ''}" id="ra-g" title="Tu racha" aria-label="${esc(`Tu racha: ${raDiasTxt(n)}. Ver tu racha`)}">${flame(!n)}${n}</button>`;
+  const n = C.racha, titulo = C.desde ? 'Racha de estudio' : 'Tu racha';
+  if (!s.classList.contains('ra-g') || prev !== String(n) || s.title !== titulo) {
+    s.outerHTML = `<button type="button" class="g-streak ra-g${prev !== undefined && prev !== String(n) ? ' bump' : ''}" id="ra-g" title="${titulo}" aria-label="${esc(`${titulo}: ${raDiasTxt(n)}. Ver tu racha`)}">${flame(!n)}${n}</button>`;
   }
   g.dataset.raN = String(n); g.dataset.streak = String(n);
 }
@@ -48972,7 +49400,7 @@ const RA_NOCHE_MAX = 3;
 // ---------- La noche: si hoy aún no cuenta y todavía puede contar, lo que falta (una vez por noche en este teléfono)
 function raNoche() {
   try {
-    if (!raOn() || new Date().getHours() < 20) return false;
+    if (!raOn() || raSoloDesde() || new Date().getHours() < 20) return false;
     if (vacActiva() || vacDia(today())) return false;
     let ya = ''; try { ya = localStorage.getItem(claveCuenta('ra-noche')) || ''; } catch {}
     const t = today(); if (ya === t) return false;
@@ -48984,7 +49412,7 @@ function raNoche() {
     return true;
   } catch (er) { console.warn('Racha', er); return false; }
 }
-function raNocheTxt(C = raCalc()) { const e = C.hoy; return e.sinHab ? 'Para que hoy cuente en tu racha, basta con una cosa hecha.' : `Para que hoy cuente en tu racha: ${e.falta === 1 ? 'falta 1' : `faltan ${e.falta}`} de ${e.T ? e.T.tot : e.H.tot}.`; }
+function raNocheTxt(C = raCalc()) { if (C.desde) return raHoyLinea(C); const e = C.hoy; return e.sinHab ? 'Para que hoy cuente en tu racha, basta con una cosa hecha.' : `Para que hoy cuente en tu racha: ${e.falta === 1 ? 'falta 1' : `faltan ${e.falta}`} de ${e.T ? e.T.tot : e.H.tot}.`; }
 // ---------- Sin XP a la vista: lo que queda en algún texto se limpia (red de seguridad; lo principal se cambió en su sitio).
 function raSinXp(s) {
   s = String(s ?? ''); if (!/\bXP\b/.test(s)) return s;
@@ -49073,14 +49501,18 @@ function raCiencia(L) {
     if (t === 'Llevas y te faltan') return [t, 'Al principio motiva ver lo avanzado; pasada la mitad, lo que falta. Las barras de objetivos cambian de texto en la mitad.', r];
     if (t === 'Tras una mala noche, día corto') return [t, String(d).replace(', y baja la meta del día en vez de exigir más', ', en vez de exigir más'), r];
     if (t === 'XP que informa, no que paga') return ['Premios que informan, no que pagan', 'En 128 experimentos, los premios esperados por participar, terminar o rendir redujeron las ganas de seguir haciendo la tarea por gusto (d entre −0,28 y −0,40). En 183 estudios, los incentivos predijeron la cantidad, y la motivación propia, la calidad. Por eso ningún aviso promete premios y la app mide tu racha, no puntos.', r];
-    if (t === 'Volver vale más que no fallar') return [t, 'En un megaestudio con 61 293 personas y 54 intervenciones, lo que más aumentó las visitas al gimnasio fue premiar el regreso después de faltar. Por eso cada semana tienes un día libre que cuida la racha, y la racha de un hábito se puede reparar.', r];
+    if (t === 'Volver vale más que no fallar') return [t, 'En un megaestudio con 61 293 personas y 54 intervenciones, lo que más aumentó las visitas al gimnasio fue premiar el regreso después de faltar. ' + (raSoloDesde() ? 'La racha de un hábito se puede reparar.' : 'Por eso cada semana tienes un día libre que cuida la racha, y la racha de un hábito se puede reparar.'), r];
     return [t, raSinXp(d) || d, r];
   });
 }
 // «Tus datos»: la racha en lugar del nivel.
 function raDatosFila() { try { const C = raCalc(), cs = raConsTxt(C); return `<dt>Racha</dt><dd>${raDiasTxt(C.racha)} · mejor racha: ${raDiasTxt(Math.max(C.mejor, C.racha))}${cs ? ` · ${cs.replace(/^C/, 'c')}` : ''}</dd>`; } catch { return ''; } }
 // El asistente: sin XP en lo que ve; con la racha.
-function raIaDatos() { const C = raCalc(), e = C.hoy; return { dias: C.racha, mejor: Math.max(C.mejor, C.racha), hoy_cuenta: e?.k === 'ok', hoy: raHoyLinea(C), falta: raFaltaTxt(C), hoy_hecho: e?.T?.hech ?? 0, hoy_total: e?.T?.tot ?? 0, hoy_desglose: raPartesTxt(e), consistencia_4_semanas: C.cons?.pct ?? null, dias_cumplidos_4_semanas: C.cons?.met ?? 0, dias_elegibles_4_semanas: C.cons?.ele ?? 0, dia_libre_disponible: raLibreDisp(agpDia(today(), 1)) && raLibreDisp(today()) }; }
+function raIaDatos() {
+  const C = raCalc(), e = C.hoy;
+  return { dias: C.racha, mejor: Math.max(C.mejor, C.racha), hoy_cuenta: e?.k === 'ok', hoy: raHoyLinea(C), falta: raFaltaTxt(C), hoy_hecho: e?.T?.hech ?? 0, hoy_total: e?.T?.tot ?? 0, hoy_desglose: raPartesTxt(e), consistencia_4_semanas: C.cons?.pct ?? null, dias_cumplidos_4_semanas: C.cons?.met ?? 0, dias_elegibles_4_semanas: C.cons?.ele ?? 0,
+    ...(C.desde ? { modo: 'solo estudio', desde: C.desde, unidad: 'minutos', materias: e.materias } : { dia_libre_disponible: raLibreDisp(agpDia(today(), 1)) && raLibreDisp(today()) }) };
+}
 // ---------- Estilos
 const RA_CARD_CSS = `
   .ra-c { margin: 0 0 10px; padding: 2px 4px; border: 1.5px solid var(--line); border-radius: 18px; background: var(--bg, transparent); color: var(--text); }
@@ -49103,6 +49535,10 @@ const RA_OV_CSS = RA_CARD_CSS + `
   .ra-h .ra-ley { margin-top: 6px; font-size: .8rem; }
   .ra-h .ra-reglas { margin: 0; padding-left: 20px; color: var(--muted); font-size: .92rem; line-height: 1.45; }
   .ra-h .actions button { min-height: 44px; }
+  .ra-materia { margin-top: 12px; }
+  .ra-materia div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; font-size: .94rem; overflow-wrap: anywhere; }
+  .ra-materia span { font-variant-numeric: tabular-nums; }
+  .ra-materia progress { width: 100%; height: 10px; accent-color: var(--green, #2e9e5b); }
   .ra-sem { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 10px 0 2px; }
   .ra-d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 0; border-radius: 10px; min-width: 0; }
   .ra-d small { font-size: .7rem; color: var(--muted); }
@@ -49116,6 +49552,7 @@ const RA_DOC_CSS = RA_CARD_CSS + `
   #view-hoy .ra-c { margin-top: 2px; }
   /* La cabecera: lo de hoy hacia la racha, con 44 px de toque y el mismo sitio que ocupaba «Nivel · XP hoy». */
   body.ra-on #xp-chip.ra-chip { min-height: 44px; padding: 4px 0; }
+  body.ra-on #xp-chip.ra-chip.ra-estudio:not([hidden]) { display: flex; }
   body.ra-on #xp-chip .ra-ct b { color: var(--text); }
   body.ra-on #global .ra-g { min-height: 44px; min-width: 44px; justify-content: flex-end; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 1.6rem; font-weight: 600; cursor: pointer; }`;
 function raCss() {
@@ -49125,6 +49562,7 @@ function raCss() {
   try { document.body.classList.toggle('ra-on', raOn()); } catch {}
 }
 raCss();
+window.est?.escuchar?.(() => { if (raOn() && raSoloDesde()) queueMicrotask(raPintar); });
 try { iniW?.addEventListener('click', raClick); root.addEventListener('click', raClick); document.getElementById('view-hoy')?.addEventListener('click', raClick); } catch {}
 try { document.getElementById('global')?.addEventListener('click', e => { if (raOn() && e.target.closest?.('.ra-g')) raSheet(); }); } catch {}
 // ---------- Ganchos: cada guardado invalida la caché; las vistas pintan la racha; el XP queda oculto (sigue por dentro).
@@ -49155,6 +49593,11 @@ settings = (f => function () {
   try {
     const B = $('#sheet-body'); if (!B || !raOn()) return x;
     for (const r of B.querySelectorAll('.set-row')) if (/\bXP\b/.test(r.textContent || '') || r.querySelector('#s-xp')) r.hidden = true;
+    const ref = B.querySelector('#s-enf');
+    if (ref && !B.querySelector('#s-ra-modo')) {
+      ref.insertAdjacentHTML('beforebegin', `<div class="set-row"><span>Tu racha<small>${raSoloDesde() ? 'Solo estudio' : 'General'}</small></span><button type="button" class="link" id="s-ra-modo">Ver y cambiar</button></div>`);
+      B.querySelector('#s-ra-modo').onclick = raSheet;
+    }
   } catch (e) { console.warn('Racha', e); }
   return x;
 })(settings);
@@ -49163,6 +49606,7 @@ adEstado = (f => function () {
   const E = f.apply(this, arguments);
   try {
     if (!raOn() || !E || E.k === 'ok') return E;
+    if (raSoloDesde()) return { k: 'libre', m: E.m, txt: 'Mañana aún sin agendar · Tu racha depende del estudio' };
     const lib = raLibreManana(E.m);
     return { k: lib ? 'libre' : 'pen', m: E.m, txt: lib ? 'Mañana aún sin agendar · si no cuenta, tu día libre cuida la racha' : 'Mañana aún sin agendar. Con una cosa en su agenda, mañana puede contar.' };
   } catch (e) { console.warn('Racha', e); return E; }
@@ -49171,6 +49615,7 @@ adSemanaHtml = (f => function (d) { if (raOn()) return raSemanaHtml(d); return f
 adAvisoPend = (f => function () { if (raOn()) return []; return f.apply(this, arguments); })(adAvisoPend);
 adInfo = (f => function () {
   if (!raOn()) return f.apply(this, arguments);
+  if (raSoloDesde()) return raSheet();
   const E = adEstado();
   showSheet(`<h2>Agendar desde la víspera</h2>
     <p class="note">Un día cuenta como agendado si la noche antes ya tiene al menos una cosa en su agenda.</p>
@@ -49185,6 +49630,7 @@ adInfo = (f => function () {
 adNoche = (f => function () {
   if (!raOn()) return f.apply(this, arguments);
   try {
+    if (raSoloDesde()) return;
     const t = today(); if (new Date().getHours() < 20 || !adOkDia(adRegla().desde)) return;
     if (vacActiva() || vacAgendaLibre(agpDia(t, 1))) return;
     let ya = ''; try { ya = localStorage.getItem(claveCuenta('ad-noche')) || ''; } catch {}
@@ -49214,7 +49660,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // Para las pruebas y la consola. raOpc.metrica('xp') vuelve a mostrar el XP; raOpc.metrica('racha') (o sin valor) lo oculta.
 window.raOpc = {
   calc: () => { const C = raCalc(); return JSON.parse(JSON.stringify({ ...C, dias: Object.fromEntries(Object.entries(C.dias).map(([d, x]) => [d, x.k])) })); },
-  dia: d => JSON.parse(JSON.stringify(raEval(d))), racha: () => raRacha(), mejor: () => Math.max(raCalc().mejor, raCalc().racha), hoy: () => raHoyLinea(), falta: () => raFaltaTxt(),
+  dia: d => JSON.parse(JSON.stringify(raSoloDesde() ? raEstudioDia(d, raSoloDesde()) : raEval(d))), racha: () => raRacha(), mejor: () => Math.max(raCalc().mejor, raCalc().racha), hoy: () => raHoyLinea(), falta: () => raFaltaTxt(),
   semana: d => raSemana(d), aviso: () => raAviso(), visto: () => raAvVisto(), sheet: () => raSheet(), noche: () => raNoche(), nocheTxt: () => raNocheTxt(), on: () => raOn(),
   metrica: v => { if (v === 'xp' || v === 'racha') state.enfoque.metrica = v; else delete state.enfoque.metrica; raGen++; raChipHtml = ''; try { xpChipHtml = ''; } catch {} guardar(); try { document.body.classList.toggle('ra-on', raOn()); renderAll(); renderXp(); } catch {} return raOn(); },
   sinXp: s => raSinXp(s), ciencia: () => ciencia(), ia: () => raIaDatos(), estadoIa: () => JSON.parse(JSON.stringify(iaEstado())), sistemaIa: () => raIaSistema(IA_SYSTEM), limpiar: () => raRaices(), invalidar: () => { raGen++; },
