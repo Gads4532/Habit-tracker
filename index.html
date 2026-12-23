@@ -1503,7 +1503,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.50.0';
+const APP_VERSION = '2.50.1';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -8665,6 +8665,22 @@ const ENFOQUE_CSS = `
   #at-reglas option {color:var(--text);background:var(--bg);}
   @container (max-width:330px) { #at-reglas .at-regla {grid-template-columns:1fr;gap:4px;} }
 
+  #wa-puerta {box-sizing:border-box;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;padding:12px 20px max(20px,env(safe-area-inset-bottom));line-height:1.45}
+  #wa-puerta .wa-cab {padding-bottom:6px;border-bottom:1px solid var(--line)}
+  #wa-puerta #wa-pista {margin:10px 0}
+  #wa-puerta #wa-cerrar {font-weight:500;text-decoration:underline}
+  #wa-puerta #wa-confirmar:disabled {background:var(--soft);color:var(--text);opacity:1;font-variant-numeric:tabular-nums}
+  #wa-puerta .wa-cab, #av-personal #wa-web {display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #av-personal #wa-web {width:100%;padding:10px 14px;border-radius:14px;min-height:48px;background:var(--soft);text-align:left;margin-bottom:10px}
+  #wa-puerta h2 {margin:0}
+  #wa-puerta button, #wa-puerta a {min-height:44px}
+  #wa-puerta .primary {display:block;width:100%;min-height:48px;margin:12px 0 6px}
+  #wa-puerta a {display:flex;align-items:center;margin-top:6px;color:var(--text);text-decoration:underline}
+  #wa-puerta small {display:block;font-size:.9rem;line-height:1.42;border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+  #wa-puerta #wa-progreso {font-size:1.2rem;font-weight:700;margin:10px 0}
+  #wa-cantidad {font-size:1.4rem;text-align:center;background:var(--soft);border-radius:12px;min-height:52px}
+  #wa-apagar {color:var(--red);margin-left:12px}
+  #wa-error:empty {display:none}
   #av-personal #dc-abrir, #av-personal #at-abrir {
     display:flex; align-items:center; gap:12px; width:100%; min-height:58px; margin:12px 0;
     padding:10px 14px; background:var(--soft); border-radius:14px; text-align:left;
@@ -8730,6 +8746,10 @@ const ENFOQUE_CSS = `
   #av-personal-estado:empty {display:none;}
   #av-personal-estado {font-size:.9rem;line-height:1.35;color:var(--text);background:var(--soft);padding:10px;border-radius:10px;overflow-wrap:anywhere;}
   #av-personal-estado.bad, #av-personal #av-eliminar {color:var(--red);}
+  #av-web-agenda {margin:8px 0;display:grid;gap:8px;}
+  #av-web-agenda p {margin:0;font-size:.9rem;}
+  #av-web-agenda .av-botones {margin:0;}
+  #av-web-agenda .av-botones:has(> [hidden]:only-child) {display:none;}
   .av-estado { padding: 14px; background: var(--soft); border-radius: 16px; }
   .av-panel p { margin: 5px 0 10px; font-size: .92rem; line-height: 1.4; }
   .av-panel .link { min-height: 44px; color: var(--text); margin-right:12px; }
@@ -9222,6 +9242,7 @@ const ENFOQUE_HTML = `
   </footer>
 
 
+<dialog id="wa-puerta" aria-labelledby="wa-titulo" data-sin-hecho></dialog>
 <dialog id="sheet"><div class="sheet" id="sheet-body"></div></dialog>
 <div class="full" id="gate" hidden><div class="inner" id="gate-body"></div></div>
 <div class="full" id="focus" hidden><div class="inner" id="focus-body"></div></div>
@@ -9237,7 +9258,7 @@ root.innerHTML = `<style>${ENFOQUE_CSS}</style><div class="enf">${ENFOQUE_HTML}<
 const ovHost = document.createElement('div'); ovHost.id = 'view-overlays'; document.body.appendChild(ovHost);
 const ov = ovHost.attachShadow({ mode: 'open' });
 ov.innerHTML = `<style>${ENFOQUE_CSS}</style>`;
-for (const id of ['sheet', 'toast', 'gate', 'focus', 'xp-pop']) ov.appendChild(root.getElementById(id));
+for (const id of ['sheet', 'wa-puerta', 'toast', 'gate', 'focus', 'xp-pop']) ov.appendChild(root.getElementById(id));
 let LOCAL_KEY = claveCuenta('habit-enfoque-local');
 let local = {};
 try { local = JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}; } catch {}
@@ -24411,9 +24432,13 @@ function compartirRevWire(pacto) {
       try { await navigator.share({ text: t }); marcar(); return; } catch (e) { if (e?.name === 'AbortError') return; }
     }
     const tel = String(sel.otra ? '' : sel.tel || '').replace(/\D/g, '');
-    window.open(`https://wa.me/${tel}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
-    marcar();
-    try { await navigator.clipboard?.writeText(t); toast('Mensaje copiado, por si WhatsApp no se abre.'); } catch {}
+    const enviar = async () => {
+      window.open(`https://wa.me/${tel}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
+      marcar();
+      try { await navigator.clipboard?.writeText(t); toast('Mensaje copiado, por si WhatsApp no se abre.'); } catch {}
+    };
+    if (waRestringido()) waWeb(enviar);
+    else await enviar();
   };
   pintar();
 }
@@ -33330,7 +33355,7 @@ document.addEventListener('input', e => {
 // ---------- Botón Atrás (Android y navegador). En este orden: cierra la hoja o el diálogo de arriba (sin cambiar de sección), la
 // celebración o la puerta; con la sesión de enfoque en pantalla no la termina; si no hay nada abierto y no estás en Inicio, vuelve a
 // Inicio (con la animación de volver); en Inicio sin nada abierto deja que el teléfono salga de la app.
-const atrasDialogos = [sheet, document.getElementById('form-dialog'), document.getElementById('msg-dialog'), document.getElementById('finanzas-dialog')].filter(Boolean);
+const atrasDialogos = [sheet, ov.getElementById('wa-puerta'), document.getElementById('form-dialog'), document.getElementById('msg-dialog'), document.getElementById('finanzas-dialog')].filter(Boolean);
 const atrasPila = [];   // diálogos abiertos, el último arriba
 let atrasIgnora = false, atrasIgnoraT = 0;
 let atrasToque = false, atrasCW = null, atrasVigiaOn = false;   // 2.15.1 · un toque desde el último recorrido del historial; el vigía de Atrás
@@ -39076,6 +39101,8 @@ function atProgramar() {
 }
 function atRetirar() {
   avTrasPermiso?.(true);
+  $('#wa-puerta')?.close();
+  if (!waNativa()) { try { localStorage.removeItem(waClave()); } catch {} }
   clearTimeout(atEspera); atEspera = null; atCopia = atFecha = '';
   atLote = null; atEstadoLote = ''; atCubiertas.clear();
   try { if (atCompatible()) window.OrgAndroid.agendaTelefono(''); } catch (e) { console.warn('Limpiar el widget', e); }
@@ -39494,14 +39521,17 @@ function atPermitir(resumen) {
   else if (typeof puente?.activarAvisos === 'function') puente.activarAvisos();
   else throw new Error('Abre Ajustes de Android → Aplicaciones → Organización Personal → Notificaciones.');
 }
+function atEnlaceAndroid() {
+  // Un destino fijo sin datos de cuenta. Las versiones anteriores abren la ayuda
+  // en el navegador en lugar de ir a la tienda o descargar otro instalador.
+  const ayuda = 'https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=agenda&android=manual';
+  return 'intent://agenda/telefono#Intent;scheme=organizacionpersonal;package=io.github.gads4532.organizacion;S.browser_fallback_url=' + encodeURIComponent(ayuda) + ';end';
+}
 function atAccesoAlternativo(acceso) {
   const web = acceso === 'web';
   const contexto = web ? (opDesdeInicio() ? 'Estás en el acceso web de la pantalla de inicio.' : 'Estás en el navegador.')
     : 'Aún no se ha conectado el widget de Android.';
-  // Un destino fijo sin datos de cuenta. Las versiones anteriores abren la ayuda
-  // en el navegador en lugar de ir a la tienda o descargar otro instalador.
-  const ayuda = 'https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=agenda&android=manual';
-  const abrir = 'intent://agenda/telefono#Intent;scheme=organizacionpersonal;package=io.github.gads4532.organizacion;S.browser_fallback_url=' + encodeURIComponent(ayuda) + ';end';
+  const abrir = atEnlaceAndroid();
   const manual = new URL(location.href).searchParams.get('android') === 'manual';
   return `<p>${contexto} Abre <b>Organización Personal</b> desde la lista de aplicaciones del teléfono.</p>
     ${web && !manual ? `<a id="at-abrir-app" class="primary" href="${abrir}" rel="noopener" target="_blank">Abrir en Android</a>` : ''}
@@ -39539,8 +39569,8 @@ function atAbrir() {
       <p id="at-prueba-estado" role="status"></p>
       ${puente.configurarWhatsApp ? `<button class="at-fila" id="at-wa"><span><b>Bloqueo de WhatsApp</b>
         <small id="at-wa-nota">Elige cuántas actividades completar</small></span></button>` :
-        puente.inicioTelefono ? `<a class="at-fila" id="at-actualizar" target="_blank" rel="noopener" href="${OP_APK}"><span><b>Actualizar Android</b>
-        <small>Esta versión aún no incluye el bloqueo de WhatsApp.</small></span></a>` : ''}` :
+        `<button class="at-fila" id="at-wa-web"><span><b>Acceso protegido a WhatsApp</b>
+        <small>Desde esta app · Configurar</small></span></button>`}` :
         `<button id="at-volver">‹ Atrás</button>
         <p role="status" id="at-ayuda"></p><button id="at-permiso" class="primary" hidden></button>
         ${acceso === 'web' ? `<label class="av-fila"><input type="checkbox" id="at-local" ${c.app !== false ? 'checked' : ''}>
@@ -39617,6 +39647,7 @@ function atAbrir() {
     origen.hidden = false;
     dcAbrir();
   });
+  $('#at-wa-web')?.addEventListener('click', () => waWeb());
   $('#at-wa')?.addEventListener('click', () => {
     if (!atRevisar() && atEnviar()) puente.configurarWhatsApp();
   });
@@ -40216,6 +40247,7 @@ function avActualizar() {
   try {
     const cfg = avCfg(), ahora = Date.now(), activo = cfg.app !== false && vacAdmiteEntrega();
     dcActualizar(cfg);
+    if (waRegla()?.confirmada) waHoy();
     if (atCompatible() && atFecha !== today()) atProgramar();
     const consultar = activo || (sheet.open && $('#av-lista'));
     const items = consultar ? avItemsHoy() : [];
@@ -40243,6 +40275,156 @@ window.avActualizarLuego = () => {
   clearTimeout(avReloj);
   avReloj = setTimeout(avActualizar, 100);
 };
+// El navegador solo puede condicionar los enlaces que abre Organización Personal.
+// La regla y la confirmación pertenecen a este perfil local. No se guardan destinatarios ni mensajes.
+const waClave = () => claveCuenta('op-whatsapp');
+const waNativa = () => typeof window.OrgAndroid?.configurarWhatsApp === 'function';
+const waRegla = () => waNativa() ? null : avLeer(waClave());
+function waHoy() {
+  const fecha = today(), regla = waRegla();
+  const filas = atDia(fecha,fecha,[]).filas;
+  const hechas = filas.filter(f => f.hecha).length;
+  const meta = regla?.meta || 0;
+  const cumple = meta > 0 && hechas >= meta;
+  if (regla?.confirmada && (!cumple || regla.confirmada !== fecha)) {
+    delete regla.confirmada;
+    regla.revision = crypto.randomUUID();
+    localStorage.setItem(waClave(), JSON.stringify(regla));
+  }
+  return {fecha, meta, hechas, total:filas.length, cumple, confirmada:cumple && regla.confirmada === fecha, revision:regla?.revision};
+}
+function waWeb(continuar) {
+  if (!comprobarPerfil() || saliendoPerfil) return;
+  if (waNativa()) {
+    if (atEnviar()) window.OrgAndroid.configurarWhatsApp();
+    return;
+  }
+  const dialogo = $('#wa-puerta'), perfil = waClave();
+  if (dialogo.open) return;
+  let intervalo, inicio, espera;
+  const vigente = () => dialogo.open && !saliendoPerfil && comprobarPerfil() && perfil === waClave();
+  const parar = () => { clearInterval(intervalo); inicio = null; espera = null; };
+  const perderFoco = () => { inicio = null; if (espera) espera.disabled = true; };
+  function salir() {
+    parar();
+    window.removeEventListener('blur',perderFoco);
+    document.removeEventListener('visibilitychange',perderFoco);
+    window.removeEventListener('storage',cambio);
+    dialogo.removeEventListener('close',salir);
+    dialogo.replaceChildren();
+  }
+  function cambio(e) {
+    if (e.key === perfil && vigente()) pintar();
+  }
+  function guardar(meta,confirmada) {
+    if (!vigente()) return false;
+    try {
+      if (!meta) localStorage.removeItem(perfil);
+      else localStorage.setItem(perfil,JSON.stringify({meta,revision:crypto.randomUUID(),confirmada}));
+      return true;
+    } catch {
+      $('#wa-error').textContent = 'No se pudo guardar. Revisa el almacenamiento de este dispositivo.';
+      return false;
+    }
+  }
+  function abrir() {
+    if (!vigente()) return;
+    const estado = waHoy();
+    if (!estado.confirmada) return pintar();
+    dialogo.close();
+    if (continuar) continuar();
+    else if (opSistemaAndroid || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+      window.open('whatsapp://send','_self');
+    else window.open('https://web.whatsapp.com/','_blank','noopener');
+  }
+  function esperar(e, etiqueta, accion) {
+    espera = $('#wa-confirmar');
+    const valida = () => {
+      if (!vigente() || document.hidden || !document.hasFocus()) { perderFoco(); return false; }
+      if (inicio == null) inicio = performance.now();
+      const segundos = Math.max(0,Math.ceil(30-(performance.now()-inicio)/1000));
+      espera.disabled = segundos > 0;
+      espera.textContent = segundos > 0 ? 'Espera ' + segundos + ' s' : etiqueta;
+      return !segundos;
+    };
+    espera.onclick = () => {
+      if (!valida()) return;
+      const ahora = waHoy();
+      if (ahora.fecha !== e.fecha || ahora.revision !== e.revision || ahora.cumple !== e.cumple) return pintar();
+      accion();
+    };
+    intervalo = setInterval(valida,250);
+    valida();
+  }
+  function pintar(editar = false, reducir = null) {
+    parar();
+    const e = waHoy();
+    const ajustes = !e.meta || editar;
+    const texto = reducir != null ? (reducir ? 'Bajar la meta a ' + reducir : 'Desactivar la protección') :
+      ajustes ? 'Actividades que debes completar cada día' :
+      e.confirmada ? 'Acceso confirmado por hoy.' :
+      e.cumple ? 'Meta cumplida. Mantén esta ventana al frente 30 segundos y confirma.' :
+      e.total < e.meta ? 'Añade más actividades a tu agenda para llegar a la meta.' : 'Completa tu meta de hoy para entrar.';
+    dialogo.innerHTML = `<div class="wa-cab"><h2 id="wa-titulo">WhatsApp</h2><button id="wa-cerrar">Cerrar</button></div>
+      <p id="wa-progreso">Hoy · ${e.hechas} de ${e.meta || e.total}</p>
+      <p id="wa-pista">${texto}</p>
+      ${ajustes ? `<form><input id="wa-cantidad" type="number" inputmode="numeric" aria-labelledby="wa-pista" min="1" max="99" value="${e.meta || 3}" required>
+        <button class="primary" id="wa-guardar">${e.meta ? 'Guardar meta' : 'Activar acceso protegido'}</button></form>` :
+      reducir != null || (e.cumple && !e.confirmada) ? '<button id="wa-confirmar" class="primary" disabled>Espera 30 s</button>' :
+      e.confirmada ? '<button class="primary" id="wa-abrir">Abrir WhatsApp</button>' :
+        '<button class="primary" id="wa-ir-agenda">Ir a la agenda de hoy</button>'}
+      ${e.meta ? ajustes || reducir != null ? '<button id="wa-cancelar">Conservar mi meta</button>' :
+        '<button id="wa-ajustar">Cambiar meta</button>' : ''}
+      ${editar ? '<button id="wa-apagar">Desactivar</button>' : ''}
+      <p id="wa-error" role="alert"></p>
+      <small>La pausa se aplica al abrir WhatsApp desde aquí. El icono original sigue disponible.</small>
+      ${opSistemaAndroid ? (OP_ANDROID ? `<a href="${OP_APK}" target="_blank" rel="noopener">Actualizar Android para proteger el icono</a>` :
+        `<a id="wa-android" href="${atEnlaceAndroid()}" target="_blank" rel="noopener">Bloquear también en Android ›</a>`) : ''}`;
+    $('#wa-cerrar').onclick = () => dialogo.close();
+    $('#wa-cancelar')?.addEventListener('click', () => pintar());
+    $('#wa-ajustar')?.addEventListener('click', () => pintar(true));
+    $('#wa-apagar')?.addEventListener('click', () => pintar(false,0));
+    $('#wa-ir-agenda')?.addEventListener('click', () => {
+      dialogo.close();
+      window.opAbrirAgendaHoy();
+    });
+    $('#wa-abrir')?.addEventListener('click',abrir);
+    if (!dialogo.open) dialogo.showModal();
+    if (ajustes) {
+      dialogo.querySelector('form').onsubmit = ev => {
+        ev.preventDefault();
+        const meta = $('#wa-cantidad').valueAsNumber;
+        if (!Number.isInteger(meta) || meta < 1 || meta > 99 || !vigente()) return;
+        if (e.revision !== waRegla()?.revision) return pintar();
+        if (e.meta > meta) return pintar(false,meta);
+        if (e.meta === meta || guardar(meta)) pintar();
+      };
+    } else if (reducir != null) esperar(e,reducir ? 'Confirmar cambio' : 'Confirmar desactivación', () => {
+      if (guardar(reducir)) pintar();
+    });
+    else if (e.cumple && !e.confirmada) esperar(e,'Confirmar y abrir WhatsApp',() => {
+      if (guardar(e.meta,e.fecha)) abrir();
+    });
+    dialogo.scrollTop = 0;
+  }
+  dialogo.addEventListener('close',salir);
+  window.addEventListener('blur',perderFoco);
+  document.addEventListener('visibilitychange',perderFoco);
+  window.addEventListener('storage',cambio);
+  pintar();
+}
+function waRestringido() {
+  return !!waRegla()?.meta && !waHoy().confirmada;
+}
+document.addEventListener('click', e => {
+  const enlace = e.composedPath().find(n => n.matches?.('a[href^="https://wa.me/"]'));
+  if (!enlace || !waRestringido()) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  waWeb(() => { if (enlace.isConnected) enlace.click(); });
+},true);
+
+
 function avAbrirTelefono() {
   avPersonal();
   if (atCompatible()) atAbrir();
@@ -40791,6 +40973,26 @@ async function avAplicarRecordatorios(c, prefs, activar, id, soloApp = false) {
     }
   }
 }
+function avInstalarIOS() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios && !navigator.standalone && !opDesdeInicio();
+}
+const avGuiaIOS = 'En Safari, pulsa Compartir → Añadir a pantalla de inicio. Abre la app desde ese icono para activar los avisos.';
+
+// La campana y Ajustes comparten la suscripción, las pausas y la cuenta del dispositivo.
+async function avGuardarAjustes(anterior, prefs, elegido, activar, activo) {
+  const uid = auth?.uid || '';
+  const reinicio = avPrefsCambio(anterior.prefs, prefs);
+  if ((activar || activo) && elegido === 'push') await avSuscribir(prefs, activar);
+  if (uid !== (auth?.uid || '')) throw new Error('Cambió la cuenta. Vuelve a abrir Notificaciones.');
+  avSetCfg({ ...anterior, uid, prefs, modo: elegido, on: activar || anterior.on === true, pendiente: false,
+    desde: activar ? Date.now() : anterior.desde, activado: activar ? Date.now() : anterior.activado });
+  if (activar && !ES.avisosDesde) ES.avisosDesde = today();
+  if (activar || reinicio) guardar();
+  if (OP_ANDROID) suNat();
+  avReprogramar();
+}
+
 function avPersonal(id = '', confirmacion = '') {
   avOcultarBanda();
   document.getElementById('av-local').hidden = true;
@@ -40800,11 +41002,12 @@ function avPersonal(id = '', confirmacion = '') {
   const dias = original?.dias || [], frecuencia = !dias.length ? 'una' : dias.length === 7 ? 'diaria' : 'dias';
   const nativo = OP_ANDROID && typeof window.OrgAndroid?.programarAviso === 'function';
   const bloqueado = !nativo && window.Notification?.permission === 'denied';
-  const compatible = nativo || avWeb(), entrar = !nativo && !auth;
+  const compatible = nativo || (avWeb() && !avInstalarIOS()), entrar = !nativo && !auth;
+  const webAgenda = !original && !OP_ANDROID;
+  const cuenta = compatible && !bloqueado && entrar
+    ? '<div class="av-botones"><button type="button" id="av-iniciar">Iniciar sesión</button><button type="button" id="av-registro">Crear cuenta</button></div>' : '';
   const activo = avTelefonoActivo() && c.modo !== 'app' && !c.pendiente && (!nativo || avPermisoActividad());
-  const ayuda = !compatible ? (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-      ? 'En iPhone o iPad, abre la app en Safari, pulsa Compartir y elige «Añadir a pantalla de inicio». Ábrela desde ese icono.'
-      : 'Este navegador no admite notificaciones del teléfono. Abre la app en un navegador compatible.')
+  const ayuda = !compatible ? (avInstalarIOS() ? avGuiaIOS : 'Este navegador no admite notificaciones del teléfono. Prueba con un navegador actualizado.')
     : bloqueado ? 'Las notificaciones están bloqueadas. Permítelas en los ajustes de este sitio y abre de nuevo la campana.'
     : entrar ? 'Inicia sesión en tu teléfono para recibir avisos con la app cerrada.'
     : nativo ? 'En este teléfono. Abre la app con frecuencia para renovar las repeticiones.'
@@ -40814,9 +41017,17 @@ function avPersonal(id = '', confirmacion = '') {
   showSheet(`<section class="av-panel" id="av-personal" data-sin-hecho>
     <div class="av-botones"><h2>Notificaciones</h2><button type="button" id="av-vuelve">${original ? '‹ Atrás' : 'Cerrar'}</button></div>
     <div id="av-personal-estado" role="status">${esc(confirmacion)}</div>
+    ${webAgenda ? `<section id="av-web-agenda" class="av-estado">
+      <strong>Avisos de Agenda</strong>
+      <p id="av-web-estado" role="status"></p>
+      ${cuenta}
+      <button type="button" class="primary" id="av-web-on" hidden>Activar avisos de Agenda</button>
+      <div class="av-botones"><button type="button" id="av-probar-tel" hidden>Probar en dispositivo</button></div>
+    </section>` : ''}
     ${!original && atAndroid ? `<button type="button" id="at-abrir">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M7 13h10M7 17h6"/></svg>
       <span><b>Agenda en el teléfono</b><small>${atCompatible() ? 'Avisos y widgets de Android' : 'Avisos y acceso al widget'}</small></span><span aria-hidden="true">›</span></button>` : ''}
+    ${!original && !waNativa() ? '<button type="button" id="wa-web"><b>Acceso protegido a WhatsApp</b><span aria-hidden="true">›</span></button>' : ''}
     ${original ? '' : `<button type="button" id="dc-abrir">${icon('movil')}<span><b>Hora de desconexión</b>
       <small id="dc-resumen">Configurar horario</small></span><span aria-hidden="true">›</span></button>`}
     <form>
@@ -40834,16 +41045,15 @@ function avPersonal(id = '', confirmacion = '') {
         ${['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'].map((dia,i) =>
           `<button type="button" data-av-dia="${i}" aria-label="${dia}" aria-pressed="${dias.includes(i)}">${DAY_L[i]}</button>`).join('')}
       </div>
-      <p class="av-ayuda">${esc(ayuda)}${!vacAdmiteEntrega() ? ' Los avisos están en pausa por vacaciones.' : ''}</p>
-      ${compatible && !bloqueado && entrar
-        ? '<div class="av-botones"><button type="button" id="av-iniciar">Iniciar sesión</button><button type="button" id="av-registro">Crear cuenta</button></div>'
+      ${webAgenda ? '' : `<p class="av-ayuda">${esc(ayuda)}${!vacAdmiteEntrega() ? ' Los avisos están en pausa por vacaciones.' : ''}</p>`}
+      ${cuenta ? (webAgenda ? '' : cuenta)
         : `<button type="submit" class="primary" id="av-programar" ${!compatible || bloqueado ? 'disabled' : ''}>${original ? 'Guardar cambios' : 'Programar notificación'}</button>`}
       ${original ? '<button type="button" class="link" id="av-eliminar">Eliminar notificación</button>' : ''}
     </form>
-    ${!original && activos.length ? `<h3>${activo ? 'Programadas' : 'Guardadas · sin activar'} · ${activos.length}</h3>
+    ${!original && activos.length ? `<h3 id="av-programadas">${activo ? 'Programadas' : 'Guardadas · sin activar'} · ${activos.length}</h3>
       ${activos.map(x => `<button type="button" class="av-fila" data-av-editar="${esc(x.id)}"><span>${esc(x.texto)}<small>${esc(avCuando(x))}</small></span>${icon('lapiz')}</button>`).join('')}` : ''}
     <div class="av-botones">
-      <button id="av-ajustes">Ajustes</button>${activo ? '<button id="av-probar-tel">Probar en dispositivo</button>' : ''}<button id="av-historial">Avisos de hoy</button>
+      <button id="av-ajustes">Ajustes</button>${activo && !webAgenda ? '<button id="av-probar-tel">Probar en dispositivo</button>' : ''}<button id="av-historial">Avisos de hoy</button>
     </div>
   </section>`);
   const panel = $('#av-personal'), form = panel.querySelector('form'), estado = $('#av-personal-estado');
@@ -40860,6 +41070,7 @@ function avPersonal(id = '', confirmacion = '') {
   $('#av-vuelve').onclick = () => original ? avPersonal() : closeSheet();
   $('#at-abrir')?.addEventListener('click', atAbrir);
   $('#dc-abrir')?.addEventListener('click', dcAbrir);
+  $('#wa-web')?.addEventListener('click', () => waWeb());
   dcActualizar(c);
   $('#av-ajustes').onclick = avisosSheet;
   $('#av-historial').onclick = avCentro;
@@ -40870,13 +41081,48 @@ function avPersonal(id = '', confirmacion = '') {
     estado.textContent = txt; estado.classList.toggle('bad', error);
     estado.scrollIntoView({block:'nearest'});
   };
+  let actualizarWeb;
   const ejecutar = async fn => {
     if (panel.inert) return;
     panel.inert = true;
     try { await fn(); }
-    catch (e) { decir(e.name === 'NotAllowedError' ? 'Permite las notificaciones del sitio y vuelve a intentarlo.' : e.message || 'No se pudo guardar.', true); }
-    finally { panel.inert = false; }
+    catch (e) {
+      if (webAgenda && window.Notification?.permission === 'denied') estado.textContent = '';
+      else decir(e.name === 'NotAllowedError' ? 'Permite las notificaciones del sitio y vuelve a intentarlo.' : e.message || 'No se pudo guardar.', true);
+    }
+    finally { panel.inert = false; actualizarWeb?.(); }
   };
+  if (webAgenda) {
+    const activar = $('#av-web-on'), nota = $('#av-web-estado');
+    actualizarWeb = () => {
+      if (!panel.isConnected) return;
+      const cfg = avCfg(), concedido = compatible && Notification.permission === 'granted';
+      const denegado = compatible && Notification.permission === 'denied';
+      const listo = avTelefonoActivo() && cfg.modo === 'push' && !cfg.pendiente && cfg.prefs?.agenda !== false;
+      activar.hidden = !compatible || entrar || denegado || listo;
+      activar.textContent = cfg.pendiente ? 'Reconectar avisos de Agenda' : 'Activar avisos de Agenda';
+      $('#av-probar-tel').hidden = !concedido;
+      if ($('#av-programar')) $('#av-programar').disabled = !compatible || denegado;
+      nota.textContent = (!compatible ? ayuda
+        : denegado ? 'Notificaciones bloqueadas. Permítelas en los ajustes de este sitio y vuelve a abrir la campana.'
+        : entrar ? ayuda
+        : listo ? 'Activos en este dispositivo, incluso con la app cerrada.'
+        : cfg.pendiente ? 'Falta verificar la conexión con este dispositivo.'
+        : 'Recibe avisos aquí aunque cierres la app.') + (!vacAdmiteEntrega() ? ' En pausa por vacaciones.' : '');
+    };
+    actualizarWeb();
+    activar.onclick = () => ejecutar(async () => {
+      if (!navigator.onLine) throw new Error('Conéctate a internet para activar los avisos.');
+      estado.textContent = '';
+      nota.textContent = 'Activando avisos…';
+      const anterior = avCfg();
+      // En la primera activación solo se solicita Agenda. Los demás tipos son optativos.
+      const prefs = anterior.prefs ? {...anterior.prefs} : Object.fromEntries(AVISOS.map(([k]) => [k,false]));
+      prefs.agenda = true;
+      await avGuardarAjustes(anterior, prefs, 'push', true, false);
+      if (panel.isConnected && $('#av-programadas')) $('#av-programadas').textContent = 'Programadas · ' + activos.length;
+    });
+  }
   const guardarAviso = nuevo => ejecutar(async () => {
     if (nuevo && nativo) {
       await avPedirPermiso(panel,avPermisoActividad,() => atPermitir(false));
@@ -40915,13 +41161,14 @@ function avPersonal(id = '', confirmacion = '') {
 window.avisosSheet = avisosSheet;
 window.avPersonal = avPersonal;
 const rutaAvisos = new URL(location.href).searchParams.get('avisos');
-if (rutaAvisos === 'desconexion' || (rutaAvisos === 'agenda' && atAndroid) || (auth && ['1','crear'].includes(rutaAvisos))) {
+if (rutaAvisos === 'whatsapp' || rutaAvisos === 'desconexion' || (rutaAvisos === 'agenda' && atAndroid) || (auth && ['1','crear'].includes(rutaAvisos))) {
   const enlace = new URL(location.href);
   enlace.searchParams.delete('avisos');
   history.replaceState(history.state, '', enlace);
   setTimeout(() => {
     if (sheet.open || cambioPerfil) return;
-    if (rutaAvisos === '1') avisosSheet();
+    if (rutaAvisos === 'whatsapp') waWeb();
+    else if (rutaAvisos === '1') avisosSheet();
     else { avPersonal(); if (rutaAvisos === 'desconexion') dcAbrir(); else if (rutaAvisos === 'agenda') atAbrir(); }
   },0);
 }
@@ -40932,11 +41179,12 @@ function avisosSheet(confirmacion = '') {
   prefs.max = [2,3,4,5,6,7,8].includes(+prefs.max) ? +prefs.max : 4;
   const activo = avTelefonoActivo() && (c.modo !== 'android' || avPermisoActividad()), bloqueado = window.Notification?.permission === 'denied';
   const nativo = OP_ANDROID && typeof window.OrgAndroid?.programarAviso === 'function';
-  const modo = nativo ? 'android' : auth && avWeb() && !bloqueado ? 'push' : 'app';
+  const modo = nativo ? 'android' : auth && avWeb() && !avInstalarIOS() && !bloqueado ? 'push' : 'app';
   const localActivo = activo && c.modo === 'app';
   const nota = modo === 'android' ? 'Programa las próximas 24 horas al abrir la app o cambiar tu día.'
     : bloqueado ? 'Permite las notificaciones del sitio en el navegador para recibirlas también con la app cerrada.'
-    : !avWeb() ? 'Aquí funcionan con la app abierta. En iPhone, añade la app a la pantalla de inicio y ábrela desde allí.'
+    : avInstalarIOS() ? avGuiaIOS
+    : !avWeb() ? 'Este navegador solo admite avisos dentro de la app.'
     : !auth ? 'Puedes recibirlos aquí mientras uses la app. Inicia sesión para que lleguen también con la app cerrada.'
     : 'También con la app cerrada. Se usan tus horarios guardados en la nube.';
   const boton = !activo ? (modo === 'app' ? 'Activar en la app' : 'Activar notificaciones') :
@@ -41009,16 +41257,7 @@ function avisosSheet(confirmacion = '') {
     if (activar && elegido === 'android') {
       await avPedirPermiso(panel,avPermisoActividad,() => atPermitir(false));
     }
-    const uid = auth?.uid || '';
-    const reinicio = avPrefsCambio(anterior.prefs, prefs);
-    if ((activar || activo) && elegido === 'push') await avSuscribir(prefs, activar);
-    if (uid !== (auth?.uid || '')) throw new Error('Cambió la cuenta. Vuelve a abrir Notificaciones.');
-    avSetCfg({ ...anterior, uid, prefs, modo: elegido, on: activar || anterior.on === true, pendiente: false,
-      desde: activar ? Date.now() : anterior.desde, activado: activar ? Date.now() : anterior.activado });
-    if (activar && !ES.avisosDesde) ES.avisosDesde = today();
-    if (activar || reinicio) guardar();
-    if (OP_ANDROID) suNat();
-    avReprogramar();
+    await avGuardarAjustes(anterior, prefs, elegido, activar, activo);
     if (sheet.open && panel.isConnected) {
       if (activar) avisosSheet(elegido === 'app' ? 'Recibirás los avisos mientras uses la app.' : 'Avisos activados.');
       else if (salir) { closeSheet(); toast('Preferencias guardadas.'); }
