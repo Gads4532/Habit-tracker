@@ -145,6 +145,13 @@ public final class AgendaTelefono extends BroadcastReceiver {
                 if (!Integer.valueOf(1).equals(datos.get("v")) || !(datos.get("panel") instanceof Boolean)) return false;
                 JSONArray dias = datos.getJSONArray("dias");
                 if (dias.length() == 0 || dias.length() > 7) return false;
+                // "dias" conserva el formato de la semana visible para versiones anteriores.
+                // La reserva se consulta por fecha al avanzar el reloj del teléfono.
+                if (datos.has("reserva")) {
+                    JSONArray reserva = datos.getJSONArray("reserva");
+                    if (dias.length() != 7 || reserva.length() > 7) return false;
+                    for (int i = 0; i < reserva.length(); i++) dias.put(reserva.getJSONObject(i));
+                }
                 editor.putBoolean("panel", datos.getBoolean("panel"));
                 if (Boolean.TRUE.equals(datos.opt("avisoDesconexion"))) editor.putBoolean("avisoDesconexion", true);
                 String horaCama = datos.optString("horaCama","");

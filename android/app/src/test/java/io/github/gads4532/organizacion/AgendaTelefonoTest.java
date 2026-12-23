@@ -70,6 +70,29 @@ public class AgendaTelefonoTest {
         return new JSONObject().put("v", 1).put("panel", panel).put("dias", new JSONArray().put(dia)).toString();
     }
 
+    @Test public void copiaDeDosSemanasCompatibleConLaAgendaDeSieteDias() throws Exception {
+        JSONObject plan = new JSONObject(agenda(false,0));
+        JSONArray semana = plan.getJSONArray("dias"), reserva = new JSONArray();
+        java.util.Calendar fecha = java.util.Calendar.getInstance();
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        for (int n = 1; n < 14; n++) {
+            fecha.add(java.util.Calendar.DATE, 1);
+            (n < 7 ? semana : reserva).put(new JSONObject().put("fecha", fmt.format(fecha.getTime()))
+                    .put("filas", new JSONArray().put(fila("Sesión " + n, "12:30",false))));
+        }
+        plan.put("reserva", reserva);
+        assertTrue(AgendaTelefono.guardar(app, plan.toString()));
+        var copia = app.getSharedPreferences(AgendaTelefono.CANAL, android.content.Context.MODE_PRIVATE);
+        String ultimo = fmt.format(fecha.getTime());
+        assertTrue(copia.getString(ultimo, "").contains("Sesión 13"));
+        assertNull(AgendaTelefono.dia(app, 7));
+        reserva.put(semana.getJSONObject(0));
+        assertFalse(AgendaTelefono.guardar(app, plan.toString()));
+        assertTrue(copia.contains(ultimo));
+        assertTrue(AgendaTelefono.guardar(app, agenda(false,0)));
+        assertFalse(copia.contains(ultimo));
+    }
+
     @Test public void panelPrivadoYUnaSolaNotificacion() throws Exception {
         String plan = agenda(true, 0);
         assertTrue(AgendaTelefono.guardar(app, plan));
