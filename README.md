@@ -4,7 +4,7 @@ Antes «Habit Tracker». La dirección y los datos se mantienen.
 
 ## Revisión de contenidos y avisos · 2.52.0
 
-En **Estudio**, las materias con material asignado tienen un panel por evaluación y tema. Desde **Agenda → Ver ejercicios** puedes continuar con el primer pendiente, leer la página del libro, consultar el plan y marcar o desmarcar **Hecho**. El progreso se sincroniza con la cuenta. Registra el tiempo real de estudio por separado. Para cargar el material privado hace falta conexión.
+En **Estudio**, las materias con material asignado tienen un panel por evaluación y tema. Desde **Agenda → Ver ejercicios** puedes continuar con el primer pendiente, leer la página del libro, consultar el plan y marcar o desmarcar **Hecho**. En los cursos por guías, **Material** abre los documentos y las tablas. Completar todas las preguntas de una guía suma un documento el día en que marcas la última. Las prácticas opcionales se muestran por separado. El progreso se sincroniza con la cuenta. Registra el tiempo real de estudio por separado. Para cargar el material privado hace falta conexión.
 
 En Android, abre la campana y permite las notificaciones de **Sesiones con medalla**. Para ver la próxima actividad sobre otras apps, pulsa **Activar barra 24/7** y permite la superposición. La barra anticipa la desconexión del teléfono una hora antes. Abre la app después de cambiar tu agenda en otro dispositivo para renovar la programación local.
 

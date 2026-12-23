@@ -2839,9 +2839,12 @@ function riFusion(a, b) {
     for (const [id,x] of Object.entries(v.hechos || {})) {
       if (!/^[A-Za-z0-9.]+-\d+$/.test(id) || !Number.isSafeInteger(x?.mod) || x.mod < 1 ||
           !(x.d === '' || /^\d{4}-\d{2}-\d{2}$/.test(x.d))) continue;
-      if (!fichas[id] || x.mod >= fichas[id].mod) fichas[id] = {d:x.d,mod:x.mod};
+      if (!fichas[id] || x.mod >= fichas[id].mod) fichas[id] = {d:x.d,mod:x.mod,...(x.extra === true ? {extra:true} : {})};
     }
-    conjunto[k] = {ruta:ficha.ruta,nombre:ficha.nombre,total:+ficha.total || 0,mod:+ficha.mod || 0,hechos:fichas};
+    const guias = Object.fromEntries(Object.entries(ficha.guias || {}).filter(([seccion,n]) =>
+      /^[A-Za-z0-9.]+$/.test(seccion) && Number.isSafeInteger(n) && n>0 && n<=10000));
+    conjunto[k] = {ruta:ficha.ruta,nombre:ficha.nombre,total:+ficha.total || 0,mod:+ficha.mod || 0,hechos:fichas,
+      ...(Object.keys(guias).length ? {guias} : {})};
   }
   return conjunto;
 }
@@ -28206,20 +28209,37 @@ function euCardHtml(r) {
     ${av}
     <div class="row-b"><button class="primary" data-ver="${esc(r.id)}">Ver ruta</button><button class="eu-term" data-anotar="${esc(r.id)}">Anotar estudio</button><button class="eu-term" data-term="${esc(r.id)}" aria-label="Terminar la ruta ${esc(r.nombre)}">Terminar</button></div></div>`;
 }
+// Una guía suma un documento en la fecha del último ejercicio, aun si abarca varios días.
+function riGuiasCompletas(curso) {
+  const fechas = [];
+  for (const [id,n] of Object.entries(curso.guias || {})) {
+    let ultima = '';
+    for (let i=1;i<=n;i++) {
+      const d = curso.hechos?.[id+'-'+i]?.d;
+      if (!d) { ultima = ''; break; }
+      if (d>ultima) ultima=d;
+    }
+    if (ultima) fechas.push(ultima);
+  }
+  return fechas;
+}
 function riPorDia(r) {
   const dias = {};
   for (const curso of Object.values(ES.revisionEstudio || {})) {
     if (curso.ruta !== r?.id) continue;
-    for (const x of Object.values(curso.hechos || {})) if (x.d) dias[x.d] = (dias[x.d] || 0) + 1;
+    const fechas = curso.guias ? riGuiasCompletas(curso)
+      : Object.values(curso.hechos || {}).filter(x=>x.d && !x.extra).map(x=>x.d);
+    for (const d of fechas) dias[d] = (dias[d] || 0) + 1;
   }
   return dias;
 }
 function riAcceso(ruta) {
   return Object.entries(ES.revisionEstudio || {}).filter(([,c]) => !ruta || c.ruta === ruta).map(([id,c]) => {
-    const n = Object.values(c.hechos || {}).filter(x=>x.d).length;
+    const n = Object.values(c.hechos || {}).filter(x=>x.d && !x.extra).length;
+    const resumen = c.guias ? riGuiasCompletas(c).length+' de '+Object.keys(c.guias).length+' guías completas' : n+' de '+c.total+' hechos';
     return `<button type="button" class="ri-acceso" data-revisar="${esc(id)}">
       <span class="ri-icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/></svg></span>
-      <span><b>${ruta ? 'Ver ejercicios' : 'Revisión de contenidos'}</b><small>${esc(c.nombre)} · ${n} de ${c.total} hechos</small></span><span aria-hidden="true">›</span></button>`;
+      <span><b>${ruta ? 'Ver ejercicios' : 'Revisión de contenidos'}</b><small>${esc(c.nombre)} · ${esc(resumen)}</small></span><span aria-hidden="true">›</span></button>`;
   }).join('');
 }
 async function riAbrir(id, directo) {
@@ -28238,10 +28258,10 @@ async function riAbrir(id, directo) {
     if (!vigente()) return;
     abrirRevision({nombre:curso.nombre, directo, pedir, vigente,
       marcas:()=> ES.revisionEstudio?.[id]?.hechos || {},
-      marcar(k) {
+      marcar(k,extra) {
         if (!vigente()) throw Error();
         const lista = ES.revisionEstudio[id].hechos, antes = lista[k];
-        lista[k] = {d:antes?.d ? '' : today(),mod:Math.max(Date.now(), (antes?.mod || 0)+1)};
+        lista[k] = {d:antes?.d ? '' : today(),mod:Math.max(Date.now(), (antes?.mod || 0)+1),...(extra ? {extra:true} : {})};
         try { guardar({exigirLocal:true}); } catch (e) {
           if (antes) lista[k] = antes; else delete lista[k];
           throw e;
