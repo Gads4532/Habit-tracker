@@ -40,6 +40,13 @@ def probar(browser, ancho):
 
     assert estado() == [[False, False], False, 0]
     assert p.evaluate('id=>est.ruta(id).plan.map(b=>est.ejSug(id,b.id))', ruta) == [2, 3, 2]
+    p.evaluate("document.querySelector('[data-view=agenda]').click()")
+    resumen = p.locator('.ae-plan')
+    expect(resumen).to_contain_text('Sesión 1/3')
+    expect(resumen).to_contain_text('40 min · 2 ejercicios')
+    assert resumen.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    resumen.locator('.ae-sesion').click()
+    expect(p.locator('#eu-medalla')).to_have_text('Ver medalla')
     p.evaluate('id=>est.marcar(est.ruta(id).plan[0].id,true,{min:40,ej:7})', ruta)
     assert estado() == [[False, True], False, 0], estado()
     sid = p.evaluate('id=>est.sesionCrear(id,{min:80,ej:0}).id', ruta)

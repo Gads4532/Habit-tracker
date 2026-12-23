@@ -4,6 +4,7 @@ Antes «Habit Tracker». La dirección y los datos se mantienen.
 
 ## Racha y medallas de estudio · 2.47.0
 
+- En **Agenda** verás las sesiones de las rutas con medalla, su horario, la cantidad prevista y el avance acumulado. Si hay un descanso de hasta una hora entre dos sesiones, verás cuánto dura. Toca una sesión del resumen para abrir su ruta.
 - En **Estudio**, elige una duración de 25, 40, 50 o 90 minutos. Para medir tiempo y cantidad, selecciona **Las dos** e indica el total de cada uno. Puedes contar ejercicios, documentos u otra unidad.
 - Abre la ficha de la ruta y pulsa **Crear medalla de estudio**. En **Estudio** y **Metas** verás el avance de los dos requisitos. Al completar una sesión, registra los minutos reales y las unidades terminadas. También cuentan las sesiones que añadas por separado.
 - Al alcanzar ambos objetivos, la medalla pasa a **Cumplidas** y suma 150 XP en segundo plano. Si corriges un registro y dejas de cumplir un requisito, la medalla vuelve a estar en progreso y se retira el premio hasta que cumplas los dos.

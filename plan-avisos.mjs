@@ -550,6 +550,7 @@ function estudioDe(C, fecha) {
           const acumulado = i => alRitmo ? Math.round(meta * (inicio + i) / total) : Math.round(faltan * i / n);
           sugeridos = acumulado(pos + 1) - acumulado(pos);
         }
+        if (r.minEjSesion > 0 && r.minEjSesion === r.config?.ejDia) sugeridos = r.minEjSesion;
         const ej = Math.max(ejN(b.ej), esSesion(b) ? Math.max(ejN(r.minEjSesion), sugeridos) : 0);
         const min = r.metaTipo === 'ej' ? 0 : ejN(fila?.minMan ? fila.min : b.min);
         const texto = estTexto(b, materia, temas) || nombre || (ej ? 'Ejercicios' : '');
