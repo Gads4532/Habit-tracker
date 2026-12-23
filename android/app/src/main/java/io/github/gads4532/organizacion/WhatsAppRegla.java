@@ -22,23 +22,26 @@ final class WhatsAppRegla {
 
     private WhatsAppRegla() {}
 
-    private static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("objetivo_whatsapp", Context.MODE_PRIVATE);
+    // Conserva la meta y confirmación de las instalaciones anteriores.
+    static SharedPreferences prefs(Context c, String paquete) {
+        return c.getSharedPreferences(PAQUETE.equals(paquete) ? "objetivo_whatsapp" : "objetivo_app_" + paquete,
+                Context.MODE_PRIVATE);
     }
 
     static final class Estado {
         final AgendaTelefono.Dia dia;
-        final String fecha;
+        final String fecha, paquete;
         final boolean instalada, activa, permiso, confirmada, cumplida;
         final int cantidad, hechas, total;
         private final long revision;
 
-        private Estado(Context c) {
-            SharedPreferences p = prefs(c);
+        private Estado(Context c, String paquete) {
+            this.paquete = paquete;
+            SharedPreferences p = prefs(c, paquete);
             activa = p.contains("cantidad");
             cantidad = p.getInt("cantidad", 3);
             revision = p.getLong("revision", 0);
-            instalada = c.getPackageManager().getLaunchIntentForPackage(PAQUETE) != null;
+            instalada = c.getPackageManager().getLaunchIntentForPackage(paquete) != null;
             permiso = WhatsAppServicio.conectado();
             dia = AgendaTelefono.hoy(c);
             fecha = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
@@ -60,58 +63,58 @@ final class WhatsAppRegla {
         }
     }
 
-    static synchronized Estado estado(Context c) { return new Estado(c); }
+    static Estado estado(Context c) { return estado(c, PAQUETE); }
+    static synchronized Estado estado(Context c, String paquete) { return new Estado(c, paquete); }
 
-    static synchronized void activar(Context c, int cantidad) {
+    static void activar(Context c, int cantidad) {
         if (cantidad < 1 || cantidad > 99) throw new IllegalArgumentException("Objetivo de 1 a 99");
-        SharedPreferences p = prefs(c);
-        p.edit().remove("confirmada").putInt("cantidad", cantidad)
-                .putLong("revision", p.getLong("revision", 0) + 1).apply();
+        Bloqueos r = new Bloqueos(c, PAQUETE);
+        r.meta = cantidad;
+        r.guardar(c);
     }
 
-    static synchronized void desactivar(Context c) {
-        SharedPreferences p = prefs(c);
-        if (p.contains("cantidad")) p.edit().clear().putLong("revision", p.getLong("revision", 0) + 1).apply();
-    }
+    static void desactivar(Context c) { new Bloqueos(c, PAQUETE).borrar(c); }
 
     static synchronized void agendaActualizada(Context c) {
-        SharedPreferences p = prefs(c);
-        if (!p.contains("cantidad")) return;
-        Estado actual = estado(c);
-        if (!actual.cumplida) {
-            // Deshacer una actividad también invalida una cuenta atrás que esté en marcha.
-            p.edit().remove("confirmada").putLong("revision", actual.revision + 1).apply();
-        } else if (!actual.confirmada && p.contains("confirmada")) {
-            p.edit().remove("confirmada").apply();
+        for (String paquete : Bloqueos.activas(c)) {
+            SharedPreferences p = prefs(c, paquete);
+            if (!p.contains("cantidad")) continue;
+            Estado actual = estado(c, paquete);
+            if (!actual.cumplida) {
+                // Deshacer una actividad también invalida una cuenta atrás en marcha.
+                p.edit().remove("confirmada").putLong("revision", actual.revision + 1).apply();
+            } else if (!actual.confirmada && p.contains("confirmada")) {
+                p.edit().remove("confirmada").apply();
+            }
         }
     }
 
     static synchronized boolean confirmar(Context c, Estado inicial, long inicio) {
         if (inicial == null || !inicial.cumplida || inicio < 0 ||
                 SystemClock.elapsedRealtime() - inicio < SEGUNDOS * 1000L) return false;
-        Estado ahora = estado(c);
+        Estado ahora = estado(c, inicial.paquete);
         if (!ahora.cumplida || inicial.revision != ahora.revision || !inicial.fecha.equals(ahora.fecha)) return false;
-        prefs(c).edit().putString("confirmada", ahora.fecha).apply();
+        prefs(c, inicial.paquete).edit().putString("confirmada", ahora.fecha).apply();
         return true;
     }
 
     static boolean bloqueado(Context c) {
-        return prefs(c).contains("cantidad") && !estado(c).confirmada;
+        return Bloqueos.bloqueada(c, PAQUETE, false);
     }
 
-    static Intent pantalla(Context c) {
-        return new Intent(c, WhatsAppPausaActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+    static Intent pantalla(Context c, String paquete) {
+        return new Intent(c, WhatsAppPausaActivity.class).putExtra("paquete", paquete).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
     }
 
-    static void abrir(Context c) {
-        if (bloqueado(c)) return;
-        Intent destino = c.getPackageManager().getLaunchIntentForPackage(PAQUETE);
+    static void abrir(Context c, String paquete) {
+        if (Bloqueos.bloqueada(c, paquete, false)) return;
+        Intent destino = PausaConfig.destino(c, paquete);
         if (destino != null) try {
             c.startActivity(destino);
             return;
         } catch (ActivityNotFoundException | SecurityException ignored) {}
-        Toast.makeText(c, "No se pudo abrir WhatsApp en este teléfono.", Toast.LENGTH_LONG).show();
+        Toast.makeText(c, "No se pudo abrir la aplicación en este teléfono.", Toast.LENGTH_LONG).show();
     }
 
     static void inicio(Activity a) {

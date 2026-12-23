@@ -39,14 +39,17 @@ import java.util.Locale;
 
 /** Ventana opcional con la agenda local o los widgets elegidos en el teléfono. */
 public final class AgendaFlotante extends Service {
-    private static final String CANAL = "agenda_flotante";
+    static final String CANAL = "agenda_flotante";
+    private static final String CONTINUA = "continua";
     private static final String OCULTAR = "io.github.gads4532.organizacion.OCULTAR_FLOTANTE";
     private static final int ID = 2470;
     private static final int FONDO = 0xff101819, TINTA = 0xfff3f4ef, ACENTO = 0xffb9e2d0;
     private static final Locale ES = new Locale("es");
     private static volatile boolean activo;
     private static WeakReference<AgendaFlotante> actual = new WeakReference<>(null);
-    private boolean viendoSemana;
+    private boolean viendoSemana, persistente;
+    private static boolean pidiendoPermiso;
+    private String ultimoResumen;
     private final Handler hilo = new Handler(Looper.getMainLooper());
     private WindowManager ventanas;
     private WindowManager.LayoutParams posicion;
@@ -89,20 +92,68 @@ public final class AgendaFlotante extends Service {
         AgendaFlotante barra = actual.get();
         if (barra != null) barra.dibujar(false);
     }
-    static void apagar(Context c) { c.stopService(new Intent(c, AgendaFlotante.class)); }
+    static void durantePermiso(boolean esperando) {
+        pidiendoPermiso = esperando;
+        visibilidadApp();
+    }
+
+    static SharedPreferences preferencias(Context c) {
+        return c.getSharedPreferences(CANAL, MODE_PRIVATE);
+    }
+
+    static boolean continua(Context c) {
+        return disponible() && preferencias(c).getBoolean(CONTINUA,false);
+    }
+
+    private static void desactivar(Context c) {
+        preferencias(c).edit().remove(CONTINUA).apply();
+    }
+
+    static void apagar(Context c) {
+        desactivar(c);
+        c.stopService(new Intent(c, AgendaFlotante.class));
+    }
+
+    // Solo se llama después de aceptar el diálogo de la app y el permiso de Android.
+    static void iniciar(Context c, boolean continua) {
+        if (!disponible() || !Settings.canDrawOverlays(c)) return;
+        preferencias(c).edit().putBoolean(CONTINUA,continua).apply();
+        try {
+            c.startForegroundService(new Intent(c,AgendaFlotante.class).putExtra(CONTINUA,continua));
+        } catch (RuntimeException e) {
+            desactivar(c);
+            throw e;
+        }
+    }
+
+    // BOOT_COMPLETED y MY_PACKAGE_REPLACED permiten recuperar el servicio specialUse.
+    // Si Android lo impide, no programamos reintentos ni abrimos ventanas de permisos.
+    static void restaurar(Context c) {
+        if (!continua(c) || activo) return;
+        if (!Settings.canDrawOverlays(c) || !c.getSharedPreferences(AgendaTelefono.CANAL,MODE_PRIVATE).contains("panel")) {
+            desactivar(c);
+            return;
+        }
+        try {
+            c.startForegroundService(new Intent(c,AgendaFlotante.class).putExtra(CONTINUA,true));
+        } catch (RuntimeException ignorado) { }
+    }
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        if (intent == null || OCULTAR.equals(intent.getAction()) || !disponible() || !Settings.canDrawOverlays(this)) {
+        // Un intent nulo es una recuperación del proceso solicitada por Android.
+        persistente = intent == null || intent.getBooleanExtra(CONTINUA,false);
+        agenda = getSharedPreferences(AgendaTelefono.CANAL,MODE_PRIVATE);
+        if (!disponible() || !Settings.canDrawOverlays(this) || !agenda.contains("panel")
+                || (persistente && !continua(this)) || (intent != null && OCULTAR.equals(intent.getAction()))) {
             detener();
             return START_NOT_STICKY;
         }
         try {
-            notificacion();
+            notificacion(true);
             if (!escuchando) {
                 ventanas = getSystemService(WindowManager.class);
-                agenda = getSharedPreferences(AgendaTelefono.CANAL, MODE_PRIVATE);
                 IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
                 f.addAction(Intent.ACTION_USER_PRESENT);
                 f.addAction(Intent.ACTION_SCREEN_ON);
@@ -122,22 +173,48 @@ public final class AgendaFlotante extends Service {
         } catch (RuntimeException e) {
             detener();
         }
-        return START_NOT_STICKY;
+        return activo && persistente ? START_STICKY : START_NOT_STICKY;
     }
 
-    private void notificacion() {
-        NotificationChannel canal = new NotificationChannel(CANAL,"Agenda flotante",NotificationManager.IMPORTANCE_LOW);
-        canal.setShowBadge(false);
-        getSystemService(NotificationManager.class).createNotificationChannel(canal);
+    private String resumen() {
+        // Sin nombres, notas ni títulos, incluso si se muestra en la pantalla de bloqueo.
+        AgendaTelefono.Dia datos = AgendaTelefono.hoy(this);
+        if (datos == null) return "Abre Agenda para actualizar.";
+        int n = 0;
+        for (AgendaTelefono.Fila fila : datos.filas) if (!fila.hecha) n++;
+        return (n == 0 ? "Sin pendientes" : n == 1 ? "1 pendiente" : n + " pendientes") + " · Ver agenda de hoy";
+    }
+
+    private void notificacion(boolean iniciar) {
+        NotificationManager gestor = getSystemService(NotificationManager.class);
+        if (iniciar) {
+            NotificationChannel canal = new NotificationChannel(CANAL,"Agenda flotante",NotificationManager.IMPORTANCE_LOW);
+            canal.setShowBadge(false);
+            gestor.createNotificationChannel(canal);
+        }
+        // El servicio necesita una notificación incluso si aún no puede enseñarla.
+        // Cuando Android conceda el permiso publicamos el resumen sin esperar otra tarea.
+        NotificationChannel canal = gestor.getNotificationChannel(CANAL);
+        boolean permitido = AvisoReceptor.permitidos(this) && canal != null
+                && canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        if (!permitido) ultimoResumen = null;
+        if (!iniciar && !permitido) return;
+        String resumen = resumen();
+        if (!iniciar && resumen.equals(ultimoResumen)) return;
+        if (permitido) ultimoResumen = resumen;
         PendingIntent abrir = PendingIntent.getActivity(this,ID,rapida(),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent fin = PendingIntent.getService(this,ID,new Intent(this,AgendaFlotante.class)
                 .setAction(OCULTAR),PendingIntent.FLAG_IMMUTABLE);
         android.app.Notification n = new NotificationCompat.Builder(this,CANAL)
-                .setSmallIcon(R.drawable.ic_agenda_rapida).setContentTitle("Agenda flotante")
-                .setContentText("Toca para ver la agenda de hoy.")
-                .setContentIntent(abrir).setOngoing(true).setSilent(true).setShowWhen(false)
-                .addAction(0,"Quitar",fin).build();
-        if (Build.VERSION.SDK_INT >= 34) startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                .setSmallIcon(R.drawable.ic_agenda_rapida)
+                .setContentTitle(persistente ? "Agenda flotante 24/7" : "Agenda flotante")
+                .setContentText(resumen).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setContentIntent(abrir).setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setShowWhen(false)
+                .addAction(0,"Apagar barra",fin).build();
+        if (!iniciar) {
+            try { gestor.notify(ID,n); } catch (SecurityException ignorado) { }
+        } else if (Build.VERSION.SDK_INT >= 34) startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(ID,n);
     }
 
@@ -152,6 +229,7 @@ public final class AgendaFlotante extends Service {
     }
 
     private void detener() {
+        desactivar(this);
         activo = false;
         actual.clear();
         retirar();
@@ -197,15 +275,21 @@ public final class AgendaFlotante extends Service {
 
     private void dibujar(boolean expandir) {
         if (!activo) return;
-        if (!Settings.canDrawOverlays(this)) { detener(); return; }
-        if (viendoSemana || bloqueado() || AvisoReceptor.appVisible) { retirar(); return; }
+        if (!Settings.canDrawOverlays(this) || (persistente && !continua(this))) { detener(); return; }
+        if (viendoSemana || pidiendoPermiso || bloqueado() || (AvisoReceptor.appVisible && !persistente)) {
+            retirar();
+            return;
+        }
+        notificacion(false);
         hilo.removeCallbacks(cerrar);
         abierto = expandir;
         SharedPreferences p = getSharedPreferences(CANAL,MODE_PRIVATE);
         boolean compacto = p.getBoolean("compacto",false);
         boolean elegidos = !WidgetsElegidos.leer(this).isEmpty() || !WidgetsExternos.ids(this).isEmpty();
         boolean mostrar = elegidos && !plegado && !compacto;
-        int w = Math.min(ancho()-dp(20),dp(expandir ? 304 : compacto ? 50 : mostrar ? 306 : elegidos ? 190 : 242));
+        int extra = persistente ? 48 : 0;
+        int w = Math.min(ancho()-dp(20),dp(expandir ? 304 : compacto ? 50+extra
+                : mostrar ? 306 : elegidos ? 190+extra : 242+extra));
         if (tarjetas != null) {
             desplazamiento = tarjetas.getScrollY();
             tarjetas.parar();
@@ -312,7 +396,24 @@ public final class AgendaFlotante extends Service {
         b.setOnClickListener(v -> dibujar(true));
         moverCon(b);
         b.setMinHeight(dp(50));
-        contenido.addView(b,-1,LinearLayout.LayoutParams.WRAP_CONTENT);
+        conApagado(b);
+    }
+
+    // La X queda accesible incluso al plegar o mostrar solo la fecha.
+    private void conApagado(TextView boton) {
+        if (!persistente) { contenido.addView(boton,-1,-2); return; }
+        LinearLayout fila = new LinearLayout(this);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
+        fila.addView(boton,new LinearLayout.LayoutParams(0,-2,1));
+        agregarApagado(fila);
+        contenido.addView(fila,-1,-2);
+    }
+
+    private void agregarApagado(LinearLayout fila) {
+        TextView apagar = accion("×",this::detener);
+        apagar.setTextSize(22);
+        apagar.setContentDescription("Apagar barra flotante");
+        fila.addView(apagar,dp(48),dp(48));
     }
 
     private void moverCon(TextView b) {
@@ -374,7 +475,7 @@ public final class AgendaFlotante extends Service {
                 plegado = false;
                 dibujar(false);
             });
-            contenido.addView(asa,-1,-2);
+            conApagado(asa);
             return;
         }
         LinearLayout fila = new LinearLayout(this);
@@ -391,6 +492,7 @@ public final class AgendaFlotante extends Service {
         });
         plegar.setContentDescription(mostrar ? "Plegar widgets" : "Mostrar widgets");
         fila.addView(plegar,dp(44),dp(44));
+        if (persistente) agregarApagado(fila);
         contenido.addView(fila,-1,-2);
         if (!mostrar) return;
         tarjetas = new TarjetasWidgets(this,w-dp(12),limite,false);
@@ -405,9 +507,11 @@ public final class AgendaFlotante extends Service {
             getSharedPreferences(CANAL,MODE_PRIVATE).edit().putBoolean("compacto",true).apply();
             dibujar(false);
         }),new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout.LayoutParams lpQuitar = new LinearLayout.LayoutParams(0,-2,1);
-        lpQuitar.leftMargin = dp(6);
-        acciones.addView(accion("Quitar",this::detener),lpQuitar);
+        if (!persistente) {
+            LinearLayout.LayoutParams lpQuitar = new LinearLayout.LayoutParams(0,-2,1);
+            lpQuitar.leftMargin = dp(6);
+            acciones.addView(accion("Quitar",this::detener),lpQuitar);
+        }
         contenido.addView(acciones);
     }
 
@@ -457,7 +561,7 @@ public final class AgendaFlotante extends Service {
         }),new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout.LayoutParams fin = new LinearLayout.LayoutParams(0,-2,1);
         fin.leftMargin = dp(8);
-        acciones.addView(accion("Quitar",this::detener),fin);
+        acciones.addView(accion("Apagar barra",this::detener),fin);
         contenido.addView(acciones);
         SharedPreferences p = getSharedPreferences(CANAL,MODE_PRIVATE);
         boolean compacto = p.getBoolean("compacto",false);

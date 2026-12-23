@@ -48,6 +48,30 @@ public class MisWidgetsTest {
         assertTrue(AgendaTelefono.guardar(app, datos.toString()));
     }
 
+    @Test public void pausaReemplazaTodasLasVistasHastaReactivarSinPerderLaSeleccion() throws Exception {
+        guardar("tareas","sueno");
+        int uno = gestor.createWidget(MisWidgets.class,R.layout.mw_lista);
+        int dos = gestor.createWidget(AgendaWidget.class,R.layout.agenda_widget);
+        int tres = gestor.createWidget(PausaWidget.class,R.layout.pausa_widget_lista);
+        assertEquals(3,new JSONObject(InicioTelefono.estado(app)).getInt("widgetsColocados"));
+        WidgetsInicio.desactivar(app);
+        guardar("tareas","sueno");
+        for (int id : new int[]{uno,dos,tres}) {
+            View oculta = gestor.getViewFor(id);
+            assertNotNull(oculta.findViewById(R.id.mw_pausado));
+            assertNull(oculta.findViewById(R.id.mw_lista));
+            assertNull(oculta.findViewById(R.id.aw_lista));
+            assertNull(oculta.findViewById(R.id.pausa_widget_apps));
+        }
+        gestor.getViewFor(uno).findViewById(R.id.mw_pausado).performClick();
+        assertTrue(shadowOf(app).getNextStartedActivity().getBooleanExtra("elegirWidgets",false));
+        assertEquals(WidgetsInicio.SIN_BARRA,WidgetsInicio.reactivar(app));
+        assertEquals(java.util.Arrays.asList("tareas","sueno"),WidgetsElegidos.leer(app));
+        assertNotNull(gestor.getViewFor(uno).findViewById(R.id.mw_lista));
+        assertNotNull(gestor.getViewFor(dos).findViewById(R.id.aw_lista));
+        assertNotNull(gestor.getViewFor(tres).findViewById(R.id.pausa_widget_apps));
+    }
+
     @Test public void seleccionActualizaTodasLasCopiasYSaleSinMostrarContenido() throws Exception {
         assertFalse(MisWidgets.activo(app));
         int uno = gestor.createWidget(MisWidgets.class,R.layout.mw_lista);

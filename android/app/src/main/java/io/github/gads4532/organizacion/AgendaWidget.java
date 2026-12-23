@@ -56,7 +56,7 @@ public final class AgendaWidget extends AppWidgetProvider {
 
     @SuppressWarnings("deprecation") // El adaptador de servicio cubre Android 7–11 y agendas grandes.
     private static void mostrar(Context c, AppWidgetManager manager, int[] ids) {
-        if (ids.length == 0) return;
+        if (ids.length == 0 || WidgetsInicio.pausados(c,manager,ids)) return;
         AgendaTelefono.Dia dia = AgendaTelefono.hoy(c);
         List<AgendaTelefono.Fila> filas = ordenar(dia);
         int total = filas.size(), hechas = 0;

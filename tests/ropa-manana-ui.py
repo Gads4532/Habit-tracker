@@ -17,6 +17,7 @@ def probar(browser, ancho):
     p = browser.new_page(viewport={'width': ancho, 'height': 844}, is_mobile=movil,
                          has_touch=movil, timezone_id='America/Caracas', service_workers='block')
     p.set_default_timeout(5000)
+    p.set_default_navigation_timeout(20000)
     errores = []
     p.on('pageerror', lambda e: errores.append(str(e)))
     p.route('**/*', lambda r: r.fulfill(body=HTML, content_type='text/html')
@@ -112,6 +113,106 @@ def probar(browser, ancho):
         assert p.evaluate('state.log.ropa') == {'2026-12-09': 'full'}
     p.goto(APP+'agenda')
     ver_rutina(PLAN)
+
+    # La ropa es el único paso que requiere una descripción. Cancelar no marca ni premia.
+    dialogo = p.locator('#hb-ropa-dialog[open]')
+    prendas = dialogo.locator('#hb-ropa-prendas')
+    guardar = dialogo.locator('#hb-ropa-guardar')
+    cancelar = dialogo.locator('#hb-ropa-cancelar')
+    agenda = p.locator('#ag-tablero-hoy .ag-sub[data-ref=ropa]')
+    casilla = agenda.locator('[data-chk]')
+    primera = 'Camiseta azul, short negro y tenis'
+    segunda = 'Pantalón azul y camisa blanca'
+
+    def pendiente():
+        assert p.evaluate('''() => !state.log.ropa[today()] && !state.logRopa?.ropa?.[today()]?.prendas &&
+            !state.habits.find(h => h.id === 'ropa').xpDia''')
+
+    def guardar_ropa(texto):
+        expect(dialogo).to_be_visible()
+        assert dialogo.evaluate('e => e.scrollWidth <= e.clientWidth+1')
+        prendas.fill(texto)
+        pulsar(guardar)
+        expect(dialogo).to_be_hidden()
+        assert p.evaluate('state.log.ropa[today()]') == 'full'
+        assert p.evaluate('state.logRopa.ropa[today()].prendas') == texto
+
+    pulsar(casilla)
+    expect(dialogo).to_be_visible()
+    expect(dialogo.locator('#hb-ropa-indicacion')).to_have_text(PLAN)
+    for valor in ('  ', 'Hecho', 'Mi pijama'):
+        prendas.fill(valor)
+        pulsar(guardar)
+        expect(dialogo.locator('#hb-ropa-error')).to_be_visible()
+        pendiente()
+    pulsar(cancelar)
+    expect(casilla).to_have_attribute('aria-pressed', 'false')
+    pendiente()
+
+    # Deslizar la rutina completa tampoco puede saltarse la comprobación ni marcar a medias.
+    def deslizar():
+        p.locator('#ag-tablero-hoy [data-rut="r"] .t[data-exp]').evaluate('''el => {
+          for (const [type,x] of [['touchstart',10],['touchmove',120],['touchend',120]]) {
+            const touch = new Touch({identifier:1,target:el,clientX:x,clientY:100});
+            el.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:[touch],changedTouches:[touch]}));
+          }
+        }''')
+        expect(dialogo).to_be_visible()
+
+    deslizar()
+    p.keyboard.press('Escape')
+    expect(dialogo).to_be_hidden()
+    pendiente()
+    assert p.evaluate('!state.log.agua?.[today()] && !state.log.lavar?.[today()]')
+
+    pulsar(casilla)
+    expect(prendas).to_have_value('')
+    guardar_ropa(primera)
+    p.reload()
+    ver_rutina(PLAN)
+    pulsar(agenda.locator('[data-hb-ropa-ver]'))
+    expect(prendas).to_have_value(primera)
+    guardar_ropa(segunda)
+    p.goto(APP+'hoy')
+    if rutina.get_attribute('aria-expanded') != 'true':
+        pulsar(rutina)
+    pulsar(paso.locator('[data-hb-ropa-ver]'))
+    expect(prendas).to_have_value(segunda)
+    pulsar(cancelar)
+    pulsar(paso.locator('[data-act=undo]').first)
+    assert p.evaluate('!state.log.ropa[today()] && !state.logRopa.ropa[today()].prendas')
+    pulsar(paso.locator('.check'))
+    expect(prendas).to_have_value('')
+    pulsar(cancelar)
+    expect(paso.locator('.check')).to_have_attribute('data-act', 'full')
+    assert p.evaluate("state.log.ropa['2026-12-09']") == 'full'
+    p.goto(APP+'agenda')
+    ver_rutina(PLAN)
+    deslizar()
+    guardar_ropa(primera)
+    assert p.evaluate("['agua','ropa','lavar'].every(id => state.log[id][today()] === 'full')")
+    assert p.evaluate("Object.keys(state.logRopa).length === 1")
+
+    # Anotar una fecha anterior es independiente del registro de hoy. Al unir copias,
+    # prevalece la edición (o el deshacer) del día aunque se guarde otra cosa después.
+    p.reload()
+    p.evaluate('''() => {
+      const h = state.habits.find(h => h.id === 'ropa');
+      hbPasMarcar(h, '2026-12-08', 'full');
+    }''')
+    expect(prendas).to_have_value('')
+    prendas.fill(segunda)
+    pulsar(guardar)
+    assert p.evaluate("state.logRopa.ropa['2026-12-08'].prendas") == segunda
+    assert p.evaluate('state.logRopa.ropa[today()].prendas') == primera
+    assert p.evaluate('''() => {
+      const viejo = structuredClone(state), h = state.habits.find(h => h.id === 'ropa');
+      hbPasMarcar(h,'2026-12-08',null);
+      viejo.cambiado = state.cambiado + 100;
+      const unido = mergeStates(viejo,structuredClone(state));
+      return !unido.log.ropa['2026-12-08'] && !unido.logRopa.ropa['2026-12-08'].prendas &&
+          unido.log.ropa['2026-12-09'] === 'full' && unido.logRopa.ropa[today()].prendas === state.logRopa.ropa[today()].prendas;
+    }''')
     assert not errores, errores
     print(ancho, 'OK')
     p.close()

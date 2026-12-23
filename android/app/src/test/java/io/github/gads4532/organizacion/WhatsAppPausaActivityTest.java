@@ -177,6 +177,44 @@ public class WhatsAppPausaActivityTest {
         assertTrue(WhatsAppRegla.bloqueado(app));
     }
 
+    @Test public void desdeElSelectorSeCombinanLasReglasSoloParaLaAppElegida() {
+        String paquete = "test.musica";
+        ShadowPackageManager pm = shadowOf(app.getPackageManager());
+        ComponentName componente = new ComponentName(paquete,paquete + ".Inicio");
+        ActivityInfo info = pm.addActivityIfNotPresent(componente);
+        info.enabled = info.exported = info.applicationInfo.enabled = true;
+        pm.addOrUpdateActivity(info);
+        IntentFilter filtro = new IntentFilter(Intent.ACTION_MAIN);
+        filtro.addCategory(Intent.CATEGORY_LAUNCHER);
+        pm.addIntentFilterForActivity(componente,filtro);
+        control = Robolectric.buildActivity(WhatsAppPausaActivity.class,
+                new Intent(app,WhatsAppPausaActivity.class).putExtra("configurar",true)
+                        .putExtra("paquete",paquete)).setup();
+        pantalla = control.get();
+        pantalla.onWindowFocusChanged(true);
+        ver("Completar actividades").performClick();
+        ver("Horario semanal").performClick();
+        ver("Bloquear durante").performClick();
+        ver("Bloqueo total").performClick();
+        boton("Guardar").performClick();
+        Bloqueos regla = new Bloqueos(app, paquete);
+        assertEquals(3,regla.meta);
+        assertEquals(127,regla.dias);
+        assertTrue(regla.finPausa > System.currentTimeMillis());
+        assertTrue(regla.siempre);
+        assertFalse(WhatsAppRegla.estado(app).activa);
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS,shadowOf(pantalla).getNextStartedActivity().getAction());
+        ver("Bloqueo total").performClick();
+        boton("Guardar").performClick();
+        pasar(29);
+        boton("Espera").performClick();
+        assertTrue(new Bloqueos(app, paquete).siempre);
+        pasar(1);
+        boton("Sí, cambiar").performClick();
+        assertFalse(new Bloqueos(app, paquete).siempre);
+        assertTrue(Bloqueos.bloqueada(app, paquete, false));
+    }
+
     @Test public void bajarLaMetaYDesactivarExigenEsperaYConfirmacionPropias() {
         WhatsAppRegla.activar(app,3);
         mostrar(true);
