@@ -1502,7 +1502,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.47.0';
+const APP_VERSION = '2.48.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -8552,6 +8552,26 @@ const ENFOQUE_CSS = `
   #at-panel #at-probar {width:100%;margin:8px 0;min-height:44px;background:var(--soft);border-radius:12px;font-weight:600}
   #at-panel #at-situacion {color:var(--text);font-size:.92rem;line-height:1.45}
   #at-panel #at-widget-estado {margin-bottom:4px}
+  #at-sueno {border-block:1px solid var(--line);margin:4px 0 10px;padding-block:4px}
+  #at-sueno .av-fila {margin-bottom:4px}
+  #at-sueno-primero {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.95rem}
+  #at-sueno-primero select {margin:0;width:auto;min-height:44px;background:var(--soft);border:0;border-radius:10px;padding:8px;font-size:1rem}
+  #at-panel #at-sueno p {font-size:.9rem;line-height:1.4;margin:6px 0;color:var(--text)}
+  #at-inicio {padding:2px 0 8px}
+  #at-inicio .at-cab {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  #at-inicio .at-cab b {font-weight:600}
+  #at-inicio button {min-height:44px;font-weight:600;line-height:1.28}
+  #at-inicio #at-vistazo {text-decoration:underline;font-size:.92rem}
+  #at-inicio .at-dos {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0 12px}
+  #at-inicio .at-dos button {font-size:.92rem;border-radius:12px;padding:8px 4px;background:var(--soft);overflow-wrap:anywhere}
+  #at-inicio button.primary {margin:4px 0 8px}
+  #at-inicio button:disabled {color:var(--green);background:var(--soft);opacity:1}
+  #at-inicio .at-linea {border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding-block:12px}
+  #at-inicio .at-linea small {display:block;margin-top:3px;color:color-mix(in srgb,var(--text) 75%,var(--bg));font-size:.88rem;font-weight:400;line-height:1.35}
+  #at-inicio .at-linea b {font-size:.9rem;font-weight:600;border-radius:12px;background:var(--soft);padding:10px}
+  #at-panel #at-inicio p {font-size:.9rem;line-height:1.4;margin:0 0 10px}
+  #at-inicio .at-pistas {padding-top:2px}
+  #at-inicio #at-inicio-mensaje {color:var(--text);margin-top:8px}
   #at-panel .primary {display:flex;align-items:center;justify-content:center;text-align:center; width:100%; min-height:48px; margin:12px 0 18px; text-decoration:none;}
   #at-panel .av-fila { align-items:flex-start; gap:12px; font-size:1rem; line-height:1.4; font-weight:600; padding-block:16px; }
   #at-panel .av-fila input {flex:none; width:22px; height:22px; margin:1px 0 0; accent-color:var(--green);}
@@ -31833,12 +31853,28 @@ function suPonerHD(h, deshacer = true) {
 // ---------- Avisos de Android: bajar el ritmo y despertar (sus propias claves; nunca cancelarAviso(''))
 function suProx(hm, now = Date.now()) { const d = new Date(now), [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); return d.getTime(); }
 function suPushNoche() { try { const c = avCfg(); return !!c.on && c.modo !== 'app' && avTelefonoActivo() && (c.prefs || {}).noche !== false; } catch { return false; } }
+// En Android una sola vía se encarga de las tres etapas, también con la app cerrada.
+function suProgresivo(cfg = avCfg()) {
+  return !!cfg.suenoProgresivo && typeof window.OrgAndroid?.inicioTelefono === 'function';
+}
+function suEtapas(D, hd) {
+  return [['su|bajar', D.avisoMin, 'Se acerca la hora de dormir'],
+          ['su|previo', 10, 'Prepárate para dormir'],
+          ['su|cama', 0, 'Hora de acostarte']].map(([k,min,titulo]) =>
+    ({k, hm:suDeMin(suMin(hd) - min), titulo, texto:min ? `A dormir a las ${suH(hd)}.${min === 10 ? ' Deja el teléfono y termina tu rutina.' : ' Es momento de bajar el ritmo.'}` : `Son las ${suH(hd)}. Que descanses.`}));
+}
 function suAvisos(D = suD()) {
   const p = vacPeriodoAvisos(), ahora = Date.now(), hd = suHD(), out = [];
   // Con una fecha final se arma el primer aviso posterior, incluso si la app sigue cerrada al volver.
   if (!vacAdmiteHora(ahora, p) && p.fin === Number.MAX_SAFE_INTEGER) return out;
   const base = !vacAdmiteHora(ahora, p) && p.fin > ahora ? p.fin - 1 : ahora;
-  if (D.avisoOn && !suPushNoche()) out.push({ k: 'su|bajar', at: suProx(suDeMin(suMin(hd) - D.avisoMin), base), titulo: 'Se acerca la hora de dormir', texto: `Tienes previsto acostarte a las ${suH(hd)}.`, son: false });
+  if (D.avisoOn && suProgresivo()) {
+    if (atRegla(avCfg(),{tipo:'sueno',ref:'bajar'}) !== -1) {
+      for (const {k,hm,titulo,texto} of suEtapas(D,hd)) {
+        out.push({k,at:suProx(hm,base),titulo,texto,son:false});
+      }
+    }
+  } else if (D.avisoOn && !suPushNoche()) out.push({ k: 'su|bajar', at: suProx(suDeMin(suMin(hd) - D.avisoMin), base), titulo: 'Se acerca la hora de dormir', texto: `Tienes previsto acostarte a las ${suH(hd)}.`, son: false });
   if (D.alarmaOn && suHM(D.alarmaH)) { const c = Math.round(Math.max(0, suD0(hd, D.alarmaH) - (+D.latencia || 15)) / (+D.ciclo || 90) * 2) / 2;
     out.push({ k: 'su|desp', at: suProx(D.alarmaH, base), titulo: 'Buenos días', texto: `${suCiclosTxt(c, true)} desde las ${suH(hd)}. Luz, agua y moverte un poco ayudan a despejarte.`, son: true }); }
   return out;
@@ -31849,7 +31885,7 @@ function suNat() {
     let viejo = []; try { viejo = JSON.parse(localStorage.getItem(claveCuenta('su-nat')) || '[]'); if (!Array.isArray(viejo)) viejo = []; } catch { viejo = []; }
     const margen = atRegla(avCfg(),{tipo:'sueno',ref:'bajar'});
     const L = suAvisos().filter(x => {
-      if (x.k !== 'su|bajar' || margen == null) return true;
+      if (x.k !== 'su|bajar' || margen == null || suProgresivo()) return true;
       if (margen === -1 || avDeHoy(x.at,today()) || atSemanal()) return false;
       x.at -= margen * 60000;
       return x.at > Date.now() && vacAdmiteEntrega(x.at);
@@ -38904,7 +38940,10 @@ function atEnviar() {
   if (!atCompatible() || cambioPerfil || saliendoPerfil || !comprobarPerfil()) return false;
   try {
     const hoy = today(), semana = [], dias = ALL_DAYS.map(n => atDia(avDia(hoy,n),hoy,semana));
-    const json = JSON.stringify({v:1,panel:!!avCfg().panelAgenda,dias});
+    const cfg = avCfg(), D = suD();
+    const dormir = window.OrgAndroid.inicioTelefono && D.avisoOn && atRegla(cfg,{tipo:'sueno',ref:'bajar'}) !== -1
+      ? {acostarse:suHD(),anticipo:D.avisoMin} : {};
+    const json = JSON.stringify({v:1,panel:!!cfg.panelAgenda,dias,...dormir});
     if (cambioPerfil || saliendoPerfil || today() !== hoy) return false;
     // Las alarmas y el widget comparten la misma selección de días y actividades.
     if (atSemanal()) avProgramarSemana(semana);
@@ -38934,6 +38973,14 @@ if (atAndroid) {
   window.addEventListener('pagehide', atSalirDePantalla);
   document.addEventListener('visibilitychange', () => document.hidden ? atSalirDePantalla() : atProgramar());
 }
+window.opAbrirAgendaDia = n => {
+  if (!Number.isInteger(n) || n < 1 || n > 6 || cambioPerfil || saliendoPerfil) return;
+  closeSheet();
+  if (view !== 'agenda') irA('agenda');
+  agdIr(avDia(today(),n));
+  agW.querySelector('[aria-current="date"], .agd-hnav')?.scrollIntoView({block:'nearest'});
+  atProgramar();
+};
 window.opAbrirAgendaHoy = () => {
   if (cambioPerfil || saliendoPerfil) return;
   closeSheet();
@@ -38991,6 +39038,7 @@ function atNombreMargen(m) {
 }
 function atReprogramar() {
   avAgendaNativa();
+  atEstadoSueno(avCfg());
   suNat();
   // Retirar las alarmas anteriores también si el usuario cierra la app enseguida.
   clearTimeout(avProgramarT);
@@ -39075,9 +39123,98 @@ function atRevisar() {
   if (atCompatible()) atEnviar();
   return true;
 }
+// En Android el launcher decide por separado si ofrece fijar accesos y widgets.
+function atInicioInfo() {
+  try {
+    const info = JSON.parse(window.OrgAndroid.inicioTelefono());
+    return typeof info?.widgets === 'boolean' && Array.isArray(info.fijados) ? info : null;
+  } catch { return null; }
+}
+function atInicioActualizar() {
+  const panel = $('#at-inicio'), puente = window.OrgAndroid;
+  if (!panel || !sheet.open) return;
+  const info = atInicioInfo();
+  if (!info) return;
+  const previo = panel.dataset.estado;
+  const flotante = puente.estadoFlotante?.() || '';
+  const firma = JSON.stringify([info,flotante]);
+  if (firma === previo) return;
+  panel.dataset.estado = firma;
+  const acceso = (id,t) => {
+    const listo = info.fijados.includes(id);
+    return `<button type="button" data-at-acceso="${id}" class="${id === 'agenda' ? 'primary' : ''}" ${listo ? 'disabled' : ''}>
+      ${listo ? '✓ ' + t + ' en inicio' : id === 'agenda' ? 'Añadir Agenda al inicio' : '+ ' + t}</button>`;
+  };
+  const encendido = flotante === 'activo';
+  // También se puede quitar la barra desde la propia superposición.
+  if (encendido) {
+    const revisar = () => {
+      if (!panel.isConnected || !sheet.open || panel.dataset.estado !== firma) return;
+      if (!document.hidden && puente.estadoFlotante?.() !== 'activo') atInicioActualizar();
+      else setTimeout(revisar,3000);
+    };
+    setTimeout(revisar,3000);
+  }
+  panel.innerHTML = `<div class="at-cab"><b>${info.minimalist ? 'minimalist phone' : 'Pantalla de inicio'}</b>
+      <button id="at-vistazo">Ver agenda</button></div>
+    ${info.accesos ? `${acceso('agenda','Agenda')}
+      <div class="at-dos">${acceso('meditacion','Meditación')}${acceso('pausa','Pausa')}</div>` :
+      '<p>Este inicio no ofrece fijar accesos. Usa el botón de Ajustes rápidos.</p>'}
+    ${!info.widgets ? `<p>${info.minimalist ? 'minimalist phone' : 'Tu pantalla de inicio'} no permite colocar widgets desde aquí. ${info.accesos ? 'El acceso abre tu semana con un toque.' : 'Si hay un selector de widgets, busca Organización Personal.'}</p>` : ''}
+    ${flotante ? `<button type="button" id="at-flotante" class="at-linea" aria-pressed="${encendido}">
+      <span>Agenda flotante<small>${encendido ? 'Toca la barra para ver el día o arrástrala para moverla.' : 'Tu próxima actividad arriba, sobre otras apps.'}</small></span>
+      <b>${encendido ? 'Quitar' : 'Activar'}</b></button>` : ''}
+    <button class="at-linea" type="button" id="at-tile"><span>Ajustes rápidos<small>Desliza desde arriba para ver Agenda.</small></span><b>Añadir</b></button>
+    <p id="at-inicio-mensaje" role="status"></p>
+    ${info.minimalist ? '<p class="at-pistas">Si faltan avisos, permite Organización Personal en el filtro de notificaciones de minimalist phone.</p>' : ''}
+  `;
+  for (const id of ['#at-widget-estado','#at-anadir','#at-pausa']) {
+    const el = $(id);
+    if (el) el.hidden = !info.widgets;
+  }
+  const mensaje = $('#at-inicio-mensaje');
+  for (const b of panel.querySelectorAll('[data-at-acceso]')) b.onclick = () => {
+    if (atRevisar() || !atEnviar()) return;
+    const ok = puente.anadirAcceso(b.dataset.atAcceso);
+    mensaje.textContent = ok ? 'Confirma la colocación en tu pantalla de inicio.' :
+      'No se pudo fijar. Prueba Añadir en Ajustes rápidos.';
+  };
+  $('#at-vistazo').onclick = () => { if (!atRevisar() && atEnviar()) puente.verAgendaRapida(); };
+  $('#at-tile').onclick = () => {
+    if (atRevisar() || !atEnviar()) return;
+    const solicita = puente.anadirAjusteAgenda();
+    mensaje.textContent = (solicita ? 'Si no aparece la solicitud, desliza' : 'Desliza') +
+        ' dos veces desde arriba, pulsa Editar y añade Agenda.';
+  };
+  $('#at-flotante')?.addEventListener('click', () => {
+    if (atRevisar() || (!encendido && !atEnviar())) return;
+    puente.agendaFlotante(!encendido);
+  });
+}
+window.opEstadoInicio = atInicioActualizar;
+function atEstadoSueno(cfg) {
+  const panel = $('#at-sueno');
+  if (!panel) return;
+  const D = suD(), activo = suProgresivo(cfg) && D.avisoOn;
+  const silencio = atRegla(cfg,{tipo:'sueno',ref:'bajar'}) === -1;
+  const permiso = avNativo() && window.OrgAndroid.canalSuenoPermitido?.() !== false;
+  $('#at-progresivo').checked = activo;
+  $('#at-sueno-primero').hidden = !activo;
+  $('#at-sueno-min').value = String(D.avisoMin);
+  $('#at-sueno-nota').textContent = activo ? 'Acostarse · ' + suH(suHD()) :
+      'Primer aviso configurable, otro 10 min antes y el último al acostarte (' + suH(suHD()) + ').';
+  $('#at-sueno-permiso').hidden = !activo || permiso || silencio;
+  $('#at-sueno-horas').textContent = !activo ? '' :
+      silencio ? 'Sueño está silenciado en Personalizar avisos.' :
+      !permiso ? 'Android está bloqueando los avisos de sueño.' :
+      !vacAdmiteEntrega() ? 'Avisos en pausa por vacaciones.' :
+      suEtapas(D,suHD()).map(x => suH(x.hm)).join('  ·  ');
+}
 function atEstado() {
   if (!sheet.open || !$('#at-panel') || atRevisar()) return;
   const c = avCfg(), puente = window.OrgAndroid;
+  atInicioActualizar();
+  atEstadoSueno(c);
   const activo = atAlarmas() ? c.agendaNativa : $('#at-local') && c.app !== false;
   $('#at-personalizar').hidden = !activo;
   if (!activo) {
@@ -39106,7 +39243,7 @@ function atEstado() {
   }
   b.textContent = !permiso ? 'Permitir notificaciones' : panel ? 'Permitir el resumen de hoy' : 'Permitir avisos de actividades';
   b.onclick = () => atPermitir(!!panel);
-  $('#at-exacto').hidden = !(c.panelAgenda || c.agendaNativa) || puente.avisoExacto?.() !== false;
+  $('#at-exacto').hidden = !(c.panelAgenda || c.agendaNativa || (suProgresivo(c) && suD().avisoOn)) || puente.avisoExacto?.() !== false;
   $('#at-ayuda').textContent = panel || citas ? 'Android está bloqueando los avisos. Revisa los permisos.' :
     (c.panelAgenda || c.agendaNativa) && !vacAdmiteEntrega() ? 'Los avisos están en pausa por vacaciones.' : '';
 }
@@ -39127,7 +39264,8 @@ function atAccesoAlternativo(acceso) {
   const manual = new URL(location.href).searchParams.get('android') === 'manual';
   return `<p>${contexto} Abre <b>Organización Personal</b> desde la lista de aplicaciones del teléfono.</p>
     ${web && !manual ? `<a id="at-abrir-app" class="primary" href="${abrir}" rel="noopener" target="_blank">Abrir en Android</a>` : ''}
-    <p>Para añadir el widget, mantén pulsado un espacio libre en la pantalla de inicio y elige <b>Widgets → Agenda de hoy</b>.</p>
+    <p>Si usas <b>minimalist phone</b>, abre la app de Android y pulsa <b>Añadir Agenda al inicio</b> en Avisos y widgets. También puedes buscar Agenda en Ajustes rápidos.</p>
+    <p>Si tu inicio admite Widgets, busca <b>Agenda de hoy</b> en el selector.</p>
     <div class="av-botones"><button id="at-reintentar">Volver a comprobar</button>
     <button id="at-ajustes">Ajustes de avisos</button></div>`;
 }
@@ -39140,6 +39278,15 @@ function atAbrir() {
   origen.insertAdjacentHTML('afterend', `<section id="at-panel" data-acceso="${acceso}" class="av-panel" data-sin-hecho>
     <div class="av-botones"><button id="at-volver">‹ Atrás</button><button id="at-cerrar">Cerrar</button></div>
     <h2>Agenda en el teléfono</h2>
+    ${widget && puente.inicioTelefono ? '<section id="at-inicio" aria-label="Agenda fuera de la app"></section>' : ''}
+    ${alarmas && puente.inicioTelefono ? `<section id="at-sueno">
+      <label class="av-fila"><input type="checkbox" id="at-progresivo">
+        <span>Avisos progresivos para dormir<small id="at-sueno-nota"></small></span></label>
+      <label id="at-sueno-primero" hidden>Primer aviso<select id="at-sueno-min">
+        ${[15,30,45,60].map(m => `<option value="${m}">${m} min antes</option>`).join('')}</select></label>
+      <p role="status" id="at-sueno-horas"></p>
+      <button id="at-sueno-permiso" class="link" hidden>Permitir avisos de sueño</button>
+    </section>` : ''}
     ${widget ? `<p id="at-widget-estado"></p>
     <button class="primary" id="at-anadir">Añadir widget de Agenda</button>
     ${puente?.fijarPausa ? '<button class="outline wide" id="at-pausa">Añadir widget de Pausa</button>' : ''}` : atAccesoAlternativo(acceso)}
@@ -39172,6 +39319,24 @@ function atAbrir() {
   $('#at-cerrar').onclick = closeSheet;
   $('#at-volver').focus({preventScroll:true});
   const estado = $('#at-estado');
+  $('#at-sueno-permiso')?.addEventListener('click', () => puente.activarAvisos?.());
+  $('#at-progresivo')?.addEventListener('change', e => {
+    if (atRevisar()) return;
+    const activo = e.target.checked;
+    avSetCfg({...avCfg(), suenoProgresivo:activo});
+    if (activo && !suD().avisoOn) suPoner({avisoOn:true});
+    atReprogramar();
+    atEstado();
+    if (activo && !$('#at-sueno-permiso').hidden) puente.activarAvisos?.();
+  });
+  $('#at-sueno-min')?.addEventListener('change', e => {
+    if (atRevisar()) return;
+    const min = +e.target.value;
+    if (![15,30,45,60].includes(min)) return;
+    suPoner({avisoMin:min});
+    atReprogramar();
+    atEstado();
+  });
   $('#at-reintentar')?.addEventListener('click', () => {
     if (atRevisar()) return;
     estado.textContent = acceso === 'web' ? 'Sigues en la versión web. También puedes abrir la app tocando el widget.' :
@@ -40052,6 +40217,7 @@ async function avPasada() {
       }
     }
     for (const aviso of lista) {
+      if (aviso.tag === 'dormir' && suProgresivo(cfg)) continue;
       const fecha = avDiaDe(aviso.previsto);
       if (usarAgenda && fecha === hoy && (propios.has(aviso.tag) || retomar.has(aviso.tag + '|' + aviso.previsto))) continue;
       if (usarAgenda && fecha > hoy && atCubiertas.has(fecha + '|' + aviso.tag)) continue;
@@ -40081,6 +40247,7 @@ function avCubreAndroid(a, cfg) {
   if (!OP_ANDROID || !avNativo()) return false;
   const puente = window.OrgAndroid;
   if (cfg.on && cfg.modo === 'android' && avNatIds().some(id => id.endsWith('|' + a.at + '|' + avTagCita(a)))) return true;
+  if (a.it?.tipo === 'sueno' && suProgresivo(cfg)) return puente.canalSuenoPermitido?.() !== false;
   if (a.it?.tipo === 'sueno' && atRegla(cfg,a.it) == null) {
     return !suPushNoche() && puente.canalSuenoPermitido?.() !== false &&
       a.h === suDeMin(suMin(suHD()) - suD().avisoMin);
@@ -40098,7 +40265,7 @@ function avProgramarSemana(semana) {
     const reglas = {...cfg,antesApp:0};
     for (const {fecha,items} of semana) {
       for (const a of avRecordatoriosHoy(items,reglas,fecha)) {
-        if (a.it?.tipo === 'sueno' && atRegla(cfg,a.it,null,fecha) == null) continue;
+        if (a.it?.tipo === 'sueno' && (suProgresivo(cfg) || atRegla(cfg,a.it,null,fecha) == null)) continue;
         if (avEnSilencio(items,a.at,a.it,fecha)) continue;
         const id = avClaveAndroid(a), prev = anterior[id];
         if (id.length > 300) continue;
@@ -40146,7 +40313,7 @@ function avAgendaNativa() {
   if (activos) {
     const ahora = Date.now(), items = avItemsHoy();
     for (const a of avRecordatoriosHoy(items, {...cfg, antesApp:0})) {
-      if ((a.it?.tipo === 'sueno' && atRegla(cfg,a.it) == null) || avEnSilencio(items,a.at,a.it)) continue;
+      if ((a.it?.tipo === 'sueno' && (suProgresivo(cfg) || atRegla(cfg,a.it) == null)) || avEnSilencio(items,a.at,a.it)) continue;
       const k = avClaveAndroid(a), prev = anterior[k];
       // Una nueva antelación nunca debe repetir una alerta ya entregada para esa misma cita.
       if (prev?.[2] === a.h && prev[0] <= ahora && puente.avisoDado?.(k,prev[0])) {
@@ -41182,7 +41349,7 @@ window.opTempAccion = (acc, k) => {
   if (typeof k === 'string' && k.startsWith('agenda|')) { closeSheet(); irA('agenda'); avDesdeTelefono(k, Date.now()); return true; }
   if (k === 'su|bajar') avDesdeTelefono('dormir', Date.now());
   if (/^su\|op\|[a-z]+\|/.test(k)) { closeSheet(); irA(k.split('|')[2]); return true; }
-  if (k === 'su|bajar' || k === 'su|desp') { closeSheet(); irA(k === 'su|bajar' ? 'agenda' : 'sueno'); return true; }
+  if (['su|bajar','su|previo','su|cama','su|desp'].includes(k)) { closeSheet(); irA(k === 'su|bajar' ? 'agenda' : 'sueno'); return true; }
   return tempAccion(acc, k);
 };
 window.opTempUrl = href => tempUrl(href);

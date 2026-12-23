@@ -79,6 +79,10 @@ public class AbrirAgendaActivityTest {
         assertEquals("window.opAbrirAgendaTelefono?.()", shadowOf(web).getLastEvaluatedJavascript());
         app.onNewIntent(new Intent(AgendaTelefono.ABRIR));
         assertEquals("window.opAbrirAgendaHoy?.()", shadowOf(web).getLastEvaluatedJavascript());
+        app.onNewIntent(new Intent(AgendaTelefono.ABRIR).putExtra("diaAgenda",3));
+        assertEquals("window.opAbrirAgendaDia?.(3)", shadowOf(web).getLastEvaluatedJavascript());
+        app.onNewIntent(new Intent(AgendaTelefono.ABRIR).putExtra("diaAgenda",7));
+        assertEquals("window.opAbrirAgendaHoy?.()", shadowOf(web).getLastEvaluatedJavascript());
         app.onNewIntent(interno);
         assertEquals("window.opAbrirAgendaTelefono?.()", shadowOf(web).getLastEvaluatedJavascript());
     }

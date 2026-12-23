@@ -46,7 +46,7 @@ public final class PausaActivity extends Activity {
     private final ExecutorService lector = Executors.newSingleThreadExecutor();
     private final ArrayList<App> catalogo = new ArrayList<>(), visibles = new ArrayList<>();
     private Set<String> marcadas, fijados = new HashSet<>();
-    private boolean permiteFijar;
+    private boolean permiteFijar, permiteWidget, pausaFijada;
     private boolean editar, cargando = true;
     private int revision;
     private EditText buscar;
@@ -138,8 +138,8 @@ public final class PausaActivity extends Activity {
         centro.addView(vacio, new FrameLayout.LayoutParams(LLENO,LLENO));
         lista.setEmptyView(vacio);
 
-        widget = boton("Añadir widget de Pausa",false);
-        widget.setOnClickListener(v -> pedirWidget());
+        widget = boton("",false);
+        widget.setOnClickListener(v -> anadirAlInicio());
         cuerpo.addView(widget, new LinearLayout.LayoutParams(LLENO,AUTO));
         accion = boton("",true);
         accion.setOnClickListener(v -> {
@@ -161,10 +161,12 @@ public final class PausaActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        pintar();
-        permiteFijar = PausaAccesos.admite(this);
+        permiteWidget = InicioTelefono.admiteWidgets(this);
+        permiteFijar = InicioTelefono.admiteAccesos(this);
+        pausaFijada = permiteFijar && InicioTelefono.fijados(this).contains("pausa");
         fijados = PausaAccesos.fijados(this);
         if (!editar) marcadas = PausaConfig.seleccion(this);
+        pintar();
         int carga = ++revision;
         lector.execute(() -> {
             ArrayList<App> apps = new ArrayList<>();
@@ -237,11 +239,15 @@ public final class PausaActivity extends Activity {
         buscar.setVisibility(editar ? View.VISIBLE : View.GONE);
         accion.setText(editar ? "Guardar selección" : marcadas.isEmpty() ? "Elegir aplicaciones" : "Editar aplicaciones");
         ayuda.setText(editar ? "Elige qué aplicaciones abrir con una pausa." :
-                marcadas.isEmpty() ? "Elige una aplicación y crea su acceso en la pantalla de inicio." :
+                marcadas.isEmpty() ? "Elige las aplicaciones que quieras abrir desde Pausa." :
                 permiteFijar ? "Sustituye el icono original por el acceso con pausa. Si usas el original, la app se abrirá directamente." :
-                "Abre tus aplicaciones desde aquí o desde el widget Pausa. Los iconos originales abren la app directamente.");
+                permiteWidget ? "Abre tus aplicaciones desde aquí o desde el widget Pausa. Los iconos originales abren la app directamente." :
+                "Abre tus aplicaciones desde Pausa. Los iconos originales abren la app directamente.");
         ayuda.setVisibility(compacta() ? View.GONE : View.VISIBLE);
-        widget.setVisibility(!editar && !marcadas.isEmpty() && !compacta() ? View.VISIBLE : View.GONE);
+        widget.setVisibility(!editar && !compacta() && (!permiteWidget || !marcadas.isEmpty()) ? View.VISIBLE : View.GONE);
+        widget.setText(permiteWidget ? "Añadir widget de Pausa" : !permiteFijar ? "Añadir Agenda a Ajustes rápidos" :
+                pausaFijada ? "Pausa ya está en el inicio" : "Añadir Pausa al inicio");
+        widget.setEnabled(permiteWidget || !pausaFijada);
         filtrar();
     }
 
@@ -274,15 +280,25 @@ public final class PausaActivity extends Activity {
                 }).setNegativeButton("Cancelar",null).show();
     }
 
-    private void pedirWidget() {
-        if (Build.VERSION.SDK_INT >= 26) {
+    private void anadirAlInicio() {
+        if (permiteWidget && Build.VERSION.SDK_INT >= 26) {
             AppWidgetManager m = getSystemService(AppWidgetManager.class);
             try {
-                if (m != null && m.isRequestPinAppWidgetSupported() &&
-                        m.requestPinAppWidget(new ComponentName(this,PausaWidget.class),null,null)) return;
-            } catch (IllegalStateException | SecurityException ignored) { }
+                if (m != null && m.requestPinAppWidget(new ComponentName(this,PausaWidget.class),null,null)) return;
+            } catch (RuntimeException ignored) { }
+            // Si el lanzador rechaza la petición, ofrecer la alternativa. La persona
+            // decide si también quiere solicitar el acceso o el ajuste rápido.
+            permiteWidget = false;
+            pintar();
+            aviso("El inicio no pudo colocar el widget.");
+        } else if (permiteFijar) {
+            if (!pausaFijada && !InicioTelefono.fijar(this, "pausa"))
+                aviso("Abre Pausa desde tu lista de aplicaciones.");
+            pausaFijada = InicioTelefono.fijados(this).contains("pausa");
+            pintar();
+        } else if (!AgendaTileService.solicitar(this)) {
+            aviso(getString(R.string.agenda_tile_manual));
         }
-        aviso("Mantén pulsada la pantalla de inicio y elige Widgets → Pausa.");
     }
     private void aviso(String t) { Toast.makeText(this,t,Toast.LENGTH_LONG).show(); }
 
@@ -342,7 +358,7 @@ public final class PausaActivity extends Activity {
                 fijar.setContentDescription((fijado ? "Volver a añadir " : "Añadir ") + app.nombre + " a inicio con pausa");
                 fijar.setOnClickListener(v -> {
                     if (!PausaAccesos.fijar(PausaActivity.this,app.id))
-                        aviso("Usa el widget Pausa desde la pantalla de inicio.");
+                        aviso("No se pudo fijar el acceso. Abre la aplicación desde Pausa.");
                 });
             }
             return linea;

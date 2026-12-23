@@ -446,6 +446,172 @@ def comprobar_cuentas(p):
     assert 'Lectura privada' not in p.evaluate("sessionStorage.agenda || ''")
 
 
+def comprobar_sueno_android(browser):
+    p, errores = abrir(browser, 360, permiso=False)
+    preparar(p)
+    p.evaluate("""() => {
+      Object.assign(OrgAndroid, {
+        inicioTelefono:()=>JSON.stringify({minimalist:true,widgets:false,accesos:true,fijados:[]}),
+        programarAgenda:j=>{window.loteSueno=JSON.parse(j); return true},
+        avisosAgendaPendientes:()=>0
+      });
+      const e = state.enfoque;
+      e.horaDormir='00:10';
+      e.agendaHoy.ocultos = [];
+      e.sueno.avisoOn = true;
+      e.sueno.avisoMin = 30;
+      save();renderAll();
+    }""")
+    p.locator('[data-ag-avisos]').tap()
+    switch = p.locator('#at-progresivo')
+    expect(switch).not_to_be_checked()
+    assert p.evaluate('peticiones') == 0
+    switch.tap()
+    assert p.evaluate('peticiones') == 1
+    expect(p.locator('#at-sueno-permiso')).to_be_visible()
+    p.evaluate("""() => {
+      window.permiso=true;
+      const cfg=JSON.parse(localStorage.getItem(claveCuenta('rumbo-avisos')));
+      Object.assign(cfg,{agendaNativa:true,reglasAgenda:{tipos:{sueno:0}},on:true,modo:'android',
+        prefs:{noche:true},desde:Date.now()});
+      localStorage.setItem(claveCuenta('rumbo-avisos'),JSON.stringify(cfg));
+      opActualizarAvisos();
+    }""")
+    expect(p.locator('#at-sueno-permiso')).to_be_hidden()
+    expect(p.locator('#at-sueno-horas')).to_contain_text('11:40 PM')
+    expect(p.locator('#at-sueno-horas')).to_contain_text('12:00 AM')
+    expect(p.locator('#at-sueno-horas')).to_contain_text('12:10 AM')
+
+    def horas(primera, segunda, tercera):
+        esperadas = [int(datetime.fromisoformat(x + ':00-04:00').timestamp() * 1000)
+                     for x in (primera, segunda, tercera)]
+        p.wait_for_function("""valores=>['su|bajar','su|previo','su|cama'].every(
+          (k,i)=>avisos[k]?.t===valores[i])""",arg=esperadas)
+
+    horas('2026-12-31T23:40','2027-01-01T00:00','2027-01-01T00:10')
+    assert p.evaluate('leerAgenda().acostarse') == '00:10'
+    p.locator('#at-sueno-min').select_option('60')
+    horas('2026-12-31T23:10','2027-01-01T00:00','2027-01-01T00:10')
+    assert p.evaluate('leerAgenda().anticipo') == 60
+    p.locator('#at-cerrar').tap()
+    p.evaluate("""() => {state.enfoque.horaDormir='22:25';save();renderAll();opActualizarAvisos()}""")
+    horas('2026-12-31T21:25','2026-12-31T22:15','2026-12-31T22:25')
+    p.locator('[data-ag-avisos]').tap()
+    expect(switch).to_be_checked()
+    expect(p.locator('#at-sueno-horas')).to_contain_text('10:25 PM')
+    assert p.evaluate("""!loteSueno.some(a => a.texto.includes('Bajar el ritmo')) &&
+        !Object.keys(avisos).some(k => k.endsWith('|dormir'))""")
+    p.locator('#at-personalizar').tap()
+    tipo = p.locator('#at-tipos [data-at-tipo="sueno"] select')
+    tipo.select_option('-1')
+    p.wait_for_function("!['su|bajar','su|previo','su|cama'].some(k=>avisos[k])")
+    assert p.evaluate('!leerAgenda().acostarse')
+    tipo.select_option('0')
+    horas('2026-12-31T21:25','2026-12-31T22:15','2026-12-31T22:25')
+    switch.tap()
+    p.wait_for_function("!avisos['su|previo'] && !avisos['su|cama']")
+    assert not errores, errores
+    p.close()
+
+
+def comprobar_inicio_android(browser, ancho):
+    p, errores = abrir(browser, ancho)
+    preparar(p)
+    p.evaluate("""() => {
+      window.inicio = {minimalist:true, widgets:false, accesos:true, fijados:[],
+        widgetAgenda:false, widgetPausa:false};
+      window.acciones = [];
+      window.flotante = 'permiso';
+      window.admiteTile = true;
+      window.admiteAcceso = true;
+      Object.assign(OrgAndroid, {
+        inicioTelefono:() => JSON.stringify(inicio),
+        estadoFlotante:() => flotante,
+        anadirAcceso:id => {acciones.push(id); return admiteAcceso},
+        anadirAjusteAgenda:() => {acciones.push('tile'); return admiteTile},
+        agendaFlotante:ver => acciones.push(ver ? 'activar' : 'quitar'),
+        verAgendaRapida:() => acciones.push('ver'),
+        fijarPausa:() => {fijadas++; return true}
+      });
+    }""")
+    p.locator('[data-ag-avisos]').tap()
+    inicio = p.locator('#at-inicio')
+    mensaje = p.locator('#at-inicio-mensaje')
+    flotante = p.locator('#at-flotante')
+    tile = p.locator('#at-tile')
+
+    def cabe():
+        assert p.locator('#at-panel, #at-inicio, #at-inicio button').evaluate_all(
+            'els => els.every(e => e.scrollWidth <= e.clientWidth+1)')
+        assert p.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+
+    expect(inicio).to_be_visible()
+    expect(inicio).to_contain_text('minimalist phone')
+    expect(inicio).to_contain_text('filtro de notificaciones')
+    for boton in ['#at-anadir', '#at-pausa', '#at-widget-estado']:
+        expect(p.locator(boton)).to_be_hidden()
+    expect(flotante).to_have_attribute('aria-pressed', 'false')
+    assert p.evaluate('!peticiones && !fijadas && !acciones.length')
+    cabe()
+
+    # Android devuelve el resultado real al volver del diálogo de colocación.
+    for destino in ['agenda', 'meditacion', 'pausa']:
+        b = inicio.locator(f'[data-at-acceso="{destino}"]')
+        b.tap()
+        expect(mensaje).to_contain_text('Confirma')
+        expect(b).to_be_enabled()
+        p.evaluate('id => {inicio.fijados.push(id); opEstadoInicio()}', destino)
+        expect(b).to_be_disabled()
+    assert p.evaluate('acciones') == ['agenda','meditacion','pausa']
+    assert p.evaluate('leerAgenda().dias[1].filas.some(f => f.titulo === "Tomar el tren")')
+    cabe()
+
+    # El permiso para mostrar encima de otras apps se pide solo tras tocar Activar.
+    flotante.tap()
+    expect(flotante).to_have_attribute('aria-pressed', 'false')
+    p.evaluate("flotante = 'activo'; opEstadoInicio()")
+    expect(flotante).to_have_attribute('aria-pressed', 'true')
+    flotante.tap()
+    p.evaluate("flotante = 'apagado'; opEstadoInicio()")
+    expect(flotante).to_have_attribute('aria-pressed', 'false')
+    tile.tap()
+    expect(mensaje).to_contain_text('solicitud')
+    p.evaluate('admiteTile = false')
+    tile.tap()
+    expect(mensaje).to_contain_text('Editar')
+    p.locator('#at-vistazo').tap()
+    assert p.evaluate('acciones.slice(3)') == ['activar','quitar','tile','tile','ver']
+    assert p.evaluate('!peticiones && !fijadas')
+
+    # Cambiar el launcher puede habilitar los widgets y quitar los accesos previos.
+    p.evaluate("""() => {
+      Object.assign(inicio,{minimalist:false, widgets:true, fijados:[]});
+      window.admiteAcceso = false;
+      window.opActualizarAvisos();
+    }""")
+    expect(inicio).not_to_contain_text('minimalist phone')
+    expect(p.locator('#at-anadir')).to_be_visible()
+    expect(p.locator('#at-pausa')).to_be_visible()
+    inicio.locator('[data-at-acceso="agenda"]').tap()
+    expect(mensaje).to_contain_text('No se pudo fijar')
+    p.evaluate("inicio.accesos = false; flotante = ''; opEstadoInicio()")
+    expect(inicio.locator('[data-at-acceso]')).to_have_count(0)
+    expect(flotante).to_be_hidden()
+    expect(tile).to_be_visible()
+    cabe()
+
+    # La vista nativa pide editar el día seleccionado sin desplazar la fecha al cruzar el año.
+    p.evaluate("window.opAbrirAgendaDia(1)")
+    expect(p.locator('#sheet')).to_be_hidden()
+    fecha = p.get_by_role('navigation', name='Días de la semana').locator('[aria-pressed=true]')
+    expect(fecha).to_have_attribute('data-agd-fecha', '2027-01-01')
+    expect(p.get_by_role('region', name='Mañana', exact=True)).to_contain_text('Tomar el tren')
+    p.evaluate("[-1, 0, '1', 2.5, 7].forEach(window.opAbrirAgendaDia)")
+    assert p.evaluate('window.agDiaVer()') == '2027-01-01'
+    assert not errores, errores
+    p.close()
+
+
 def comprobar_semana_android(browser):
     p, errores = abrir(browser, 390, permiso=False)
     p.evaluate("""() => {
@@ -500,6 +666,11 @@ def comprobar_semana_android(browser):
 
 if __name__ == '__main__':
     with sync_playwright() as pw, pw.chromium.launch(executable_path=which('chromium')) as browser:
+        for ancho in [320,390]:
+            comprobar_inicio_android(browser, ancho)
+        print('minimalist phone, accesos, agenda flotante, ajustes rápidos y edición desde el teléfono')
+        comprobar_sueno_android(browser)
+        print('Sueño progresivo, permisos, medianoche, cambios de hora y silencio')
         comprobar_semana_android(browser)
         print('Agenda y meditación desde Hoy, dos widgets y avisos de los próximos siete días')
         p, errores = abrir(browser, 320)
