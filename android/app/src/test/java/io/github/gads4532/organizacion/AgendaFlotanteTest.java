@@ -53,7 +53,7 @@ public class AgendaFlotanteTest {
 
     private LinearLayout contenido() { return ReflectionHelpers.getField(servicio,"contenido"); }
     private void iniciar() {
-        assertEquals(Service.START_NOT_STICKY, servicio.onStartCommand(new Intent(servicio,AgendaFlotante.class),0,1));
+        assertEquals(Service.START_STICKY, servicio.onStartCommand(new Intent(servicio,AgendaFlotante.class),0,1));
         shadowOf(Looper.getMainLooper()).idle();
     }
 
@@ -120,10 +120,45 @@ public class AgendaFlotanteTest {
 
     @Test public void sinPermisoNoHayVentana() {
         ShadowSettings.setCanDrawOverlays(false);
-        iniciar();
+        assertEquals(Service.START_NOT_STICKY, servicio.onStartCommand(new Intent(servicio,AgendaFlotante.class),0,1));
         assertFalse(AgendaFlotante.activo());
         assertNull(contenido());
         assertTrue(shadowOf(servicio).isStoppedBySelf());
+    }
+
+    @Test public void reinicioSoloConActivacionPreviaYHastaQuitar() {
+        AgendaFlotante.restaurar(servicio);
+        assertNull(shadowOf(servicio).getNextStartedService());
+        iniciar();
+        ctl.destroy();
+        ctl = Robolectric.buildService(AgendaFlotante.class).create();
+        servicio = ctl.get();
+        AgendaFlotante.restaurar(servicio);
+        Intent restaurar = shadowOf(servicio).getNextStartedService();
+        assertNotNull(restaurar);
+        assertEquals(AgendaFlotante.class.getName(),restaurar.getComponent().getClassName());
+        assertEquals(Service.START_STICKY,servicio.onStartCommand(restaurar,0,2));
+        assertTrue(AgendaFlotante.activo());
+        assertEquals(Service.START_STICKY,servicio.onStartCommand(null,0,3));
+        AgendaFlotante.apagar(servicio);
+        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(restaurar,0,4));
+        assertFalse(AgendaFlotante.activo());
+        assertNull(contenido());
+        AgendaFlotante.restaurar(servicio);
+        assertNull(shadowOf(servicio).getNextStartedService());
+    }
+
+    @Test public void laDesconexionSeVeAntesQueElAvisoDeDormir() {
+        var proxima = java.util.Calendar.getInstance();
+        proxima.add(java.util.Calendar.MINUTE,25);
+        String hora = new SimpleDateFormat("HH:mm",Locale.US).format(proxima.getTime());
+        servicio.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE).edit()
+            .putString("acostarse",hora).putInt("anticipo",30)
+            .putString("horaCama",hora).putBoolean("avisoDesconexion",true).apply();
+        iniciar();
+        String texto = ((TextView)contenido().getChildAt(0)).getText().toString();
+        assertTrue(texto, texto.contains("Desconexión"));
+        assertTrue(texto, texto.contains("Leer el capítulo"));
     }
 
     @Test public void panelConsultableSinAbrirLaWebYCierreManual() {
@@ -155,6 +190,7 @@ public class AgendaFlotanteTest {
         acciones.getChildAt(1).performClick();
         assertFalse(AgendaFlotante.activo());
         assertNull(contenido());
+        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(null,0,2));
     }
 
     @Test public void noMuestraDatosBloqueadoYSeQuitaAlSalir() {

@@ -670,7 +670,6 @@ public class MainActivity extends Activity {
             if (!enLaApp) return false;
             if ("".equals(agenda)) {
                 runOnUiThread(() -> esperandoSuperposicion = false);
-                AgendaFlotante.apagar(getApplicationContext());
             }
             return AgendaTelefono.guardar(getApplicationContext(), agenda);
         }
@@ -970,6 +969,8 @@ public class MainActivity extends Activity {
         AgendaFlotante.visibilidadApp();
         web.onResume();
         actualizarPermisoAvisos();
+        // Algunos dispositivos impiden iniciar el servicio después del reinicio.
+        if (!esperandoSuperposicion) AgendaFlotante.restaurar(this);
         if (esperandoSuperposicion) {
             esperandoSuperposicion = false;
             if (Settings.canDrawOverlays(this)) iniciarFlotante();
@@ -982,8 +983,8 @@ public class MainActivity extends Activity {
         boolean permiso = Settings.canDrawOverlays(this);
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Agenda sobre otras apps")
-                .setMessage("Verás la agenda o los widgets elegidos sobre otras apps. Pueden incluir contenido personal. "
-                        + "Toca la barra para ver la agenda, ocultar los títulos o quitarla. Puedes moverla. No lee otras pantallas."
+                .setMessage("Verás la agenda o los widgets elegidos sobre otras apps, incluido minimalist phone. Pueden incluir contenido personal. "
+                        + "La barra se oculta al bloquear el teléfono y se intenta recuperar al reiniciar. Para desactivarla toca Quitar. No lee otras pantallas."
                         + (permiso ? "" : "\n\nEn Android, selecciona Organización Personal, permite mostrar sobre otras apps y vuelve aquí."))
                 .setNegativeButton("Cancelar",null)
                 .setPositiveButton(permiso ? "Mostrar Agenda" : "Abrir permiso", (d, cual) -> {

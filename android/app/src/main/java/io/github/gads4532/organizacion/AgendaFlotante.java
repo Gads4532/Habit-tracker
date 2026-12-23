@@ -41,6 +41,8 @@ import java.util.Locale;
 public final class AgendaFlotante extends Service {
     private static final String CANAL = "agenda_flotante";
     private static final String OCULTAR = "io.github.gads4532.organizacion.OCULTAR_FLOTANTE";
+    private static final String RESTAURAR = "io.github.gads4532.organizacion.RESTAURAR_FLOTANTE";
+    private static final String MANTENER = "mantener";
     private static final int ID = 2470;
     private static final int FONDO = 0xff101819, TINTA = 0xfff3f4ef, ACENTO = 0xffb9e2d0;
     private static final Locale ES = new Locale("es");
@@ -89,12 +91,38 @@ public final class AgendaFlotante extends Service {
         AgendaFlotante barra = actual.get();
         if (barra != null) barra.dibujar(false);
     }
-    static void apagar(Context c) { c.stopService(new Intent(c, AgendaFlotante.class)); }
+    private static void mantener(Context c, boolean valor) {
+        c.getSharedPreferences(CANAL, MODE_PRIVATE).edit().putBoolean(MANTENER, valor).apply();
+    }
+
+    private static boolean autorizada(Context c) {
+        return c.getSharedPreferences(CANAL, MODE_PRIVATE).getBoolean(MANTENER,false)
+                && c.getSharedPreferences(AgendaTelefono.CANAL, MODE_PRIVATE).contains("panel");
+    }
+
+    static void apagar(Context c) {
+        mantener(c, false);
+        c.stopService(new Intent(c, AgendaFlotante.class));
+    }
+
+    // No se pide permiso desde segundo plano. La primera activación siempre pasa
+    // por el diálogo de la app y Quitar o cerrar sesión anula la restauración.
+    static void restaurar(Context c) {
+        if (activo || !disponible() || !autorizada(c)) return;
+        if (!Settings.canDrawOverlays(c)) { mantener(c,false); return; }
+        try {
+            c.startForegroundService(new Intent(c, AgendaFlotante.class).setAction(RESTAURAR));
+        } catch (RuntimeException ignorado) {
+            // Si el sistema bloquea el arranque en segundo plano, reintentar al abrir la app.
+        }
+    }
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        if (intent == null || OCULTAR.equals(intent.getAction()) || !disponible() || !Settings.canDrawOverlays(this)) {
+        boolean recuperar = intent == null || RESTAURAR.equals(intent.getAction());
+        if (!disponible() || !Settings.canDrawOverlays(this) || (recuperar && !autorizada(this))
+                || (intent != null && OCULTAR.equals(intent.getAction()))) {
             detener();
             return START_NOT_STICKY;
         }
@@ -118,11 +146,12 @@ public final class AgendaFlotante extends Service {
             }
             activo = true;
             actual = new WeakReference<>(this);
+            if (!recuperar) mantener(this,true);
             dibujar(false);
         } catch (RuntimeException e) {
             detener();
         }
-        return START_NOT_STICKY;
+        return activo ? START_STICKY : START_NOT_STICKY;
     }
 
     private void notificacion() {
@@ -152,6 +181,7 @@ public final class AgendaFlotante extends Service {
     }
 
     private void detener() {
+        mantener(this,false);
         activo = false;
         actual.clear();
         retirar();
@@ -286,18 +316,23 @@ public final class AgendaFlotante extends Service {
         return faltan == 0 ? "Hora de acostarte" : "Dormir en " + faltan + " min";
     }
 
+    private String avisoNocturno() {
+        long ahora = System.currentTimeMillis();
+        if (AvisoReceptor.enSilencio(this,ahora)) return "";
+        String desconexion = AgendaTelefono.textoDesconexion(this,ahora);
+        return desconexion.isEmpty() ? cuentaSueno(agenda,Calendar.getInstance()) : desconexion;
+    }
+
     private void boton(boolean compacto) {
         contenido.setPadding(0,0,0,0);
         contenido.setBackground(null);
         String dia = new SimpleDateFormat("d", ES).format(new Date());
         AgendaTelefono.Dia datos = compacto ? null : AgendaTelefono.hoy(this);
         AgendaTelefono.Fila f = siguiente(datos);
-        String sueno = compacto || AvisoReceptor.enSilencio(this,System.currentTimeMillis())
-                ? "" : cuentaSueno(agenda,Calendar.getInstance());
+        String noche = compacto ? "" : avisoNocturno();
         String hora = f == null ? "" : f.activa() ? "Ahora" : f.horario().split(" – ")[0];
         String titulo = f != null ? f.titulo : datos == null ? "Abre Agenda para actualizar" : "Sin pendientes";
-        String info = !sueno.isEmpty() ? sueno : hora;
-        String cab = "Agenda" + (info.isEmpty() ? " · Día " + dia : " · " + info);
+        String cab = !noche.isEmpty() ? noche : "Agenda · " + (hora.isEmpty() ? "Día " + dia : hora);
         TextView b = rotulo(compacto ? dia : cab + "\n" + titulo,compacto ? 18 : 14,TINTA);
         b.setGravity(Gravity.CENTER);
         b.setMaxLines(compacto ? 1 : 2);
@@ -358,8 +393,7 @@ public final class AgendaFlotante extends Service {
         GradientDrawable base = fondo(FONDO,compacto ? 25 : 18);
         base.setStroke(dp(1),0xff41605d);
         contenido.setBackground(base);
-        String noche = AvisoReceptor.enSilencio(this,System.currentTimeMillis())
-                ? "" : cuentaSueno(agenda,Calendar.getInstance());
+        String noche = compacto ? "" : avisoNocturno();
         String dia = new SimpleDateFormat("d",ES).format(new Date());
         String titulo = noche.isEmpty() ? "Mis widgets · " + dia : noche;
         TextView asa = rotulo(compacto ? dia : titulo,compacto ? 18 : 15,ACENTO);
@@ -429,7 +463,8 @@ public final class AgendaFlotante extends Service {
         LinearLayout cab = new LinearLayout(this);
         cab.setGravity(Gravity.CENTER_VERTICAL);
         String fecha = new SimpleDateFormat("EEE d MMM",ES).format(new Date());
-        cab.addView(rotulo("Agenda · " + fecha,15,ACENTO),new LinearLayout.LayoutParams(0,-2,1));
+        String noche = avisoNocturno();
+        cab.addView(rotulo(noche.isEmpty() ? "Agenda · " + fecha : noche,15,ACENTO),new LinearLayout.LayoutParams(0,-2,1));
         TextView minimizar = accion("−",cerrar);
         minimizar.setContentDescription("Minimizar agenda");
         cab.addView(minimizar,dp(44),dp(44));

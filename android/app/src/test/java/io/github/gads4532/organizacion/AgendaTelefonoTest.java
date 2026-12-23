@@ -87,6 +87,49 @@ public class AgendaTelefonoTest {
         assertEquals(0, avisos.size());
     }
 
+    @Test public void avisoVisualConservaPendientesYSeRetiraAlCambiarDePerfil() throws Exception {
+        String cama = new SimpleDateFormat("HH:mm", Locale.US)
+                .format(new Date(System.currentTimeMillis() + 30 * 60000L));
+        JSONObject datos = new JSONObject(agenda(true, 0)).put("horaCama", cama).put("avisoDesconexion", true);
+        assertTrue(AgendaTelefono.guardar(app, datos.toString()));
+        assertEquals(1, avisos.size());
+        String detalle = avisos.getAllNotifications().get(0).extras.getString(Notification.EXTRA_TEXT);
+        assertTrue(detalle.contains("Desconexión"));
+        assertTrue(detalle.contains("3 pendientes"));
+        assertFalse(AvisoReceptor.prefs(app).contains("desconexion_plan"));
+        assertTrue(AgendaTelefono.guardar(app, agenda(true, 0)));
+        assertEquals("", AgendaTelefono.textoDesconexion(app, System.currentTimeMillis()));
+        assertFalse(avisos.getAllNotifications().get(0).extras.getString(Notification.EXTRA_TEXT).contains("Desconexión"));
+        assertTrue(AgendaTelefono.guardar(app, datos.toString()));
+        assertTrue(AgendaTelefono.guardar(app, ""));
+        assertEquals("", AgendaTelefono.textoDesconexion(app, System.currentTimeMillis()));
+    }
+
+    @Test public void unaHoraAntesCruzaMedianocheYRespetaElHorarioReal() throws Exception {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+        long cama = fmt.parse("2026-09-08 00:25").getTime();
+        JSONObject datos = new JSONObject(agenda(false, 0)).put("horaCama", "00:25").put("avisoDesconexion", true);
+        assertTrue(AgendaTelefono.guardar(app, datos.toString()));
+        assertEquals("", AgendaTelefono.textoDesconexion(app, cama - 3600001L));
+        assertEquals("Desconexión en 60 min", AgendaTelefono.textoDesconexion(app, cama - 3600000L));
+        assertEquals("Desconexión en 1 min", AgendaTelefono.textoDesconexion(app, cama - 1));
+        assertEquals("Deja el teléfono", AgendaTelefono.textoDesconexion(app, cama));
+        assertEquals("", AgendaTelefono.textoDesconexion(app, cama + 60000L));
+
+        JSONArray dias = new JSONArray().put(new JSONObject().put("inicio", "21:00").put("fin", "06:00"));
+        for (int i = 1; i < 7; i++) dias.put(JSONObject.NULL);
+        String plan = new JSONObject().put("antes", 15).put("dias", dias).toString();
+        assertTrue(DesconexionReceptor.configurar(app, plan));
+        long lunes = fmt.parse("2026-09-07 21:00").getTime();
+        assertEquals("Desconexión en 60 min", AgendaTelefono.textoDesconexion(app, lunes - 3600000L));
+        assertEquals("Deja el teléfono", AgendaTelefono.textoDesconexion(app, cama - 60000L));
+        assertEquals("", AgendaTelefono.textoDesconexion(app, cama + 86400000L - 60000L));
+        assertEquals(plan, AvisoReceptor.prefs(app).getString("desconexion_plan", ""));
+        AvisoReceptor.prefs(app).edit().putLong("vac_desde", lunes).putLong("vac_fin", lunes + 60000L).apply();
+        assertEquals("", AgendaTelefono.textoDesconexion(app, lunes));
+        assertTrue(DesconexionReceptor.configurar(app, ""));
+    }
+
     @Test public void widgetSinNotificacionesYCierreDeSesion() throws Exception {
         ShadowAppWidgetManager widgets = shadowOf(AppWidgetManager.getInstance(app));
         int id = widgets.createWidget(AgendaWidget.class, R.layout.agenda_widget);
