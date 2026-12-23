@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Seguimiento de Agenda · 2.57.0
+
+En **Agenda → Revisar** puedes recorrer las actividades de hoy, abrir el historial o elegir cuáles revisar. Al principio se incluyen todas. La elección de un hábito se conserva entre días. Las actividades sin hora se pueden revisar manualmente durante el día.
+
+Con la app visible, Agenda puede pedirte una respuesta al comenzar, a mitad de los bloques de diez minutos o más y al terminar. Las preguntas varían según la actividad. El reloj, los ejercicios anotados dentro del intervalo y tus respuestas son señales distintas. Solo se marca una actividad al completarla por su vía habitual.
+
+Si falta el cierre, vuelve a **Revisar** para retomar la actividad, reprogramar o dejar una nota. «Lo evité» se registra exclusivamente cuando lo eliges. El historial conserva la hora prevista, la hora de respuesta, los cambios y los motivos que anotes. Puedes corregir una nota y revisar lo pendiente al volver a abrir la app. Las notas se sincronizan en tu cuenta de la app y no se envían a Notion. El seguimiento no modifica la racha ni los XP.
+
 ## Identidad e historial de ejercicios · 2.56.0
 
 **Identidad → Nueva identidad** permite escribir cómo te identificas y cómo actúa esa persona. El envío automático se controla en Conexiones. Para usarlo, comparte con la integración la base **Identidad** junto a Journaling. El título se llama «Cómo me identifico» y las columnas de texto son «Cómo actúa esa persona» e «ID de la app». Esta última se puede ocultar en Notion. Un envío pendiente se puede reintentar sin crear otra fila.
