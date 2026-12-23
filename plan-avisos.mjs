@@ -497,6 +497,8 @@ function diaDeEstudio(r, fecha, sesiones, cfg) {
 }
 // Como estBloquesDe en la app: cada turno recuerda solo la primera jornada pendiente.
 // Al marcarla se habilita el siguiente horario del día, sin adelantar jornadas atrasadas.
+// Las sesiones preparadas tienen su propio día, horario y ejercicios.
+const preparada = b => !!b.preparada && typeof b.preparada === 'object' && !Array.isArray(b.preparada);
 function estudioDe(C, fecha) {
   const { st, tz } = C;
   let M = ESTUDIO.get(st); if (!M) ESTUDIO.set(st, M = new Map());
@@ -518,7 +520,8 @@ function estudioDe(C, fecha) {
         desde = fechaEn(+r.replan, tz);
         if (fechaHM(+r.replan, tz) >= '20:00') desde = masDias(desde, 1);
       }
-      const sesiones = plan.filter(b => esSesion(b) && (hechos[b.id] || (!fuera.has(b.id) && !(b.d < fecha && b.d < desde))));
+      const porFecha = plan.some(preparada);
+      const sesiones = porFecha ? [] : plan.filter(b => esSesion(b) && (hechos[b.id] || (!fuera.has(b.id) && !(b.d < fecha && b.d < desde))));
       sesiones.sort(sesiones.every(b => +b.sn > 0) ? (a, b) => a.sn - b.sn || cmpBloque(a, b) : cmpBloque);
       const terminadas = sesiones.filter(b => {
         const en = ts(hechos[b.id]?.en);
@@ -528,7 +531,7 @@ function estudioDe(C, fecha) {
       const hoy = Array.isArray(turno) ? turno.filter(hmOk) : null;
       const capacidad = hoy ? hoy.length : Math.max(1, sesiones.filter(b => b.d === fecha).length);
       const pendiente = sesiones.find(b => !hechos[b.id]);
-      const elegidos = plan.filter(b => !esSesion(b) && b.d === fecha);
+      const elegidos = plan.filter(b => b.d === fecha && (porFecha || !esSesion(b)));
       elegidos.push(...terminadas);
       if (pendiente && terminadas.length < capacidad && (hoy || (pendiente.d <= fecha && diaDeEstudio(r, fecha, sesiones, D.cfg)))) elegidos.push(pendiente);
       // Las rutas por cantidad pueden tener duración interna solo para reservar el tramo.
@@ -538,6 +541,13 @@ function estudioDe(C, fecha) {
       const n = Math.max(1, quedan.length);
       for (const b of elegidos) {
         if (ocultos.has(b.id) || +agenda?.quit?.['estudio:' + b.id] > 0 || pausasDe(C, fecha).has('estudio:' + b.id)) continue;
+        if (preparada(b)) {
+          const h = hmOk(b.h) ? b.h : '', min = ejN(b.min), ej = ejN(b.preparada.cantidad);
+          const titulo = sinPunto(estTx(b.preparada.titulo));
+          const texto = titulo ? [materia,titulo].filter(Boolean).join(' · ') : estTexto(b, materia, temas) || nombre || 'Estudio';
+          out.bloques.push({ id:b.id, h, min, ej, texto, materia, examen:r.fecha, hecho:!!hechos[b.id], hechoEn:ts(hechos[b.id]?.en) });
+          continue;
+        }
         const i = terminadas.indexOf(b), hora = esSesion(b) && hoy ? hoy[i < 0 ? terminadas.length : i] : '';
         const fila = filas.get(b.id), prevista = hmOk(fila?.h) ? fila.h : '';
         const h = fila?.horaHoy ? prevista : hora || prevista || (hmOk(b.h) ? b.h : '');

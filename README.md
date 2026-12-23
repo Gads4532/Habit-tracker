@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Sesiones preparadas · 2.55.0
+
+En **Estudio → Mis sesiones** puedes consultar el plan completo. En **Agenda**, cada sesión abre sus ejercicios. Al pulsar **Editar o mover**, puedes cambiar el día y la hora. En **Cambiar objetivos** puedes ajustar los minutos y la cantidad de ejercicios. Al arrastrar una sesión, el tiempo reservado en Agenda puede cambiar y los objetivos quedan intactos.
+
+**Registrar avance** suma los minutos y los ejercicios de cada tanda. La sesión queda pendiente hasta completar los dos objetivos. El tiempo cuenta el día en que estudiaste. Una guía cuenta como documento al completarla. Las metas globales de las medallas se mantienen al mover las sesiones.
+
 ## Historial de sesiones · 2.54.0
 
 En **Estudio → Historial de sesiones**, filtra por ruta y pulsa **Editar** en la sesión que quieras corregir. La lista empieza por las más recientes e incluye rutas terminadas y archivadas. Pulsa **Ver más sesiones** para consultar registros anteriores.
