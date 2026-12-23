@@ -90,7 +90,15 @@ footer{padding:10px 13px;border-top:1px solid var(--l);background:var(--c);justi
 footer .primary,footer .marcar{flex:1;min-width:100px}
 footer .marcar{font-size:1rem}
 .lector{padding:0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.ficha{padding:12px 15px 6px;display:grid;gap:5px}
+.pestanas:not([hidden]){display:grid;grid-template-columns:1fr 1fr;flex:none;background:var(--c);border-bottom:1px solid var(--l)}
+.pestanas button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:7px 4px;color:var(--m);border:0;border-radius:0}
+.pestanas button[aria-selected=true]{color:var(--a);box-shadow:inset 0 -3px var(--a);font-weight:730}
+@media(hover:hover){.pestanas button:hover{background:var(--f)}}
+.lector.teoria .papel{display:flex;flex-direction:column;background:var(--l)}
+.lector.teoria .hoja{flex:none;margin:auto}
+.pestanas button:focus-visible{outline-offset:-4px}
+.ficha{padding:12px 15px 6px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.ficha select{width:100%;text-overflow:ellipsis;font-size:.92rem;font-weight:600}
 .barra{padding:6px 12px 10px;justify-content:space-between;flex-wrap:wrap}
 .barra button{min-height:39px;padding:6px 10px}
 .barra input{width:68px;padding:5px;min-height:39px}
@@ -102,7 +110,7 @@ footer .marcar{font-size:1rem}
 .archivos h2{margin-top:20px}
 .plan{background:var(--c);padding:12px 14px;border:1px solid var(--l);border-radius:14px;margin-bottom:16px}
 .plan p{margin:5px 0}
-.ficha .linea{justify-content:space-between}
+.ficha .linea{justify-content:space-between;flex-wrap:wrap}
 .ficha .linea button{min-height:36px;font-size:.84rem;padding:5px 9px}
 .marca:before{content:'';position:absolute;top:3px;left:-15px;border:6px solid transparent;border-left:9px solid #008574}
 .aviso{padding:12px;text-align:center;margin:15px;border-radius:12px;background:var(--c);color:var(--t)}
@@ -117,6 +125,15 @@ footer .marcar{font-size:1rem}
  .ficha h2{font-size:.96rem} .ficha small{font-size:.79rem}
 }
 @media(max-width:370px){main{padding:10px}.numero{min-width:29px;height:35px}summary{font-size:.94rem}.hero{padding:14px}.barra button{font-size:.82rem;padding-inline:8px}.pista{font-size:.77rem}nav button{font-size:.84rem}footer .marcar{min-width:92px}}
+@media(min-width:380px){.visor[role=tabpanel] .barra button{min-width:44px;min-height:44px}}
+@media(max-height:520px){
+ header,footer,.visor .barra,.visor .ficha{padding-block:3px}
+ .visor[role=tabpanel] .ficha{max-height:23dvh;overflow:auto;flex:none}
+}
+@media(max-height:520px) and (min-width:680px){
+ .visor[role=tabpanel]{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto}
+ .visor .ficha{align-self:center}.visor .papel,.visor .pista{grid-column:1/-1}
+}
 `;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const boton = (accion,t,cls='') => `<button type="button" class="${cls}" data-a="${accion}">${t}</button>`;
@@ -129,16 +146,68 @@ const fechaLocal=()=>{
 const b64json = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0))));
 const seg = (n,t) => `<progress max="${t || 1}" value="${n}" aria-label="${n} de ${t} hechos"></progress>`;
 
+// Referencias por tema, independientes del orden y la paginación de los archivos.
+const teoriaGuias = {
+  D1:['media aritmetica'], D2:['desviacion media','varianza','media aritmetica','mediana'],
+  D3:['posicion'], D4:['reglas de probabilidad','conceptos basicos de probabilidad'],
+  D5:['tablas de contingencia','reglas de probabilidad'], D6:['bayes','diagrama de arbol'],
+  D7:['diagrama de arbol','reglas de probabilidad','tablas de contingencia'],
+  D8:['distribucion binomial','tabla b9'], D9:['probabilidad normal','tabla z'],
+  D10:['probabilidad normal','tabla z'], D11:['regla empirica','probabilidad normal'],
+  D12:['mediana','moda','media aritmetica'], D13:['media geometrica'],
+  D14:['varianza'], D15:['asimetria'], D16:['chebyshev','regla empirica','varianza'],
+  D17:['varianza','media geometrica','asimetria','posicion','desviacion media','chebyshev','media aritmetica','mediana','moda'],
+  D18:['reglas de probabilidad','conceptos basicos de probabilidad'],
+  D19:['diagrama de arbol','reglas de probabilidad'], D20:['reglas de probabilidad','tablas de contingencia'],
+  D21:['probabilidad discretas'], D22:['distribucion de poisson','tabla b5'], T19:['diagrama de arbol']
+};
+const prioridadTeoria = {'D7-2':1,'D7-3':2,'D16-2':1,'D17-2':1,'D17-3':1};
+
+export function lecturasDeEjercicio(libro,x){
+  const archivo=libro.archivos?.find(a=>a.start<=x.p && x.p<=a.end);
+  if(archivo && archivo.tipo!=='Libro'){
+    const materiales=libro.archivos.filter(a=>['Teoría','Presentación','Tabla'].includes(a.tipo));
+    const porNombre=new Map(materiales.map(a=>[normal(a.nombre),a]));
+    const claves=teoriaGuias[x.seccion] || [];
+    const primera=claves[prioridadTeoria[clave(x)]];
+    const buscar=k=>porNombre.get(k) || materiales.find(a=>normal(a.nombre).includes(k));
+    const lecturas=[...new Set((primera?[primera,...claves]:claves).map(buscar).filter(Boolean))];
+    if(lecturas.length)return lecturas;
+    const iguales=porNombre.get(normal(archivo.nombre));
+    return iguales?[iguales]:materiales.filter(a=>a.tema && a.tema===archivo.tema);
+  }
+  // En los libros, el primer ejercicio puede compartir página con el final de la explicación.
+  const seccion=libro.secciones.find(t=>t.id===x.seccion);
+  if(!seccion)return [];
+  const [capitulo,codigo]=seccion.id.split('.');
+  const repaso=['P','R','C','B','BD'].includes(codigo);
+  const temas=repaso?libro.secciones.filter(t=>t.id.startsWith(capitulo+'.') && /^\d+$/.test(t.id.split('.')[1])):[];
+  return (temas.length?temas:[seccion]).map(t=>({
+    nombre:t.id+' · '+t.name, start:t.start, end:Math.min(t.end,t.ex[0]?.p??t.end)
+  }));
+}
+
 export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,seleccion,tituloSesion,
   auditoria=false,intentos,anotarIntento,hoy=fechaLocal(),ejercicioInicial,indiceInicial,buscar}) {
   if (document.querySelector('revision-privada')) return;
   const host=document.createElement('revision-privada'), raiz=host.attachShadow({mode:'open'});
   document.body.append(host);
   raiz.innerHTML=`<style>${estilo}</style><dialog aria-label="Revisión de contenidos">
-    <header></header><main></main><footer></footer></dialog>`;
+    <header></header>
+    <div class="pestanas" role="tablist" aria-label="Contenido del ejercicio" hidden>
+      <button type="button" id="ri-ejercicio" role="tab" data-pestana="ejercicio" aria-controls="ri-panel">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L17 3l4 4L9 19l-5 1ZM14 6l4 4M13 20h8"/></svg>Ejercicio
+      </button>
+      <button type="button" id="ri-teoria" role="tab" data-pestana="teoria" aria-controls="ri-panel">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Teoría
+      </button>
+    </div>
+    <main id="ri-panel"></main><footer></footer></dialog>`;
   const $=q=>raiz.querySelector(q), dlg=$('dialog'), main=$('main'), pie=$('footer');
   let libro, grupos=[], lista=[], planCurso=[], paginas=[], conjunto=[], seleccionado=null, filtro='Todos', vista='inicio', modo='', pagina=0, zoom=1, revision=0;
   let abiertos = new Set([0]), posicion=0, lector, buscarMaterial='', posicionMaterial=0, origen='';
+  const pestanas=$('.pestanas');
+  let lecturas=[], lectura=0, posiciones={};
   let moduloMaterial=-1;
   let sesion=[], enSesion=false, posicionSesion=0;
   let historial=null, ultimaCorreccion=null, abrirBuscador=false;
@@ -168,6 +237,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
        <div class="izq"><b>${esc(t)}</b><small>${esc(sub)}</small></div>
        ${buscar?'<button class="icono" data-a="buscar" aria-label="Buscar ejercicios"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg></button>':''}
        <button class="icono" data-a="cerrar"  aria-label="Cerrar">×</button>`;
+    pestanas.hidden=true;
+    main.removeAttribute('role');main.removeAttribute('aria-labelledby');
     main.className=''; main.scrollTop=0; pie.innerHTML='';pie.hidden=true;
     pie.style.display='none';
   }
@@ -434,6 +505,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   function abrir(x){
     if (!x) return;
     seleccionado=x;
+    lecturas=lecturasDeEjercicio(libro,x);
+    lectura=0;posiciones={};
     tema=conjunto.find(t=>t.ex.includes(x));
     mostrar('ejercicio',x.p);
   }
@@ -446,6 +519,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     else if(vista==='inicio' && sesion.length) irSesion();
     else if(vista==='inicio'||vista==='sesion') cerrar();
     else if(vista!=='visor') inicio();
+    else if(modo==='teoria') cambiarPestana('ejercicio');
     else if(historial) revisarHechos();
     else if(ejercicioInicial && modo==='ejercicio') cerrar();
     else if(enSesion) irSesion();
@@ -475,21 +549,51 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     visor.scrollTop=ajustar ? x?x.y*img.offsetHeight-Math.min(visor.clientHeight*.31,170):0 : ratio*ancho-visor.clientHeight/2;
     visor.scrollLeft=ajustar ? x?(libro.archivos&&zoom<=1.24?(ancho-visor.clientWidth)/2:x.x*ancho-25):0 : horizontal*ancho-visor.clientWidth/2;
   }
-  function mostrar(tipo,p){
+  function cambiarPestana(tipo){
+    if(tipo===modo || pestanas.hidden)return;
+    const visor=$('.papel');
+    // Conservar solo la página visible de la otra pestaña, sin volver a pedir el PDF.
+    const destino=posiciones[tipo];
+    posiciones={[modo]:{pagina,zoom,hoja:$('.hoja'),ancho:visor.clientWidth,
+      arriba:visor.scrollTop,izquierda:visor.scrollLeft,pista:$('.pista')}};
+    mostrar(tipo,destino?.pagina??(tipo==='teoria'?lecturas[lectura].start:seleccionado.p),destino);
+    $('#ri-'+tipo).focus({preventScroll:true});
+  }
+  pestanas.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    cambiarPestana(e.key==='Home'?'ejercicio':e.key==='End'?'teoria':modo==='teoria'?'ejercicio':'teoria');
+  };
+  function mostrar(tipo,p,anterior){
+    const continuar=tipo==='teoria' && modo==='teoria' && pagina>=lecturas[lectura].start && pagina<=lecturas[lectura].end;
+    const desplazamiento=continuar?$('.papel').scrollLeft:0;
     modo=tipo;pagina=p;vista='visor';
     const ej=modo==='ejercicio',plan=modo==='plan',x=seleccionado;
+    const teoria=modo==='teoria'?lecturas[lectura]:null;
     const archivo=archivoDe(p), esLibro=archivo?.tipo==='Libro';
-    const min=plan?1:archivo?.start??paginas[0],max=plan?2:archivo?.end??paginas.at(-1);
-    cabecera(ej?`Ejercicio ${x.label || x.n} · ${x.seccion}`:plan?'Plan de evaluación':archivo?'Material de estudio':'Libro de cálculo',ej||archivo?nombre:plan?libro.plan:libro.autor);
-    main.className='lector visor';
+    const min=plan?1:teoria?.start??archivo?.start??paginas[0],max=plan?2:teoria?.end??archivo?.end??paginas.at(-1);
+    cabecera(ej||teoria?`Ejercicio ${x.label || x.n} · ${x.seccion}`:plan?'Plan de evaluación':archivo?'Material de estudio':'Libro de cálculo',ej||teoria||archivo?nombre:plan?libro.plan:libro.autor);
+    main.className=teoria?'lector visor teoria':'lector visor';
+    if((ej||teoria) && lecturas.length){
+      pestanas.hidden=false;
+      for(const b of pestanas.children){
+        const activa=b.dataset.pestana===modo;
+        b.setAttribute('aria-selected',activa);
+        b.tabIndex=activa?0:-1;
+      }
+      main.setAttribute('role','tabpanel');
+      main.setAttribute('aria-labelledby','ri-'+modo);
+    }
     const url=archivo?.enlace || libro.enlace;
     const enlace=/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view/.test(url)
       ? `<a rel="noopener noreferrer" target="_blank" href="${esc(url)}">${archivo?'PDF original':'Libro completo'} ↗</a>`:'';
     main.innerHTML=`<div class="ficha">
         ${ej?`<h2>${esc(x.nombre)}</h2><div class="linea"><small id="ri-progreso" aria-live="polite"></small>${historial?boton('atras','Hechos'):enSesion?boton('sesion','Lista'):''}${boton('inicio','Temas')}</div><div id="ri-intentos"></div>`:
-          !plan?`<h2>${esc(archivo?.nombre || libro.titulo)}</h2>`:''}
+          teoria && lecturas.length>1?`<select aria-label="Material de teoría" id="ri-lectura">${lecturas.map((a,i)=>
+            `<option value="${i}"${i===lectura?' selected':''}>${esc(a.nombre)}</option>`).join('')}</select>`:
+          !plan?`<h2>${esc(teoria?.nombre || archivo?.nombre || libro.titulo)}</h2>`:''}
         ${ej&&x.nota?`<small>${esc(x.nota)}</small>`:''}
-        ${!ej&&!plan&&libro.rangos?`<small>Páginas disponibles · ${libro.rangos.map(([a,b])=>a+'–'+b).join(' · ')}</small>`:''}
+        ${!ej&&!plan&&!teoria&&libro.rangos?`<small>Páginas disponibles · ${libro.rangos.map(([a,b])=>a+'–'+b).join(' · ')}</small>`:''}
         ${ej&&(x.ctx||x.next||p!==x.p)?`<div class="linea">
           ${x.ctx&&p!==x.ctx?boton('contexto','Ver consigna'):''}${x.next&&p!==x.next?boton('sigue','Continuación'):''}
           ${p!==x.p?boton('original','Volver al ejercicio'):''}</div>`:''}
@@ -497,7 +601,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       <div class="barra">
         <div class="linea">
         <button data-a="menosPagina" aria-label="Página anterior" ${p<=min?'disabled':''}>‹</button>
-        ${esLibro&&!ej?`<label class="archivo-pag"><input type="number" aria-label="Página del PDF" inputmode="numeric" min="1" max="${max-min+1}" value="${numero(p)}" id="ri-pag"> / ${max-min+1}</label>`:
+        ${teoria?`<small aria-live="polite">Pág. ${numero(p)}${archivo&&!esLibro?' / '+(max-min+1):''}</small>`:
+          esLibro&&!ej?`<label class="archivo-pag"><input type="number" aria-label="Página del PDF" inputmode="numeric" min="1" max="${max-min+1}" value="${numero(p)}" id="ri-pag"> / ${max-min+1}</label>`:
           ej||plan||archivo?`<small>Pág. ${numero(p)}${plan?' / 2':archivo?' / '+(max-min+1):''}</small>`:
           `<input type="number" aria-label="Página impresa" inputmode="numeric" min="${min}" max="${max}" value="${p}" id="ri-pag">`}
         <button data-a="masPagina" aria-label="Página siguiente" ${p>=max?'disabled':''}>›</button></div>
@@ -507,6 +612,14 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       <div class="papel" tabindex="0" aria-label="Página del material"><div class="aviso" role="status">Abriendo la página…</div></div>
       ${ej?`<div class="pista" role="status">${p===x.p?'Pulsa + para ampliar el ejercicio resaltado.':'Consultando otra página del material.'}</div>`:''}`;
     if(ej) actualizarPie();
+    else if(teoria){
+      const selector=$('#ri-lectura');
+      if(selector)selector.onchange=()=>{
+        lectura=+selector.value;
+        mostrar('teoria',lecturas[lectura].start);
+        $('#ri-lectura').focus({preventScroll:true});
+      };
+    }
     else if(plan) acciones(boton('inicio','Temas')+boton('descargar','Descargar plan'));
     else {
       const t=archivo && conjunto.find(t=>t.id===archivo.seccion);
@@ -522,6 +635,15 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       campo.onchange=buscar;
     }
     const el=$('.papel'),id=++revision,k=(plan?'plan':'p')+pagina;
+    if(anterior?.pista)$('.pista').replaceWith(anterior.pista);
+    if(anterior?.hoja){
+      el.replaceChildren(anterior.hoja);
+      zoom=anterior.zoom;
+      const escala=el.clientWidth/(anterior.ancho||el.clientWidth);
+      anterior.hoja.style.width=Math.round(el.clientWidth*zoom)+'px';
+      el.scrollTo(anterior.izquierda*escala,anterior.arriba*escala);
+      return;
+    }
     const render=async()=>{
       try{
         const visible=()=>id===revision&&ok();
@@ -554,6 +676,11 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
           hoja.append(resalte);
         }
         el.replaceChildren(hoja);
+        if(continuar){
+          centrar();
+          el.scrollLeft=desplazamiento;
+          return;
+        }
         zoom=marca&&el.clientWidth<680
           ? archivo ? (archivo.tipo==='Guía'?1.24:esLibro?1.08:1) : Math.min(2.13,Math.max(1.86,760/el.clientWidth))
           : 1;
@@ -584,6 +711,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       const fila=b.closest('[data-registro]');
       if(fila){accionRegistro(b,fila);return}
     }
+    if(b.dataset.pestana){cambiarPestana(b.dataset.pestana);return}
     if(b.dataset.sesion!=null){abrir(sesion[+b.dataset.sesion]);return}
     if(b.dataset.modulo!=null){biblioteca(+b.dataset.modulo);return}
     if(b.dataset.archivo!=null){
@@ -652,7 +780,11 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
         break;
     }
   });
-  const cambios=new ResizeObserver(()=>centrar());
+  // Un cambio de altura del pie no debe recentrar el ejercicio al volver de la teoría.
+  const cambios=new ResizeObserver(()=>{
+    const hoja=$('.hoja');
+    if(hoja && hoja.offsetWidth!==Math.round($('.papel').clientWidth*zoom))centrar(false);
+  });
   cambios.observe(main);
   dlg.addEventListener('close',()=>cambios.disconnect(),{once:true});
   iniciar();
