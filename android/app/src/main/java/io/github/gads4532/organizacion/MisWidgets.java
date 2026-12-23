@@ -59,11 +59,8 @@ public final class MisWidgets extends AppWidgetProvider {
 
     @SuppressWarnings("deprecation") // Android 7–11 carga las filas a través del servicio.
     private static void mostrar(Context c, AppWidgetManager manager, int[] ids) {
-        if (ids.length == 0) return;
-        Intent ajustes = new Intent(c, MainActivity.class).setAction(AbrirAgendaActivity.ABRIR)
-                .putExtra("elegirWidgets",true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent editar = PendingIntent.getActivity(c, 2490, ajustes, PendingIntent.FLAG_IMMUTABLE);
+        if (ids.length == 0 || WidgetsInicio.pausados(c,manager,ids)) return;
+        PendingIntent editar = WidgetsInicio.ajustes(c);
         List<String> tipos = WidgetsElegidos.leer(c);
         String desconexion = tipos.isEmpty() || AgendaTelefono.hoy(c) == null ? ""
                 : AgendaTelefono.horaDesconexion(c,System.currentTimeMillis());
@@ -92,7 +89,7 @@ public final class MisWidgets extends AppWidgetProvider {
     }
 
     private static List<RemoteViews> filas(Context c, List<String> tipos) {
-        if (tipos.isEmpty()) return Collections.emptyList();
+        if (tipos.isEmpty() || !WidgetsInicio.visibles(c)) return Collections.emptyList();
         AgendaTelefono.Dia dia = AgendaTelefono.hoy(c);
         List<RemoteViews> filas = new ArrayList<>();
         for (String tipo : tipos) {

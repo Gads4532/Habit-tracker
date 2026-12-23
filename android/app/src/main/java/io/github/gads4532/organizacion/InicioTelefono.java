@@ -54,11 +54,15 @@ final class InicioTelefono {
         if ("agenda".equals(tipo)) clase = AgendaWidget.class;
         else if ("pausa".equals(tipo)) clase = PausaWidget.class;
         else return false;
+        return cantidad(c,clase) > 0;
+    }
+
+    private static int cantidad(Context c, Class<?> clase) {
         try {
             AppWidgetManager m = AppWidgetManager.getInstance(c);
-            return m != null && m.getAppWidgetIds(new ComponentName(c, clase)).length > 0;
+            return m == null ? 0 : m.getAppWidgetIds(new ComponentName(c, clase)).length;
         } catch (RuntimeException e) {
-            return false;
+            return 0;
         }
     }
 
@@ -99,9 +103,11 @@ final class InicioTelefono {
         datos.put("widgets", admiteWidgets(c));
         datos.put("accesos", admiteAccesos(c));
         datos.put("fijados", new JSONArray(fijados(c, prefijo(minimal))));
-        datos.put("widgetAgenda", widgetActivo(c, "agenda"));
-        datos.put("widgetPausa", widgetActivo(c, "pausa"));
-        datos.put("misWidgets", MisWidgets.activo(c));
+        int agenda = cantidad(c,AgendaWidget.class), pausa = cantidad(c,PausaWidget.class), mis = cantidad(c,MisWidgets.class);
+        datos.put("widgetAgenda", agenda > 0);
+        datos.put("widgetPausa", pausa > 0);
+        datos.put("misWidgets", mis > 0);
+        datos.put("widgetsColocados", agenda + pausa + mis);
         datos.put("externos", WidgetsExternos.ids(c).size());
         return new JSONObject(datos).toString();
     }

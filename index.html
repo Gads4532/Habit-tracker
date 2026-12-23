@@ -1395,7 +1395,7 @@
     <details class="hb-edit-group" id="hb-edit-detalles"><summary>Detalles del hábito</summary>
     <div id="hb-ropa-campo" hidden>
       <label><input id="hb-ropa-activa" type="checkbox" aria-describedby="hb-ropa-regla">Elegir ropa según la agenda</label>
-      <p class="meta hb-pista" id="hb-ropa-regla">Si la primera hora después de despertar está libre, ponte ropa deportiva. Si tienes un plan, vístete para él. Nunca en pijama.</p>
+      <p class="meta hb-pista" id="hb-ropa-regla">Si la primera hora después de despertar está libre, ponte ropa deportiva. Si tienes un plan, vístete para él. Nunca en pijama. Al completar el paso, anota qué te pusiste.</p>
     </div>
     <div id="hb-ideas" hidden><p class="meta hb-pista" style="margin-top:10px">Ideas</p><div class="hb-chips"><button type="button" class="chip" data-hb-idea="telefono">Cargar el teléfono fuera del cuarto</button></div></div>
     <label>Identidad</label>
@@ -1447,6 +1447,20 @@
 
 <div class="cele" id="celebration" hidden role="dialog" aria-modal="true" aria-label="Racha"></div>
 
+<dialog id="hb-ropa-dialog" aria-labelledby="hb-ropa-titulo" data-sin-hecho>
+  <form id="hb-ropa-form" autocomplete="off">
+    <h2 id="hb-ropa-titulo">¿Qué te pusiste?</h2>
+    <p class="meta" id="hb-ropa-fecha"></p>
+    <label for="hb-ropa-prendas" id="hb-ropa-indicacion"></label>
+    <textarea id="hb-ropa-prendas" rows="2" maxlength="180" required autofocus
+      placeholder="Camiseta azul, short negro y tenis" aria-describedby="hb-ropa-error"></textarea>
+    <p id="hb-ropa-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" id="hb-ropa-cancelar">Cancelar</button>
+      <button type="submit" class="primary" id="hb-ropa-guardar">Guardar y marcar</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="msg-dialog"><div id="msg"></div></dialog>
 
 <script>
@@ -1503,7 +1517,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.51.0';
+const APP_VERSION = '2.52.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -1751,6 +1765,7 @@ function normalize(s) {
   }
   s.habits ||= []; s.log ||= {}; s.razones ||= {}; s.motivos ||= {}; delete s.notion;
   s.progreso ||= {}; s.timers ||= {};
+  if ('logRopa' in s && (!s.logRopa || typeof s.logRopa !== 'object' || Array.isArray(s.logRopa))) delete s.logRopa;
   if ('logTarde' in s && (!s.logTarde || typeof s.logTarde !== 'object' || Array.isArray(s.logTarde))) delete s.logTarde;   // 2.22.5 (H)
   if ('logMeta' in s && (!s.logMeta || typeof s.logMeta !== 'object' || Array.isArray(s.logMeta))) delete s.logMeta;   // 2.22.5 (W) · lo anotado de los hábitos con meta
   s.nombre = String(s.nombre || '').trim();
@@ -2912,11 +2927,17 @@ function mergeStates(a, b) {
   { const c = cxFusion(newer.calMas, older.calMas); if (Object.keys(c.dias).length) out.calMas = c; else delete out.calMas; }   // 2.23.0 (F)
   { const o = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, lt = perId(o(newer.logTarde), o(older.logTarde));   // 2.22.5 (H) · cuándo se agregó un día anterior
     if (Object.keys(lt).length) out.logTarde = lt; else delete out.logTarde; }
-  { const o = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, A = o(newer.logMeta), B = o(older.logMeta), lm = {};   // 2.22.5 (W) · por hábito y día: gana lo anotado más reciente (en); { en } solo = quitado
+  // Por hábito y día gana lo anotado más tarde. Una entrada con solo «en» indica que se deshizo.
+  for (const campo of ['logMeta', 'logRopa']) {
+    const o = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, A = o(newer[campo]), B = o(older[campo]), lm = {};
     for (const id of new Set([...Object.keys(B), ...Object.keys(A)])) { if (dead.has(id)) continue; const a = o(A[id]), b = o(B[id]), r = {};
-      for (const d of new Set([...Object.keys(b), ...Object.keys(a)])) { const x = o(a[d]), y = o(b[d]); r[d] = !Object.keys(y).length ? x : !Object.keys(x).length ? y : (+y.en || 0) > (+x.en || 0) ? y : x; }
+      for (const d of new Set([...Object.keys(b), ...Object.keys(a)])) { const x = o(a[d]), y = o(b[d]); r[d] = !Object.keys(y).length ? x : !Object.keys(x).length ? y : (+y.en || 0) > (+x.en || 0) ? y : x;
+        // La marca de ropa y la constancia deben viajar juntas aunque el otro equipo guarde después.
+        if (campo === 'logRopa' && r[d] === y && older.log[id]?.[d] != null) out.log[id][d] = older.log[id][d];
+      }
       if (Object.keys(r).length) lm[id] = r; }
-    if (Object.keys(lm).length) out.logMeta = lm; else delete out.logMeta; }
+    if (Object.keys(lm).length) out[campo] = lm; else delete out[campo];
+  }
   // 2.20 · Cada tarea lleva `mod` (cuándo cambió): gana la tarea más reciente, no la del teléfono que guardó último; y una misma tarea de
   // Google (gid) importada en dos teléfonos con ids distintos queda una sola (la más reciente), sin perder la referencia de la agenda.
   const porMod = (x, y) => { const m = new Map(y.map(i => [i.id, i])); for (const i of x) { const o = m.get(i.id); m.set(i.id, !o || (+i.mod || 0) >= (+o.mod || 0) ? i : o); } return [...m.values()].filter(i => !dead.has(i.id) && !(i.gid && dead.has('g:' + i.gid))); };
@@ -3718,7 +3739,7 @@ function hbPasFila(h, d) {
       <button class="check ${cls}" data-act="${act}" data-id="${id}" data-day="${d}"${st} aria-label="${hecho ? `Deshacer ${esc(h.nombre)} de ese día` : `Marcar ${esc(h.nombre)} hecho ese día`}">${inner}</button>
       <div class="title"><div class="name"><strong>${nombreConDuracionHtml(hbParaDia(h,d).nombre,hbMinDia(h,d),h)}</strong>${catChipFila(h.cat)}</div>${sub}</div>
       <span class="streak${s.streak ? ' on' : ''}" title="${s.semanas ? 'Racha en semanas' : 'Racha'}">${flame(!s.streak)}${s.streak}${s.semanas ? '<small> sem</small>' : ''}</span>
-    </div>${L ? `<div class="hb-pas-l">${L}</div>` : ''}
+    </div>${hbRopaBoton(h,d)}${L ? `<div class="hb-pas-l">${L}</div>` : ''}
   </section>`;
 }
 function hbPasHtml(d) {
@@ -3809,6 +3830,8 @@ function hbPasMarcar(h, d, value) {
   if (!h || h.rutina || !hbDiaPuede(d) || !hbAplica(h, d)) return;
   const eraHecho = isDone(h, d), hecho = value === 'full' || value === 'min';
   if (eraHecho === hecho) { render(); return; }
+  if (hecho && hbRopaPedir(h, d, () => hbPasMarcar(hbVivo(h), d, value))) return;
+  hbRopaAnotar(h.id,d,value);
   state.log[h.id] ??= {};
   state.log[h.id][d] = value || '';   // '' y no borrar: al combinar teléfonos, lo desmarcado no vuelve
   if (value !== 'just') delete state.razones[h.id]?.[d];
@@ -3833,6 +3856,7 @@ function hbPasMas(h, d, delta) {
   if (!h || !hbDiaPuede(d) || !hbAplica(h, d) || isDone(h, d)) return;
   state.progreso[h.id] ??= {};
   const p = Math.max(0, progressOf(h, d) + delta);
+  if (p >= h.meta && hbRopaPedir(h, d, () => hbPasMas(hbVivo(h), d, delta))) return;
   state.progreso[h.id][d] = p;
   if (p >= h.meta) { hbPasMarcar(h, d, 'full'); return; }
   navigator.vibrate?.(10);
@@ -4026,9 +4050,11 @@ function hbMtAccion(h, q, d = today()) {
   else if (q === 'cero') v = 0;
   else if (q === 'pri') { if (m.tipo === 'min') v = Math.min(999, (v || 0) + 1); else if (m.tipo === 'max') { if (v === null) v = 0; if (hbMtCb(m) && hh === null) hh = true; } else hh = true; }
   else return false;
+  const registro = { ...(v !== null ? { v } : {}), ...(hh !== null ? { h: hh } : {}), en: Date.now() };
+  if (hbMtOk(m, registro) === true && hbRopaPedir(h, d, () => hbMtAccion(hbVivo(h), q, d))) return false;
   state.logMeta ||= {};
   const L = state.logMeta[h.id] = { ...(state.logMeta[h.id] || {}) };
-  L[d] = { ...(v !== null ? { v } : {}), ...(hh !== null ? { h: hh } : {}), en: Date.now() };   // sin v ni h = quitado (así no vuelve al unir con la nube)
+  L[d] = registro;   // sin v ni h = quitado (así no vuelve al unir con la nube)
   const ok = hbMtOk(m, hbMtReg0(h, d)), era = isDone(h, d);
   if (ok === true && !era) { if (d === t) { hbMtDentro = true; try { complete(h, 'full'); } finally { hbMtDentro = false; } } else hbPasMarcar(h, d, 'full'); }
   else if (ok !== true && era && mark(h, d) === 'full') { hbMtSigue = true; try { if (d === t) setMark(h, ''); else hbPasMarcar(h, d, null); } finally { hbMtSigue = false; } }
@@ -4266,6 +4292,7 @@ function habitHTML(h) {
         ${hbDatosHoy(h, false, open.has(h.id))}
       </button>
       ${hbEditarBtn(deHoy)}</div>
+    ${hbRopaBoton(h,t)}
     ${window.mpBoton?.(h.id) || ''}
     ${!open.has(h.id) && versionMinima ? `<p class="meta">Esta semana · ${esc(h.bajada.minima)}</p>` : ''}
     ${mt && sched && open.has(h.id) ? hbMtCtl(h, t) : ''}
@@ -4275,6 +4302,8 @@ function habitHTML(h) {
 }
 
 function setMark(h, value) {
+  if ((value === 'full' || value === 'min') && hbRopaPedir(h, today(), () => setMark(hbVivo(h),value))) return;
+  hbRopaAnotar(h.id,today(),value);
   hbXpDesmarca(h, value);   // 2.17 (XP) · desmarcar o saltar lo hecho hoy quita su XP, el «volviste», la sorpresa y la rutina
   state.log[h.id] ??= {};
   state.log[h.id][today()] = value || '';   // 2.20 · desmarcado = '' (no se borra): al combinar teléfonos, lo desmarcado no vuelve a salir hecho
@@ -4289,6 +4318,7 @@ function plusOne(h, delta = 1) {
   const t = today();
   state.progreso[h.id] ??= {};
   const p = Math.max(0, progressOf(h, t) + delta);
+  if (p >= h.meta && hbRopaPedir(h, t, () => plusOne(hbVivo(h), delta))) return;
   state.progreso[h.id][t] = p;
   if (p >= h.meta) { complete(h, 'full'); return; }
   navigator.vibrate?.(10);
@@ -4315,7 +4345,16 @@ function tickTimers() {
     const tm = state.timers[h.id];
     if (!tm?.start || mark(h, today()) || !mpVigente(h, today())) continue;
     const e = elapsedOf(h), goal = h.meta * 60;
-    if (e >= goal) { delete state.timers[h.id]; state.progreso[h.id] = { ...(state.progreso[h.id] || {}), [today()]: goal }; complete(h, 'full'); continue; }
+    if (e >= goal) {
+      const terminar = () => {
+        delete state.timers[h.id];
+        state.progreso[h.id] = { ...(state.progreso[h.id] || {}), [today()]: goal };
+        complete(hbVivo(h), 'full');
+      };
+      if (hbRopaPedir(h, today(), terminar)) { tm.start = 0; tm.acum = goal; save(); render(); }
+      else terminar();
+      continue;
+    }
     const btn = document.querySelector(`.habit[data-id="${h.id}"] .check`);
     if (btn) { btn.style.setProperty('--p', `${Math.min(100, e / goal * 100)}%`); const pv = btn.querySelector('.pv'); if (pv) pv.textContent = fmtSec(goal - e); }
   }
@@ -6618,6 +6657,7 @@ function hbXpDesmarca(h, value) {
 }
 
 function complete(h, value) {
+  if (hbRopaPedir(h, today(), () => complete(hbVivo(h),value))) return;
   // Volver el día después de un fallo es lo que más sostiene un hábito (Milkman et al., 2021, Nature): +15 XP, una vez al día.
   const volvio = stats(h).missedYesterday, primera = h.xpDia !== today() || !!window.xpDeshecho?.('h:' + h.id);
   // 2.12: 10 XP el hábito y 5 la versión de 2 minutos (10 en una bajada), «por gusto» sin XP; un día protegido no es un fallo.
@@ -6735,6 +6775,7 @@ $('#list').addEventListener('click', e => {
   switch (btn.dataset.act) {
     case 'full':   // 2.21.3 (B) · la casilla, hecha al momento; lo demás (lo de siempre), tras pintarla
       if (btn.classList.contains('ya') || marcaBloq('hb', h?.id)) break;
+      if (hbRopaPedir(h, today(), () => complete(hbVivo(h),'full'))) break;
       marcaPon('hb', h?.id);
       btn.classList.add('done', 'ya'); btn.setAttribute('aria-label', 'Deshacer');
       trasPintar(() => { if (!mark(h, today())) complete(h, 'full'); else render(); });
@@ -6794,7 +6835,7 @@ $('#msg-dialog').addEventListener('click', e => {
     hbPrimeroSale(state.habits.find(x => x && x.id === id));   // 2.21 (M) · si era el primero de su rutina, su hora pasa al siguiente
     state.habits.forEach(x => { if (x.padre === id) { x.padre = ''; delete x.orden; x.ordenEn = Date.now(); } });   // 2.21 (M) · al final de tu lista
     state.habits = state.habits.filter(x => x.id !== id); forget(id);
-    delete state.log[id]; delete state.logTarde?.[id]; delete state.logMeta?.[id];   // 2.22.5 (H) · (W)
+    delete state.log[id]; delete state.logRopa?.[id]; delete state.logTarde?.[id]; delete state.logMeta?.[id];   // 2.22.5 (H) · (W)
     delete state.razones[id]; delete state.motivos[id];
     save(); renderAll(); $('#msg-dialog').close();
   }
@@ -6809,6 +6850,7 @@ $('#msg-dialog').addEventListener('click', e => {
     const reason = $('#reason').value.trim();
     if (!reason) { $('#reason').focus(); return; }
     state.log[id] ??= {}; state.razones[id] ??= {};
+    hbRopaAnotar(id, day, 'just');
     state.log[id][day] = 'just';
     state.razones[id][day] = reason;
     save(); renderAll(); $('#msg-dialog').close();
@@ -8031,6 +8073,16 @@ const HB_NOMBRE_CSS = `
   #hb-nombre-vista strong { color:var(--text); }
   .ag-sub .t .hb-nombre { font-weight:650; }
   .hb-ropa-hoy { display:block; margin-top:.2em; font-size:.88rem; font-weight:550; line-height:1.35; white-space:normal; text-wrap:pretty; color:color-mix(in srgb,var(--text) 86%,var(--bg)); }
+  #hb-ropa-dialog { padding:22px 18px; max-height:90dvh; }
+  #hb-ropa-indicacion { font-size:.95rem; line-height:1.35; color:var(--text); margin:16px 0 8px; }
+  #hb-ropa-prendas { padding:10px 12px; font-size:1rem; border-radius:12px; border:1px solid var(--line); background:var(--soft); }
+  #hb-ropa-prendas:focus { border-color:var(--text); }
+  #hb-ropa-error { color:var(--red); font-size:.9rem; }
+  #hb-ropa-dialog .dialog-actions { margin-top:14px; gap:12px; flex-wrap:wrap-reverse; }
+  #hb-ropa-dialog button { min-height:44px; }
+  .hb-ropa-ver { font-size:.9rem; font-weight:550; min-height:44px; text-decoration:underline; text-underline-offset:3px; }
+  .habit > .hb-ropa-ver { margin-left:44px; }
+  .ag-sub > .hb-ropa-ver { grid-column:2/-1; justify-self:start; }
   #hb-ropa-campo label { display:flex; align-items:center; gap:10px; cursor:pointer; color:var(--text); }
   #hb-ropa-activa { flex:none; width:19px; height:19px; margin:0; accent-color:var(--green); }
   #list .name, .ag-sub .hb-nombre, .ag-tema:has(.hb-medida) { text-wrap:balance; }
@@ -8156,6 +8208,74 @@ $('#hb-ropa-activa').addEventListener('input', e => { e.target.dataset.manual = 
 function hbRopaHtml(texto) {
   return texto ? `<span class="hb-ropa-hoy">${esc(texto)}</span>` : '';
 }
+// La descripción pertenece al registro del día, nunca al título, al widget ni a la notificación.
+function hbRopaBoton(h, d = today()) {
+  if (!h || !isDone(h, d) || !state.logRopa?.[h.id]?.[d]?.prendas) return '';
+  return `<button type="button" class="hb-ropa-ver" data-hb-ropa-ver="${esc(h.id)}" data-dia="${esc(d)}">Ver o editar ropa</button>`;
+}
+// La autorización solo existe durante la acción síncrona que escribe la marca. Cancelar no modifica nada.
+let hbRopaTurno = null;
+function hbRopaAnotar(id, d, valor) {
+  const marca = valor === 'full' || valor === 'min';
+  const anterior = state.logRopa?.[id]?.[d];
+  if (marca ? !hbRopaTurno?.ids.has(id) || hbRopaTurno.d !== d : !anterior?.prendas) return;
+  const L = state.logRopa ||= {};
+  const en = Math.max(Date.now(), (+anterior?.en || 0) + 1);
+  L[id] = { ...L[id], [d]: marca ? { prendas:hbRopaTurno.prendas, en } : { en } };
+}
+function hbRopaPedir(hs, d, aplicar) {
+  const pendientes = [].concat(hs).filter(h => hbRopaPaso(h) && !isDone(h, d) &&
+    !(hbRopaTurno?.d === d && hbRopaTurno.ids.has(h.id)));
+  if (!pendientes.length) return false;
+  hbRopaDialogo(pendientes, d, aplicar);
+  return true;
+}
+function hbRopaDialogo(hs, d, aplicar) {
+  const dialogo = $('#hb-ropa-dialog'), campo = $('#hb-ropa-prendas'), formulario = $('#hb-ropa-form');
+  if (dialogo.open) return;
+  const uid = uidLocal, hoy = today(), h = hs[0], ids = new Set(hs.map(x => x.id)), editar = !aplicar;
+  const anterior = state.logRopa?.[h.id]?.[d], error = $('#hb-ropa-error');
+  $('#hb-ropa-fecha').textContent = longDate(d);
+  $('#hb-ropa-indicacion').textContent = d === hoy && !editar ? window.hbRopaTexto?.(h) || 'Anota las prendas.' : 'Prendas que te pusiste';
+  $('#hb-ropa-guardar').textContent = editar ? 'Guardar cambios' : 'Guardar y marcar';
+  campo.value = editar ? anterior.prendas : '';
+  campo.oninput = () => { error.hidden = true; campo.removeAttribute('aria-invalid'); };
+  campo.oninput();
+  $('#hb-ropa-cancelar').onclick = () => dialogo.close();
+  dialogo.onclose = () => {
+    if (dialogo.open) return;
+    campo.value = ''; formulario.onsubmit = null;
+  };
+  formulario.onsubmit = e => {
+    e.preventDefault();
+    const prendas = campo.value.trim().replace(/\s+/g,' ');
+    const fallo = msg => { error.textContent = msg; error.hidden = false; campo.setAttribute('aria-invalid','true'); campo.focus(); };
+    if (!/\p{L}{3}/u.test(prendas) || /^(?:list[oa]|hecho|ropa|deportiva|ropa deportiva|cumplido|confirmado)$/.test(normText(prendas)))
+      return fallo('Escribe una prenda, por ejemplo, camiseta azul.');
+    if (/\b(?:pijama|piyama|pyjama)s?\b/i.test(prendas)) return fallo('Cámbiate la pijama y anota qué te pusiste.');
+    if (!dialogo.open || uid !== uidLocal || saliendoPerfil || !comprobarPerfil()) { dialogo.close(); return; }
+    const cambiaron = hs.some(x => {
+      const actual = state.habits.find(a => a.id === x.id);
+      return !actual || isDone(actual, d) !== editar || (!editar && !hbRopaPaso(actual));
+    });
+    if (hoy !== today() || cambiaron || (editar && anterior.en !== state.logRopa?.[h.id]?.[d]?.en))
+      return fallo('Cambió el día o el registro. Cierra y vuelve a abrir el paso.');
+    dialogo.close();
+    hbRopaTurno = { ids, d, prendas };
+    try {
+      if (editar) { hbRopaAnotar(h.id,d,mark(h,d)); save(); render(); }
+      else aplicar();
+    } finally { hbRopaTurno = null; }
+  };
+  dialogo.showModal();
+}
+document.addEventListener('click', e => {
+  const b = e.composedPath().find(x => x.dataset?.hbRopaVer);
+  if (!b) return;
+  e.stopPropagation();
+  const h = state.habits.find(x => x.id === b.dataset.hbRopaVer), d = b.dataset.dia;
+  if (h && isDone(h, d) && state.logRopa?.[h.id]?.[d]?.prendas) hbRopaDialogo([h], d);
+}, true);
 function hbNombreVista() {
   const f = $('#form'), boton = $('#hb-nombre-modo'), auto = boton.getAttribute('aria-pressed') !== 'true';
   if (formIsRoutine) return;
@@ -8553,11 +8673,22 @@ function opVersionApp(fila) {
   }
   titulo.textContent = (opSistemaAndroid && !android ? 'Acceso web v' : 'Web v') + APP_VERSION;
   if (android) titulo.textContent += version ? ' · App Android v' + version : ' · App Android sin versión identificada';
-  if (android && window.OrgAndroid && typeof window.OrgAndroid.versionInstalada !== 'function') {
-    titulo.insertAdjacentHTML('beforeend', `<br><a class="link" href="${OP_APK}" target="_blank" rel="noopener">Actualizar app de Android (APK)</a>`);
-  }
+  if (android && typeof window.OrgAndroid?.actualizarApp === 'function') {
+    const actualizar = document.createElement('button');
+    actualizar.type = 'button';
+    actualizar.className = 'link op-actualizar';
+    actualizar.textContent = 'Actualizar app';
+    actualizar.onclick = () => {
+      try { window.OrgAndroid.actualizarApp(); }
+      catch { estado.textContent = 'No se pudo abrir el actualizador. Vuelve a intentarlo.'; }
+    };
+    fila.prepend(actualizar);
+  } else if (android && window.OrgAndroid) {
+    titulo.insertAdjacentHTML('beforeend', `<br><a class="link" href="${OP_APK}" target="_blank" rel="noopener">Actualizar app de Android (APK)</a><small>Instala esta versión sobre la anterior una vez para activar el actualizador.</small>`);
+  } else boton.textContent = 'Actualizar app';
   boton.onclick = async () => {
-    if (!navigator.onLine && !swReg?.waiting) { estado.textContent = 'Sin conexión. No se pudo comprobar la web.'; return; }
+    if (swReg?.waiting) { $('#upd-go').click(); return; }
+    if (!navigator.onLine) { estado.textContent = 'Sin conexión. No se pudo comprobar la web.'; return; }
     boton.disabled = true;
     estado.textContent = 'Buscando actualización web…';
     try {
@@ -8571,7 +8702,8 @@ function opVersionApp(fila) {
       }
       if (swReg.waiting) {
         showUpdate();
-        estado.textContent = 'Actualización web lista. Pulsa Actualizar en el aviso.';
+        estado.textContent = 'Actualización web lista.';
+        boton.textContent = 'Actualizar ahora';
       } else if (swReg.active) estado.textContent = 'Sin actualizaciones web pendientes.';
       else throw new Error();
     } catch {
@@ -8620,6 +8752,12 @@ const ENFOQUE_CSS = `
   #at-panel #at-sueno p {font-size:.9rem;line-height:1.4;margin:6px 0;color:var(--text)}
   #at-inicio {padding:2px 0 8px}
   #at-panel.mw-editando #mw ~ * {display:none!important}
+  #at-panel #mw-control {padding:12px 14px;background:var(--soft);border-radius:16px;margin:0 0 10px}
+  #mw-control .mw-linea {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  #mw-control button {font-size:.94rem;min-height:44px;font-weight:600;line-height:1.28;padding:8px 12px;border-radius:12px;background:var(--bg)}
+  #at-panel #mw-detalle {font-size:.9rem;line-height:1.35;margin:5px 0 0}
+  #mw-control #mw-barra24, #mw-control #mw-aviso24 {width:100%;margin-top:8px}
+  #mw-control #mw-barra24[data-activar] {background:var(--text);color:var(--bg)}
   #at-panel #mw {margin:0 0 12px;border-radius:16px;background:var(--soft);padding:0 14px}
   #mw button {min-height:44px;font-size:.95rem;line-height:1.28;font-weight:600;overflow-wrap:anywhere}
   #mw #at-elegir-widgets {display:flex;align-items:center;text-align:left;width:100%;padding-block:14px;gap:8px;font-size:1.06rem}
@@ -11418,8 +11556,11 @@ function settings() {
       #s-panel > details[open] > summary::after { transform: rotate(225deg); }
       #s-panel > details[open] { padding-bottom: 12px; }
       #s-panel #s-cx, #s-panel #s-vac-t { display: none; }
-      #s-panel #s-av, #s-panel #s-pausa { width: 100%; text-align: left; font-weight: 600; }
-      #s-panel #s-av small, #s-panel #s-pausa small { font-weight: 400; }
+      #s-panel #s-version { flex-wrap:wrap; gap:6px 12px; font-size:.9rem; }
+      #s-panel #s-version > span { flex:1 1 152px; color:var(--muted); }
+      #s-panel #s-version .op-actualizar { font-weight:650; }
+      #s-panel #s-av, #s-panel #s-bloqueos, #s-panel #s-pausa { width: 100%; text-align: left; font-weight: 600; }
+      #s-panel #s-av small, #s-panel #s-bloqueos small, #s-panel #s-pausa small { font-weight: 400; }
       #s-panel .s-editar { padding: 8px 12px; border-radius: 999px; background: var(--soft); font-size: .88rem; }
       #s-panel .set-row > span { min-width: 0; }
       #s-panel .set-row > .link { min-height: 44px; max-width: 48%; }
@@ -11435,8 +11576,10 @@ function settings() {
       #s-panel .app-row .x { min-height: 44px; min-width: 44px; }
     </style>
     <div id="s-panel">
+    ${typeof window.OrgAndroid?.abrirBloqueos === 'function' ? '<button type="button" class="set-row" id="s-bloqueos"><span>Bloqueo de apps<small>Agenda, horarios y límites por aplicación</small></span><span class="s-editar">Elegir</span></button>' : ''}
     ${typeof window.OrgAndroid?.abrirPausa === 'function' ? '<button type="button" class="set-row" id="s-pausa"><span>Pausa<small>Accesos de inicio para abrir apps con una pausa previa</small></span><span class="s-editar">Abrir</span></button>' : ''}
     <button type="button" class="set-row" id="s-av"><span>Notificaciones<small id="s-av-estado">${avResumen()}</small></span><span class="s-editar">Configurar</span></button>
+    <div class="set-row" id="s-version"><span><span data-version></span><small role="status"></small></span><button type="button" class="link">Buscar actualización web</button></div>
     <div class="set-row"><label for="s-inicio">Al abrir la app</label>
       <select id="s-inicio">${vistasDeEntrada.map(([v, n]) => `<option value="${v}" ${vistaDeEntrada() === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <details id="s-conexiones"><summary>Conexiones</summary>
@@ -11475,7 +11618,6 @@ function settings() {
     <div class="field"><textarea id="s-alts">${esc(ES.alternativas.join('\n'))}</textarea><p class="meta" style="margin-top:6px">Una por línea.</p></div>
     </details>
     <details id="s-dispositivo"><summary>Teléfono y sonido</summary>
-    <div class="set-row" id="s-version"><span><span data-version></span><small role="status"></small></span><button type="button" class="link">Buscar actualización web</button></div>
     <div class="set-row"><span>Configura tu teléfono<small>${CONFIG.filter(c => ES.config[c[0]]).length} de ${CONFIG.length} hechos</small></span><button class="link" id="s-conf">Ver</button></div>
     <label class="set-row" id="s-tson-row" style="cursor:pointer;min-height:44px"><span>Sonido al terminar el temporizador<small>${OP_ANDROID ? 'Te avisa esta app, aunque esté cerrada' : 'Con el aviso del sistema'}. Suena aunque tengas horas de silencio</small></span><input type="checkbox" id="s-tson" role="switch"${tempSonidoOn() ? ' checked' : ''} style="flex:none;width:26px;height:26px;min-height:0;margin:0 0 0 12px;padding:0;accent-color:var(--text)"></label>
     ${OP_ANDROID && (() => { try { return typeof window.OrgAndroid?.avisoExacto === 'function' && !window.OrgAndroid.avisoExacto(); } catch { return false; } })() ? `<div class="set-row" id="s-texacto-row"><span>Aviso a la hora exacta<small>Sin este permiso, Android puede retrasar el aviso unos minutos</small></span><button class="link" id="s-texacto" style="min-height:44px">Permitir</button></div>` : ''}
@@ -11493,7 +11635,7 @@ function settings() {
   // Guardar también al pasar a otra hoja desde estos ajustes.
   const guardarAlSalir = () => { if (hechoSucios(body).length) aplicarAjustes(); };
   $('#s-panel').addEventListener('click', e => {
-    if (e.target.closest('#s-help, #s-conf, #s-av, #s-pausa, #s-vac-b, #s-vac-cambiar, #s-g-duradero, #s-cal-duradero')) guardarAlSalir();
+    if (e.target.closest('#s-help, #s-conf, #s-av, #s-pausa, #s-bloqueos, #s-vac-b, #s-vac-cambiar, #s-g-duradero, #s-cal-duradero')) guardarAlSalir();
   }, true);
   $('#s-apps').onclick = e => {
     const b = e.target.closest('[data-del]'); if (!b) return;
@@ -11511,6 +11653,7 @@ function settings() {
   };
   $('#s-help').onclick = welcome;
   $('#s-conf').onclick = configSheet;
+  $('#s-bloqueos')?.addEventListener('click', () => { atEnviar(); window.OrgAndroid.abrirBloqueos(); });
   $('#s-pausa')?.addEventListener('click', () => window.OrgAndroid.abrirPausa());
   { const b = $('#s-av'); if (b) b.onclick = () => avAbrirTelefono(); }
   $('#s-tson')?.addEventListener('change', e => { const on = !!e.target.checked; tempSonidoPoner(on); if (on) { tempPreparar(); tempSonar(); } toast(on ? 'Sonará al terminar el temporizador.' : 'El temporizador termina sin sonido. La vibración sigue.'); try { tempNativo('cambio'); } catch {} });   // 2.21.9 (T)
@@ -16741,7 +16884,11 @@ function prioMarcar(id, hecho) {
   const pr = ES.proyectos.find(p => p.id === x.pro); if (pr && pr.paso === x.t) pasoHecho(pr);
   if (x.obj) objAvance(x.obj, 1, x.t, 'prio:' + x.id);
 }
+function agRopaPedir(it, aplicar) {
+  return it?.tipo === 'habito' && hbRopaPedir(agFuente(it), today(), aplicar);
+}
 function agMarcar(it, hecho = !agHecho(it), extra = {}) {
+  if (hecho && agRopaPedir(it, () => agMarcar(agPorId(it.id) || it, true, extra))) return;
   if (it && it.tipo === 'bt' && btAgMarcar(it, hecho)) return;   // 2.16 (B) · con algo dentro, la casilla abre la ficha del bloque
   const f = agFuente(it);
   if (it.tipo === 'estudio') { exAgMarcar(it, hecho, extra); guardar(); renderE(); renderAg(); agCompleta(); return; }
@@ -17914,6 +18061,7 @@ function agItemSheet(it0, abrir = false) {
     ${conObj ? (objs.length ? `<div class="field"><label>R · Suma a un objetivo</label><select id="ai-obj"><option value="">Ninguno</option>${objs.map(o => `<option value="${esc(o.id)}" ${src().obj === o.id ? 'selected' : ''}>${esc(o.t)}</option>`).join('')}</select></div>` : '<p class="meta"><button class="link" id="ai-obj-new">+ Crear un objetivo SMART para ligar esto</button></p>') : ''}
     <div class="actions stack" style="margin-top:4px">
       ${ok || it.tipo === 'evento' ? '' : `<button class="primary" id="ai-go" aria-label="Empezar acción: ${it.min ? fmtMin(Math.min(120, it.min)) : '25 min'} de enfoque">Empezar acción</button>`}
+      ${it.tipo === 'habito' ? hbRopaBoton(f) : ''}
       <button class="outline" id="ai-ok">${ok ? 'Deshacer «hecha»' : 'Marcar hecha'}</button>
       ${it.tipo === 'estudio' || it.tipo === 'examen' ? '<button class="link" id="ai-est">Ver la ruta</button>' : ''}${it.tipo === 'cons' ? '<button class="link" id="ai-cons" style="min-height:44px">Editar la acción</button>' : ''}
       ${it.tipo === 'ini' ? '<button class="link" id="ai-ini">Ver la iniciativa</button>' : it.tipo === 'habito' ? '<button class="link" data-goview="hoy">Ir a Hábitos y metas de consistencia</button>' : it.tipo === 'tarea' ? '<button class="link" data-goview="tareas">Ir a Tareas</button>' : ''}
@@ -19813,7 +19961,7 @@ function renderAg() {
     const mas = [Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div ${agColorFila(it)} class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
       <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${agNombreJornada(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), it, jornada, habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
-      ${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${iniV || agcOn ? agTagHtml(it, cadM, tardeIt) : agHorarioFila(it)}${!iniV && !agcOn ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a"><button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
+      ${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${iniV || agcOn ? agTagHtml(it, cadM, tardeIt) : agHorarioFila(it)}${!iniV && !agcOn ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a">${hbRopaBoton(habito)}<button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
   if (!iniV && !agcOn) {
@@ -21466,6 +21614,7 @@ function agFocoHecho(it) {
 // Marcar (o desmarcar) por el camino de siempre (agMarcar) y ofrecer «Deshacer» en el aviso.
 function agMarcarAviso(it, hecho) {
   const antes = agHecho(it); if (hecho === undefined) hecho = !antes;
+  if (hecho && agRopaPedir(it, () => agMarcarAviso(agPorId(it.id) || it, true))) return;
   const conMeta = it.tipo === 'habito' && hbMt(agFuente(it));
   if (hecho && !antes && !conMeta) agSalePoner(it.id);
   agFocoUlt = hecho ? it.id : ''; agMarcar(it, hecho);
@@ -21484,6 +21633,7 @@ const agMarcaCola = new Set();
 function agMarcarYa(it, btn = null, pop = false) {
   if (!it) return;
   if (agMarcaCola.has(it.id)) return;
+  if (agRopaPedir(it, () => agMarcarAviso(agPorId(it.id) || it, true))) { agCeleSub.delete(it.ref); return; }
   if (!agHecho(it)) marcaPon('ag', it.id);
   if (agHecho(it) || it.tipo === 'bt' || it.tipo === 'estudio' || (it.tipo === 'habito' && hbMt(agFuente(it)))) { agMarcarAviso(it); return; }
   const id = it.id, q = `[data-chk="${CSS.escape(id)}"]`;
@@ -22688,7 +22838,7 @@ function agRutFilaHtml(g, cadM, its, now, pTodo) {
     const titulo = agTituloEst(it);
     const ropa = window.hbRopaTexto(habito,its);
     const x = cadM.get(it.id), lb = `${titulo}. ${ropa ? ropa+' ' : ''}${x?.prev ? `Después de ${agTrasTxt(x)}${/^\d\d:\d\d$/.test(it.h || '') ? `, hacia las ${fmtHora(it.h)}` : ''}. ` : ''}Abrir su ficha`;
-    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${enLista ? agHorarioFila(it) : ''}</div>`;
+    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${hbRopaBoton(habito)}${enLista ? agHorarioFila(it) : ''}</div>`;
   };
   return `<div ${agColorFila(L,g.r)} class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}">${agRkHtml(L,its)}<button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
       <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${nombreConDuracionHtml(g.n,ms.reduce((m,it) => m + agMinDe(it),0))}</div><small>${agOrigen(L,'Rutina',true)} · ${hc} de ${n}</small></div>${ab ? '' : agContexto(ms)}<div class="ag-fila-controles">${!ab && corre && !cadDe(tempAct()) ? agPlayHtml(corre,true) : agPlayRutinaHtml(g)}
@@ -22731,13 +22881,17 @@ function cadQuitHoy(h) { try { return !!h && agQuitado(agenda(), 'habito:' + h.i
 function agRutHecho(r) {
   const ms = agRutItems(r).filter(x => !agHecho(x) && !agSaltado(x)); if (!ms.length) return;
   const ids = ms.map(x => x.id);
-  trasPintar(() => {
+  function marcar() {
+    // Recoger la constancia antes de tocar el primer paso. Cancelar deja intacta la rutina.
+    const pendientes = ids.map(agPorId).filter(x => x?.tipo === 'habito' && !agHecho(x));
+    if (hbRopaPedir(pendientes.map(agFuente), today(), marcar)) return;
     ids.forEach(id => { const x = agPorId(id); if (x && !agHecho(x)) { agFocoUlt = id; agCeleSubPoner(x, agRutItems(r).every(y => y.id === id || agHecho(y))); agMarcar(x, true); if (!agHecho(x)) agCeleSub.delete(x.ref); } });
     if (agRutItems(r).every(x => agHecho(x))) { agSalePoner(ids[ids.length - 1]); if (agAbre === 'rut:' + r) agAbre = ''; }
     renderAg(); try { if (view === 'inicio') iniRepintar(); } catch {}
     const n = ids.filter(id => { const x = agPorId(id); return x && agHecho(x); }).length; if (!n) return;
     fbHecho({ deshacer: () => { for (const id of ids) { const y = agPorId(id); if (y && agHecho(y)) agMarcar(y, false); } agFocoUlt = ''; renderAg(); } });   // 2.22.1 (P) · la píldora, sin el nombre
-  });
+  }
+  trasPintar(marcar);
 }
 // Deslizar a la izquierda la rutina: «Hoy no» (los que faltan), «Mover» (la hora del primero: la cadena lo sigue) y «Quitar» (todos).
 function agRutSwAbrir(row, it) {
@@ -33482,7 +33636,7 @@ document.addEventListener('input', e => {
 // ---------- Botón Atrás (Android y navegador). En este orden: cierra la hoja o el diálogo de arriba (sin cambiar de sección), la
 // celebración o la puerta; con la sesión de enfoque en pantalla no la termina; si no hay nada abierto y no estás en Inicio, vuelve a
 // Inicio (con la animación de volver); en Inicio sin nada abierto deja que el teléfono salga de la app.
-const atrasDialogos = [sheet, ov.getElementById('wa-puerta'), document.getElementById('form-dialog'), document.getElementById('msg-dialog'), document.getElementById('finanzas-dialog')].filter(Boolean);
+const atrasDialogos = [document.getElementById('hb-ropa-dialog'), sheet, ov.getElementById('wa-puerta'), document.getElementById('form-dialog'), document.getElementById('msg-dialog'), document.getElementById('finanzas-dialog')].filter(Boolean);
 const atrasPila = [];   // diálogos abiertos, el último arriba
 let atrasIgnora = false, atrasIgnoraT = 0;
 let atrasToque = false, atrasCW = null, atrasVigiaOn = false;   // 2.15.1 · un toque desde el último recorrido del historial; el vigía de Atrás
@@ -34464,6 +34618,9 @@ function btMarcarDentro(id, tipo, ref, hecho) {
   hecho = hecho === undefined ? !f.hecho : !!hecho;
   if (f.hecho === hecho) return true;
   if (['habito', 'ini', 'prio', 'norma'].includes(tipo) && b.fecha !== today()) { toast('Esto se marca el día del bloque.'); return false; }
+  if (hecho && tipo === 'habito' && hbRopaPedir(HT().habits.find(h => h.id === ref), today(), () => {
+    btMarcarDentro(id, tipo, ref, true); btRefrescarFicha();
+  })) return false;
   const it = btItemAgenda(tipo, ref);
   if (it) agMarcar(it, hecho);
   else if (tipo === 'tarea') { const x = HT().tareas.items.find(y => y.id === ref); if (hecho) completeTask(x); else uncompleteTask(x); save(); if (view === 'tareas') renderTareas(); gAuto(); }
@@ -39417,6 +39574,33 @@ function atInicioInfo() {
     return typeof info?.widgets === 'boolean' && Array.isArray(info.fijados) ? info : null;
   } catch { return null; }
 }
+// El mismo control se comparte entre la campana y Widgets. La visibilidad es
+// propia de este teléfono. Ocultar los widgets nunca borra la selección de hoy.
+function mwEstadoTelefono(info,flotante) {
+  const panel = $('#mw-control');
+  if (!panel) return true;
+  const puente = window.OrgAndroid;
+  const visibles = puente.widgetsInicioVisibles(), continua = puente.flotanteContinua();
+  const activa = flotante === 'activo', enInicio = info.widgetsColocados > 0;
+  const permite = avNativo() && puente.canalFlotantePermitido();
+  const todos = $('#mw-todos'), barra = $('#mw-barra24');
+  panel.hidden = visibles && !enInicio && !flotante;
+  todos.hidden = visibles && !enInicio && !activa && !continua;
+  todos.textContent = visibles ? 'Desactivar' : 'Reactivar';
+  todos.setAttribute('aria-label',todos.textContent + ' widgets');
+  const quitarBarra = activa && continua;
+  barra.hidden = !visibles || !flotante || (quitarBarra && (!enInicio || $('#at-vista-widgets').hidden));
+  barra.toggleAttribute('data-activar',!quitarBarra);
+  barra.textContent = quitarBarra ? 'Quitar solo la barra' : activa ? 'Mantener la barra 24/7' : 'Activar barra 24/7';
+  $('#mw-aviso24').hidden = !visibles || !quitarBarra || permite;
+  $('#mw-detalle').textContent = !visibles ? 'Desactivados. Tu selección está guardada.' :
+    quitarBarra ? (permite ? 'Barra 24/7 y notificación activas.' : 'Barra 24/7 activa. Falta permitir la notificación.') :
+    activa ? 'La barra es temporal.' :
+    continua ? 'Barra interrumpida. Vuelve a activarla en Android.' :
+    !flotante ? 'Visibles en la pantalla de inicio.' :
+    (enInicio ? 'Visibles en inicio. ' : '') + 'Muestra tu agenda sobre otras apps.';
+  return visibles;
+}
 function mwEstado(info,flotante) {
   const x = mwElegidos(avCfg(),today());
   const tipos = x.tipos.map(k => MW_TIPOS[k]);
@@ -39432,11 +39616,12 @@ function mwEstado(info,flotante) {
   inicio.textContent = inicio.disabled ? '✓ Acceso añadido al inicio' : 'Añadir acceso al inicio';
   fijar.hidden = !info.widgets;
   fijar.textContent = info.misWidgets ? 'Fijar otra copia en inicio' : 'Fijar widget en inicio';
-  fijar.disabled = !x.tipos.length && !x.claves.size;
-  barra.hidden = !flotante;
+  const visibles = mwEstadoTelefono(info,flotante);
+  fijar.disabled = !visibles || (!x.tipos.length && !x.claves.size);
+  barra.hidden = !flotante || !!$('#mw-control');
   barra.textContent = flotante === 'activo' ? 'Quitar barra flotante' : 'Mostrar sobre otras apps';
   barra.disabled = !tipos.length && flotante !== 'activo';
-  $('#mw-pista').textContent = info.widgets ? 'El widget de inicio reúne tus apartados. Los de otras apps se ven en el panel y la barra.' :
+  $('#mw-pista').textContent = !visibles ? 'Reactiva los widgets para ver tu selección en el teléfono.' : info.widgets ? 'El widget de inicio reúne tus apartados. Los de otras apps se ven en el panel y la barra.' :
     'La barra muestra tu selección al salir de la app. Puedes moverla o plegarla.';
 }
 function mwPreparar() {
@@ -39504,6 +39689,19 @@ function mwPreparar() {
       'En el selector de widgets busca Organización Personal → Mis widgets.';
   });
   $('#mw-flotante').onclick = aplicar(() => puente.agendaFlotante(puente.estadoFlotante() !== 'activo'));
+  if ($('#mw-control')) {
+    $('#mw-todos').onclick = () => {
+      if (atRevisar()) return;
+      if (puente.widgetsInicioVisibles()) puente.desactivarWidgets();
+      else if (atEnviar()) puente.reactivarWidgets();
+    };
+    $('#mw-barra24').onclick = () => {
+      if (atRevisar()) return;
+      const activar = !(puente.estadoFlotante() === 'activo' && puente.flotanteContinua());
+      if (!activar || atEnviar()) puente.agendaFlotanteContinua(activar);
+    };
+    $('#mw-aviso24').onclick = () => { if (!atRevisar()) puente.activarAvisosFlotante(); };
+  }
 }
 window.opAbrirMisWidgets = () => {
   window.opAbrirAgendaTelefono();
@@ -39518,9 +39716,10 @@ function atInicioActualizar() {
   const previo = panel.dataset.estado;
   const flotante = puente.estadoFlotante?.() || '';
   const activarBarra = $('#at-estudio-barra');
-  if (activarBarra) activarBarra.hidden = !flotante || flotante === 'activo';
+  if (activarBarra) activarBarra.hidden = !!$('#mw-control') || !flotante || flotante === 'activo';
   if ($('#mw')) mwEstado(info,flotante);
-  const firma = JSON.stringify([info,flotante]);
+  const visibles = puente.widgetsInicioVisibles?.() !== false;
+  const firma = JSON.stringify([info,flotante,visibles]);
   if (firma === previo) return;
   panel.dataset.estado = firma;
   const acceso = (id,t) => {
@@ -39544,7 +39743,8 @@ function atInicioActualizar() {
       <div class="at-dos">${acceso('meditacion','Meditación')}${acceso('pausa','Pausa')}</div>` :
       '<p>Este inicio no ofrece fijar accesos. Usa el botón de Ajustes rápidos.</p>'}
     ${!info.widgets ? `<p>${info.minimalist ? 'minimalist phone' : 'Tu pantalla de inicio'} no permite colocar widgets desde aquí. ${info.accesos ? 'El acceso abre tu semana con un toque.' : 'Si hay un selector de widgets, busca Organización Personal.'}</p>` : ''}
-    ${flotante ? `<button type="button" id="at-flotante" class="at-linea" aria-pressed="${encendido}">
+    ${flotante && !puente.desactivarWidgets && puente.versionInstalada ? '<p>Para mantener la barra 24/7, ve a Ajustes → Actualizar app.</p>' : ''}
+    ${flotante && !$('#mw-control') ? `<button type="button" id="at-flotante" class="at-linea" aria-pressed="${encendido}">
       <span>Agenda flotante<small>${encendido ? 'Al salir de la app, toca la barra o arrástrala para moverla.' : 'Tu próxima actividad arriba, sobre otras apps.'}</small></span>
       <b>${encendido ? 'Quitar' : 'Activar'}</b></button>` : ''}
     <button class="at-linea" type="button" id="at-tile"><span>Ajustes rápidos<small>Desliza desde arriba para ver Agenda.</small></span><b>Añadir</b></button>
@@ -39553,7 +39753,7 @@ function atInicioActualizar() {
   `;
   for (const id of ['#at-widget-estado','#at-anadir','#at-pausa']) {
     const el = $(id);
-    if (el) el.hidden = !info.widgets;
+    if (el) el.hidden = !info.widgets || !visibles;
   }
   const mensaje = $('#at-inicio-mensaje');
   for (const b of panel.querySelectorAll('[data-at-acceso]')) b.onclick = () => {
@@ -39710,7 +39910,8 @@ function atAccesoAlternativo(acceso) {
   const manual = new URL(location.href).searchParams.get('android') === 'manual';
   return `<p>${contexto} Abre <b>Organización Personal</b> desde la lista de aplicaciones del teléfono.</p>
     ${web && !manual ? `<a id="at-abrir-app" class="primary" href="${abrir}" rel="noopener" target="_blank">Abrir en Android</a>` : ''}
-    <p>Si usas <b>minimalist phone</b>, abre la app de Android y pulsa <b>Añadir Agenda al inicio</b> en Avisos y widgets. También puedes buscar Agenda en Ajustes rápidos.</p>
+    <p>La barra 24/7 y su notificación requieren la app de Android. En la campana, abre <b>Widgets</b>.</p>
+    <p>Con <b>minimalist phone</b>, pulsa <b>Añadir Agenda al inicio</b> o busca Agenda en Ajustes rápidos.</p>
     <p>Si tu inicio admite Widgets, busca <b>Agenda de hoy</b> en el selector.</p>
     <div class="av-botones"><button id="at-reintentar">Volver a comprobar</button>
     <button id="at-ajustes">Ajustes de avisos</button></div>`;
@@ -39752,7 +39953,9 @@ function atAbrir() {
         <button id="at-probar">${puente.probarNotificacion ? 'Probar ahora' : 'Probar en 10 s'}</button>
       </div>
       <p id="at-prueba-estado" role="status"></p>
-      ${puente.configurarWhatsApp ? `<button class="at-fila" id="at-wa"><span><b>Bloqueo de WhatsApp</b>
+      ${puente.abrirBloqueos ? `<button class="at-fila" id="at-bloqueos"><span><b>Bloqueo de apps</b>
+        <small>Elige las apps y sus restricciones</small></span></button>` :
+        puente.configurarWhatsApp ? `<button class="at-fila" id="at-wa"><span><b>Bloqueo de WhatsApp</b>
         <small id="at-wa-nota">Elige cuántas actividades completar</small></span></button>` :
         `<button class="at-fila" id="at-wa-web"><span><b>Acceso protegido a WhatsApp</b>
         <small>Desde esta app · Configurar</small></span></button>`}` :
@@ -39760,6 +39963,12 @@ function atAbrir() {
         <p role="status" id="at-ayuda"></p><button id="at-permiso" class="primary" hidden></button>
         ${acceso === 'web' ? `<label class="av-fila"><input type="checkbox" id="at-local" ${c.app !== false ? 'checked' : ''}>
           <span>Avisos en esta pantalla<small>Mientras usas la versión web.</small></span></label>` : ''}`}
+    ${widget && mwDisponible() && puente.desactivarWidgets ? `<section id="mw-control" aria-label="Widgets del teléfono" hidden>
+      <div class="mw-linea"><b>Widgets</b><button type="button" id="mw-todos" hidden></button></div>
+      <p role="status" id="mw-detalle"></p>
+      <button type="button" id="mw-barra24" hidden></button>
+      <button type="button" id="mw-aviso24" hidden>Permitir notificación</button>
+    </section>` : ''}
     <button id="at-personalizar" aria-expanded="false" aria-controls="at-reglas">Personalizar avisos</button>
     <div id="at-reglas" hidden></div>
     ${widget ? `<label class="av-fila" id="at-visible-fila"><input type="checkbox" id="at-visible" ${c.panelAgenda ? 'checked' : ''}>
@@ -39824,6 +40033,11 @@ function atAbrir() {
         b.setAttribute('aria-pressed', String(b === boton));
         $('#at-vista-' + b.dataset.atVista).hidden = b !== boton;
       }
+      const control = $('#mw-control');
+      if (control) {
+        if (boton.dataset.atVista === 'widgets') $('#mw').before(control);
+        else $('#at-personalizar').before(control);
+      }
       estado.textContent = '';
       atEstado();
     };
@@ -39834,6 +40048,7 @@ function atAbrir() {
     origen.hidden = false;
     dcAbrir();
   });
+  $('#at-bloqueos')?.addEventListener('click', () => { atEnviar(); puente.abrirBloqueos(); });
   $('#at-wa-web')?.addEventListener('click', () => waWeb());
   $('#at-wa')?.addEventListener('click', () => {
     if (!atRevisar() && atEnviar()) puente.configurarWhatsApp();
@@ -41757,6 +41972,10 @@ function tempHecho() {
   const T = tempAct(); if (!T) return;
   const it = tempItem(T);
   if (it?.soloReloj) { tempDejar(); return; }
+  if (agRopaPedir(it, () => {
+    if (tempAct()?.id === T.id) tempHecho();
+    else agFocoHecho(it);   // El reloj pudo avanzar de paso mientras se escribía.
+  })) return;
   exTempMinPoner(T);   // 2.21.7 (E)
   if (cadDe(T)) { closeSheet(); cadRes(T, 'hecho'); if (it && !agHecho(it)) agFocoHecho(it); if (!cadSigue(T, 'hecho')) cadFin(T); tempRepintar(); return; }   // 2.21 (H) · el de siempre (agMarcar) y sigue
   ES.temp = null; guardar(); tempParo(); closeSheet();
@@ -44084,6 +44303,7 @@ function cdHabMarcar(id) {
   const h = cdHab(id), t = today(); if (!h || cdDia() !== t) return;
   if (mark(h, t)) { cdHabSheet(id); return; }   // ya marcado (hecho, «Hoy no» o justificado): la hoja (con «Desmarcar»), como en Hábitos
   if (marcaBloq('hb', h.id)) return;
+  if (hbRopaPedir(h, t, () => cdHabMarcar(id))) return;
   marcaPon('hb', h.id);
   complete(h, 'full');   // lo mismo que en Hábitos: el XP una vez al día, la racha y la celebración
   cdRender(true); try { iniRepintar(); } catch {}

@@ -59,6 +59,7 @@ public final class PausaWidget extends AppWidgetProvider {
 
     static List<Fila> filas(Context c) {
         List<Fila> lista = new ArrayList<>();
+        if (!WidgetsInicio.visibles(c)) return lista;
         Set<String> elegidas = PausaConfig.seleccion(c);
         if (elegidas.isEmpty()) return lista;
         // Una sola consulta para toda la lista. El mismo paquete puede tener varios iconos.
@@ -84,7 +85,7 @@ public final class PausaWidget extends AppWidgetProvider {
 
     @SuppressWarnings("deprecation") // RemoteViewsService para Android 7–11 o listas de gran tamaño.
     private static void mostrar(Context c, AppWidgetManager gestor, int[] ids) {
-        if (ids.length == 0) return;
+        if (ids.length == 0 || WidgetsInicio.pausados(c,gestor,ids)) return;
         List<Fila> apps = filas(c);
         Intent editar = new Intent(c, PausaActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);

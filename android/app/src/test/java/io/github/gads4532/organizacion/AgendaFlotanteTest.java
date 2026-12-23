@@ -2,6 +2,7 @@ package io.github.gads4532.organizacion;
 
 import android.app.KeyguardManager;
 import android.app.Service;
+import android.app.Notification;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
@@ -53,14 +54,131 @@ public class AgendaFlotanteTest {
 
     private LinearLayout contenido() { return ReflectionHelpers.getField(servicio,"contenido"); }
     private void iniciar() {
-        assertEquals(Service.START_STICKY, servicio.onStartCommand(new Intent(servicio,AgendaFlotante.class),0,1));
+        assertEquals(Service.START_NOT_STICKY, servicio.onStartCommand(new Intent(servicio,AgendaFlotante.class),0,1));
         shadowOf(Looper.getMainLooper()).idle();
     }
 
     @After public void terminar() {
         ctl.destroy();
+        AvisoReceptor.appVisible = false;
         ShadowSettings.setCanDrawOverlays(false);
         assertFalse(AgendaFlotante.activo());
+    }
+
+    private void continua() {
+        AgendaFlotante.iniciar(servicio,true);
+        Intent inicio = shadowOf(servicio).getNextStartedService();
+        assertNotNull(inicio);
+        assertEquals(Service.START_STICKY,servicio.onStartCommand(inicio,0,1));
+        assertTrue(AgendaFlotante.continua(servicio));
+    }
+
+    @Test public void continuaDentroYFueraSinTaparPermisosYConApagadoDirecto() {
+        AvisoReceptor.appVisible = true;
+        continua();
+        assertNotNull(contenido());
+        AgendaFlotante.durantePermiso(true);
+        assertNull(contenido());
+        AgendaFlotante.durantePermiso(false);
+        assertNotNull(contenido());
+        AvisoReceptor.appVisible = false;
+        AgendaFlotante.visibilidadApp();
+        ViewGroup fila = (ViewGroup) contenido().getChildAt(0);
+        assertTrue(((TextView)fila.getChildAt(0)).getText().toString().contains("Leer el capítulo"));
+        assertEquals("Apagar barra flotante",fila.getChildAt(1).getContentDescription());
+        fila.getChildAt(1).performClick();
+        assertNull(contenido());
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertTrue(WidgetsInicio.visibles(servicio));
+        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(null,0,2));
+    }
+
+    @Config(sdk=35)
+    @Test public void elAvisoSePublicaAlConcederPermisoSinNecesitarCambiosEnLaAgenda() {
+        var gestor = servicio.getSystemService(android.app.NotificationManager.class);
+        shadowOf(servicio.getApplication()).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        continua();
+        gestor.cancelAll();
+        assertNotNull(contenido());
+        AgendaFlotante.visibilidadApp();
+        assertEquals(0,shadowOf(gestor).size());
+        shadowOf(servicio.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        AgendaFlotante.visibilidadApp();
+        assertEquals(1,shadowOf(gestor).size());
+    }
+
+    @Test public void notificacionContinuaConResumenPrivadoYAccionDeApagado() {
+        continua();
+        Notification n = shadowOf(servicio).getLastForegroundNotification();
+        assertNotEquals(0,n.flags & Notification.FLAG_ONGOING_EVENT);
+        assertEquals(Notification.VISIBILITY_PRIVATE,n.visibility);
+        assertTrue(n.extras.getString(Notification.EXTRA_TEXT).contains("1 pendiente"));
+        assertFalse(n.extras.getString(Notification.EXTRA_TEXT).contains("Leer el capítulo"));
+        assertEquals("Apagar barra",n.actions[0].title);
+        Intent apagar = shadowOf(n.actions[0].actionIntent).getSavedIntent();
+        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(apagar,0,2));
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertFalse(AgendaFlotante.activo());
+        assertNull(contenido());
+    }
+
+    @Test public void laRecuperacionEsExclusivaDelModoContinuoYNoSobreviveAlCierreDeSesion() {
+        AgendaFlotante.restaurar(servicio);
+        assertNull(shadowOf(servicio).getNextStartedService());
+        continua();
+        ctl.destroy();
+        ctl = Robolectric.buildService(AgendaFlotante.class).create();
+        servicio = ctl.get();
+        assertEquals(Service.START_STICKY,servicio.onStartCommand(null,0,1));
+        assertTrue(AgendaFlotante.activo());
+        ctl.destroy();
+        ctl = Robolectric.buildService(AgendaFlotante.class).create();
+        servicio = ctl.get();
+        new AgendaTelefono().onReceive(servicio,new Intent(Intent.ACTION_TIME_CHANGED));
+        assertNull(shadowOf(servicio).getNextStartedService());
+        new AgendaTelefono().onReceive(servicio,new Intent(Intent.ACTION_BOOT_COMPLETED));
+        Intent arranque = shadowOf(servicio).getNextStartedService();
+        assertNotNull(arranque);
+        assertTrue(AgendaTelefono.guardar(servicio,""));
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(arranque,0,2));
+        assertFalse(AgendaFlotante.activo());
+    }
+
+    @Test public void noReapareceAlRevocarPermisoNiAlVolverAConcederlo() {
+        continua();
+        ShadowSettings.setCanDrawOverlays(false);
+        AgendaFlotante.visibilidadApp();
+        assertFalse(AgendaFlotante.activo());
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertNull(contenido());
+        ShadowSettings.setCanDrawOverlays(true);
+        AgendaFlotante.restaurar(servicio);
+        assertNull(shadowOf(servicio).getNextStartedService());
+    }
+
+    @Test public void pausarConservaSeleccionYRecordarModoNoReiniciaLaBarraPorSiSolo() {
+        servicio.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE)
+                .edit().putString("widgets","[\"habitos\"]").apply();
+        continua();
+        ViewGroup fila = (ViewGroup) contenido().getChildAt(0);
+        assertEquals("Apagar barra flotante",fila.getChildAt(2).getContentDescription());
+        WidgetsInicio.desactivar(servicio);
+        assertFalse(WidgetsInicio.visibles(servicio));
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertTrue(WidgetsElegidos.leer(servicio).contains("habitos"));
+        assertEquals(WidgetsInicio.CONTINUA,WidgetsInicio.reactivar(servicio));
+        assertTrue(WidgetsInicio.visibles(servicio));
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertNull(shadowOf(servicio).getNextStartedService());
+    }
+
+    @Config(sdk=24)
+    @Test public void android7ConservaInicioSinIntentarCrearUnaBarraIncompatible() {
+        assertFalse(AgendaFlotante.disponible());
+        AgendaFlotante.iniciar(servicio,true);
+        assertFalse(AgendaFlotante.continua(servicio));
+        assertNull(shadowOf(servicio).getNextStartedService());
     }
 
     @Test public void cuentaParaAcostarseCruzaMedianoche() {
@@ -120,32 +238,10 @@ public class AgendaFlotanteTest {
 
     @Test public void sinPermisoNoHayVentana() {
         ShadowSettings.setCanDrawOverlays(false);
-        assertEquals(Service.START_NOT_STICKY, servicio.onStartCommand(new Intent(servicio,AgendaFlotante.class),0,1));
+        iniciar();
         assertFalse(AgendaFlotante.activo());
         assertNull(contenido());
         assertTrue(shadowOf(servicio).isStoppedBySelf());
-    }
-
-    @Test public void reinicioSoloConActivacionPreviaYHastaQuitar() {
-        AgendaFlotante.restaurar(servicio);
-        assertNull(shadowOf(servicio).getNextStartedService());
-        iniciar();
-        ctl.destroy();
-        ctl = Robolectric.buildService(AgendaFlotante.class).create();
-        servicio = ctl.get();
-        AgendaFlotante.restaurar(servicio);
-        Intent restaurar = shadowOf(servicio).getNextStartedService();
-        assertNotNull(restaurar);
-        assertEquals(AgendaFlotante.class.getName(),restaurar.getComponent().getClassName());
-        assertEquals(Service.START_STICKY,servicio.onStartCommand(restaurar,0,2));
-        assertTrue(AgendaFlotante.activo());
-        assertEquals(Service.START_STICKY,servicio.onStartCommand(null,0,3));
-        AgendaFlotante.apagar(servicio);
-        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(restaurar,0,4));
-        assertFalse(AgendaFlotante.activo());
-        assertNull(contenido());
-        AgendaFlotante.restaurar(servicio);
-        assertNull(shadowOf(servicio).getNextStartedService());
     }
 
     @Test public void laDesconexionSeVeAntesQueElAvisoDeDormir() {
@@ -155,8 +251,9 @@ public class AgendaFlotanteTest {
         servicio.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE).edit()
             .putString("acostarse",hora).putInt("anticipo",30)
             .putString("horaCama",hora).putBoolean("avisoDesconexion",true).apply();
-        iniciar();
-        String texto = ((TextView)contenido().getChildAt(0)).getText().toString();
+        continua();
+        ViewGroup fila = (ViewGroup) contenido().getChildAt(0);
+        String texto = ((TextView)fila.getChildAt(0)).getText().toString();
         assertTrue(texto, texto.contains("Desconexión"));
         assertTrue(texto, texto.contains("Leer el capítulo"));
     }
@@ -190,7 +287,6 @@ public class AgendaFlotanteTest {
         acciones.getChildAt(1).performClick();
         assertFalse(AgendaFlotante.activo());
         assertNull(contenido());
-        assertEquals(Service.START_NOT_STICKY,servicio.onStartCommand(null,0,2));
     }
 
     @Test public void noMuestraDatosBloqueadoYSeQuitaAlSalir() {

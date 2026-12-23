@@ -63,8 +63,8 @@ public final class PausaPreviaActivity extends Activity {
     }
 
     private boolean interceptar(String paquete) {
-        if (!WhatsAppRegla.PAQUETE.equals(paquete) || !WhatsAppRegla.bloqueado(this)) return false;
-        startActivity(WhatsAppRegla.pantalla(this));
+        if (!Bloqueos.bloqueada(this, paquete, false)) return false;
+        startActivity(WhatsAppRegla.pantalla(this, paquete));
         finish();
         return true;
     }

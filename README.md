@@ -2,36 +2,62 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Revisión de contenidos y avisos · 2.52.0
+
+En **Estudio**, las materias con material asignado tienen un panel por evaluación y tema. Desde **Agenda → Ver ejercicios** puedes continuar con el primer pendiente, leer la página del libro, consultar el plan y marcar o desmarcar **Hecho**. El progreso se sincroniza con la cuenta. Registra el tiempo real de estudio por separado. Para cargar el material privado hace falta conexión.
+
+En Android, abre la campana y permite las notificaciones de **Sesiones con medalla**. Para ver la próxima actividad sobre otras apps, pulsa **Activar barra 24/7** y permite la superposición. La barra anticipa la desconexión del teléfono una hora antes. Abre la app después de cambiar tu agenda en otro dispositivo para renovar la programación local.
+
+## Actualizar la app
+
+Si aún tienes el APK anterior, [descarga la actualización de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) e instálala sobre la versión anterior. Conserva la instalación y tus datos.
+
+Para las actualizaciones siguientes, abre **Ajustes → Actualizar app → Buscar actualización**. La app consulta la publicación oficial en GitHub. Si hay una versión más reciente de la misma app y con la misma firma, verás **Instalar actualización**. Si Android te pide autorizar esta fuente, vuelve después a la app y confirma en el instalador. Puedes cancelar. **Buscar actualización web** actualiza únicamente la interfaz web.
+
+## Bloqueo de apps en Android
+
+En **Ajustes → Bloqueo de apps**, busca una aplicación. Las que ya tienen reglas aparecen primero. Cada app tiene su propia configuración. Puedes combinar las siguientes reglas.
+
+- **Agenda** exige de 1 a 99 actividades completadas hoy. Al cumplir tu meta, espera 30 segundos sin salir de la confirmación y pulsa **Confirmar y abrir**. Se reinicia al cambiar de día o si deshaces una actividad y vuelves a estar por debajo de la meta. Abre Organización Personal para sincronizar cambios de otros dispositivos.
+- **Horario semanal** permite elegir días y horas. Para una franja de noche a mañana, marca los días en que empieza.
+- **Bloquear durante un tiempo** hace una pausa de 1 a 1440 minutos.
+- **Minutos al día** y **Aperturas al día** se calculan con los eventos de uso de Android desde la medianoche local. Incluyen el uso previo de ese día y pueden incluir intentos de apertura. Android puede comunicar estos eventos con retraso.
+- **Bloqueo total** mantiene la app restringida hasta que cambies la regla.
+
+Guarda y habilita **Bloqueo de apps** en Accesibilidad para cubrir el icono normal. Para los límites diarios, permite además el acceso de uso. Con ese permiso también se revisa el horario si sigues usando la app cuando comienza la franja. Sin él se comprueba al abrirla o cambiar de pantalla. Si falta un permiso, el listado de apps te ofrece el ajuste correspondiente. La meta que ya tenías en WhatsApp se conserva.
+
+Basta una regla activa para impedir la entrada. Para reducir o quitar una restricción dentro de la app, espera 30 segundos y confirma. Los ajustes del sistema, el lanzador y el teléfono quedan accesibles. Puedes retirar los permisos en Android. Al salir de la cuenta se borran las reglas locales.
+
+Android informa del cambio de ventana después de abrir la aplicación. Puede verse un instante. Para comprobar las reglas antes de iniciar la app, usa **Añadir a Pausa** y entra desde ese acceso. Android puede restringir Accesibilidad para los APK. Sin el servicio, el icono original abre la app directamente. El bloqueo no cubre las notificaciones, las vistas recientes ni otros dispositivos.
+
 ## Campana y acceso protegido en la web · 2.50.1
 
 Abre la **campana** en la web o en la app instalada desde el navegador. Si tienes sesión iniciada y el navegador admite notificaciones, toca **Activar avisos de Agenda**, acepta el permiso y usa **Probar en dispositivo**. En iPhone o iPad, abre el sitio en Safari, toca **Compartir → Añadir a pantalla de inicio** y entra desde ese icono.
 
 En **Acceso protegido a WhatsApp** elige tu cantidad diaria. También puedes guardar [el acceso directo](https://gads4532.github.io/Habit-tracker/?avisos=whatsapp) o utilizar el atajo de la app web si tu pantalla de inicio lo admite. Cumple la meta en la agenda, espera 30 segundos con esta pantalla al frente y confirma. Bajar la meta o quitarla requiere la misma espera. La regla se aplica en este navegador y cuenta las actividades de hoy.
 
-La web solo puede controlar sus propios accesos a WhatsApp. Para restringir el icono original en Android, toca **Bloquear también en Android** y configura **Bloqueo de WhatsApp** en el APK. Cada instalación tiene su propio permiso y su propia regla.
+La web solo puede controlar sus propios accesos a WhatsApp. Para restringir el icono original en Android, toca **Bloquear también en Android** y elige **WhatsApp** en **Bloqueo de apps** en el APK. Cada instalación tiene su propio permiso y su propia regla.
 
-## Avisos del teléfono y bloqueo de WhatsApp · 2.50.0
+## Avisos del teléfono
 
 [Actualiza el APK](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y abre Organización Personal desde la lista de Android. En la campana verás las versiones de la app y de la web.
 
 1. Pulsa **Activar avisos de Agenda** y permite las notificaciones. Pulsa **Probar ahora** y revisa el panel de Android. Si usas minimalist phone, permite Organización Personal en su filtro.
 2. En **Personalizar avisos**, cambia la antelación por actividad o por tipo. **+ Crear aviso** abre tus recordatorios personales. **Sueño** incluye la desconexión y los avisos para acostarte. **Widgets** reúne el panel, los accesos y la agenda flotante.
-3. En **Campana → Bloqueo de WhatsApp**, elige de 1 a 99 actividades diarias. Toca **Guardar y abrir Accesibilidad** y habilita **Bloqueo de WhatsApp** en Android. Al volver, comprueba que figure **Bloqueo activo**. Este permiso es opcional e independiente del de notificaciones.
 
-Cuenta cada actividad marcada como hecha en la agenda de hoy en este teléfono. Abre la app para sincronizar cambios de otros dispositivos. Tras cumplir tu objetivo, abre WhatsApp, espera 30 segundos sin salir de la pantalla de confirmación y pulsa **Confirmar y abrir WhatsApp**. Si sales, la espera se reinicia. La confirmación vale por el día local y se anula si vuelves a quedar por debajo de la meta. Reducirla o desactivar la regla desde la app también requiere esperar 30 segundos y confirmar.
+## Mis widgets y barra 24/7 en Android
 
-El servicio reacciona cuando Android informa de la ventana de WhatsApp. Puede verse un instante de la app. Las notificaciones, la vista de recientes, WhatsApp Business y otros dispositivos quedan fuera del bloqueo. Para comprobar el objetivo antes de iniciar WhatsApp, usa **Añadir WhatsApp a Pausa** y entra por ese acceso. Android puede restringir Accesibilidad en aplicaciones instaladas mediante un APK. Sin el servicio, el icono original seguirá abriendo WhatsApp directamente.
+Abre la campana de la [aplicación de Android actualizada](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y entra en **Widgets**.
 
-## Mis widgets en Android · 2.49.0
+1. En **Mis widgets → Elegir**, toca los apartados en el orden que prefieras. En **Actividades de hoy** puedes elegir filas solo para hoy. Sin una selección, la barra muestra la actividad actual o la siguiente.
+2. En **Ver panel y añadir otras apps**, toca **+ Widget de otra app** para elegir uno de los disponibles en tu perfil. Android puede pedirte confirmar o configurar el widget. Puedes quitarlo desde el panel.
+3. En Android 8 o posterior, pulsa **Activar barra 24/7**, confirma y permite **Mostrar sobre otras apps**. Arrastra la cabecera para moverla. Usa **−** y **+** para plegar y desplegar los widgets, o **Solo fecha** para ocultar los títulos.
+4. Si aparece **Permitir notificación**, púlsalo y autoriza los avisos en Android. Con minimalist phone, revisa también su filtro. La notificación silenciosa muestra cuántas actividades quedan. Tócala para ver la agenda de hoy.
+5. Con **Añadir acceso al inicio** puedes abrir el panel completo con un toque. Si tu inicio admite **Fijar widget en inicio**, puedes colocar allí los apartados de Organización Personal. Los widgets de otras apps se muestran en el panel y la barra.
 
-Abre **Agenda → Avisos y widgets → Widgets → Mis widgets → Elegir** en la [aplicación de Android actualizada](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk).
+**Para apagar solo la barra**, pulsa **×** o **Apagar barra** en la notificación. **Desactivar** en la campana pausa también los widgets de inicio de Organización Personal. Conserva tu selección. Pulsa **Reactivar** para recuperarla. Si quieres liberar el espacio de un widget en inicio, retíralo desde tu lanzador.
 
-1. Toca los apartados que quieras mostrar, en el orden que prefieras. Tócalos otra vez para quitarlos. En **Actividades de hoy** puedes marcar filas concretas. Esas filas se muestran solo hoy. Los apartados quedan guardados para los días siguientes en este teléfono.
-2. En **Ver panel y añadir otras apps**, toca **+ Widget de otra app**, busca un widget y completa los pasos que pida Android. Desde el panel puedes quitarlo. La lista muestra los widgets de inicio disponibles en tu perfil. Algunas apps limitan el acceso o requieren configuración adicional.
-3. Pulsa **Mostrar sobre otras apps**, concede el permiso de Android y vuelve al inicio. Arrastra la cabecera para mover el panel. Puedes plegarlo con **−**, desplegarlo con **+** o tocar la cabecera para abrirlo. **Solo fecha** oculta los títulos. **Quitar** detiene la barra.
-4. Si utilizas minimalist phone, confirma **Añadir acceso al inicio** para abrir el panel completo con un toque. Si tu pantalla de inicio admite fijar widgets, **Fijar widget en inicio** coloca los apartados y actividades de Organización Personal. Los widgets de otras apps se muestran en el panel y la barra flotante.
-
-El panel se actualiza con la copia local de la agenda. Al cerrar sesión se retiran los datos visibles y se desvinculan los widgets externos. Para volver a usarlos hay que añadirlos de nuevo.
+El modo 24/7 funciona con la app cerrada e intenta reanudarse tras reiniciar o actualizar. Android puede detenerlo u ocultarlo en pantallas protegidas. La barra se oculta al bloquear el teléfono. Usa la app para actualizar la copia local si cambias la agenda en otro dispositivo. Al cerrar sesión se detiene la barra, se retiran los datos de la agenda y se desvinculan los widgets externos.
 
 ## Sesiones de estudio en la Agenda de Android · 2.48.1
 
@@ -42,7 +68,7 @@ Abre la app para actualizar la Agenda del teléfono. Las sesiones con medalla mu
 [Actualiza Organización Personal para Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). Abre la aplicación instalada y entra en **Agenda → Avisos y widgets**.
 
 - **Añadir Agenda al inicio** crea un acceso directo. Tócalo para consultar siete días con las secciones Mañana, Tarde y Noche. También puedes añadir Meditación y Pausa. [minimalist phone admite accesos directos](https://faq.minimalistphone.com/en/article/can-i-create-app-shortcuts-with-minimalist-phone-4whqhm/). Las opciones de fijar accesos y widgets dependen de la pantalla de inicio.
-- **Agenda flotante → Activar** muestra arriba la actividad actual o la siguiente y una cuenta atrás cuando se acerca la hora de acostarte. En Android 8 o posterior, permite **Mostrar sobre otras apps** y vuelve a la aplicación. Arrastra la barra para moverla. Tócala para ver la agenda, mostrar solo la fecha o quitarla. Se oculta al bloquear el teléfono y Android puede ocultarla en pantallas protegidas. Si reinicias el teléfono o detienes la barra, vuelve a activarla.
+- **Agenda flotante → Activar** muestra arriba la actividad actual o la siguiente y una cuenta atrás cuando se acerca la hora de acostarte. En Android 8 o posterior, permite **Mostrar sobre otras apps** y vuelve a la aplicación. Arrastra la barra para moverla. Tócala para ver la agenda, mostrar solo la fecha o quitarla. Se oculta al bloquear el teléfono y Android puede ocultarla en pantallas protegidas. Si usas la barra temporal, vuelve a activarla al reiniciar el teléfono.
 - **Ajustes rápidos → Añadir** da acceso a la agenda al deslizar desde arriba. Si Android no presenta la solicitud, desliza dos veces, toca el lápiz y añade **Agenda**. **Mostrar resumen del día** ofrece un resumen silencioso.
 - **Avisos progresivos para dormir** usa la hora de **Acostarse** de Sueño. Elige el primer aviso 15, 30, 45 o 60 minutos antes. Los otros dos aparecen 10 minutos antes y al acostarte. El último reemplaza al anterior. Al desactivar la secuencia se recupera el aviso habitual de Sueño. Para silenciarlos todos, apaga **Aviso para bajar el ritmo** en los ajustes de Sueño.
 - Permite las notificaciones de Organización Personal en Android y en el filtro de minimalist phone. Si los avisos se retrasan, revisa el permiso de alarmas exactas. Abre la app después de cambiar horarios desde otro dispositivo para actualizar la copia del teléfono.
@@ -93,7 +119,7 @@ Si tienes la app de Android 1.0.24, ya puedes usar el widget. Ábrela desde la l
 - En el teléfono, abre [Hora de desconexión](https://gads4532.github.io/Habit-tracker/?v=agenda&avisos=desconexion) desde la campana. Toca el horario para elegir a qué hora dejar y volver a usar el teléfono. Puedes separar lunes a viernes del fin de semana o elegir **Personalizado** y marcar los días. Cada franja pertenece al día en que empieza.
 - Elige cuántos minutos antes quieres el primer aviso y pulsa **Activar avisos**. Al comenzar la desconexión recibirás el segundo. La app muestra el horario sin botón de cierre hasta el final. El sistema del teléfono puede permitir descartar la notificación. El modo vacaciones pausa los avisos.
 - En Android, [actualiza la aplicación](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) y permite las notificaciones y las alarmas exactas para que funcionen sin conexión. En iPhone, añade la web a la pantalla de inicio desde Safari, abre el icono e inicia sesión. Los avisos web con la app cerrada necesitan internet y permiso de notificaciones. El horario se guarda por cuenta y dispositivo.
-- En la rutina matutina, **Ponerme la ropa adecuada para la jornada** indica ropa deportiva si no hay otra actividad en los primeros 60 minutos desde la hora de despertar. Si hay una actividad, indica vestirse para ella. En ambos casos hay que quitarse el pijama. Puedes activar o desactivar la regla en **Detalles del hábito** en los pasos de vestirse.
+- En la rutina matutina, **Ponerme la ropa adecuada para la jornada** indica ropa deportiva si no hay otra actividad en los primeros 60 minutos desde la hora de despertar. Si hay una actividad, indica vestirse para ella. En ambos casos hay que quitarse el pijama. Puedes activar o desactivar la regla en **Detalles del hábito** en los pasos de vestirse. Al completar este paso, anota las prendas en **¿Qué te pusiste?** y pulsa **Guardar y marcar**. El texto se guarda con la fecha. Puedes consultarlo o corregirlo con **Ver o editar ropa**. Deshacer el paso quita el registro.
 
 ## Hábitos en la versión 2.42.2
 
