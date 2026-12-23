@@ -1503,7 +1503,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.50.1';
+const APP_VERSION = '2.51.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -2151,6 +2151,8 @@ function suFusion(x, y, dead) {
 }
 function normEnfoque(e) {
   e ||= {};
+  if (e.avisosEstudio) e.avisosEstudio = avisosEstudioFusion(e.avisosEstudio);
+  if (e.revisionEstudio) e.revisionEstudio = riFusion(e.revisionEstudio);
   const d = new Date(), hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   if (!Array.isArray(e.apps)) e.apps = [['ig', 'Instagram', 'https://www.instagram.com/'], ['tt', 'TikTok', 'https://www.tiktok.com/'], ['yt', 'YouTube', 'https://m.youtube.com/'], ['x', 'X', 'https://x.com/'], ['fb', 'Facebook', 'https://www.facebook.com/']].map(([id, nombre, url]) => ({ id, nombre, url }));
   if (!Array.isArray(e.alternativas) || !e.alternativas.length) e.alternativas = ['Leer 10 páginas de un libro', 'Caminar 10 minutos sin el teléfono', 'Tomar agua y estirarte 2 minutos', 'Ordenar tu espacio durante 5 minutos', 'Escribir tres cosas que agradeces hoy', 'Llamar a alguien que aprecias', 'Respirar un minuto con los ojos cerrados', 'Avanzar 5 minutos en la tarea más importante'];
@@ -2809,6 +2811,30 @@ function soloEstudioDia(d) {
   const inicio = state.enfoque?.soloEstudio?.desde;
   return !!inicio && d >= inicio && d <= today() && !!raSoloDesde();
 }
+// Preferencias de la cuenta. Las autorizaciones del sistema y la activación
+// de la ventana flotante pertenecen exclusivamente a cada teléfono.
+// Revisión. Solo el índice de cursos y la fecha de cada marca viajan con el estado.
+// El libro se solicita página a página en una sesión autenticada.
+function riFusion(a, b) {
+  const conjunto = {};
+  for (const origen of [b, a]) for (const [k,v] of Object.entries(origen || {})) {
+    if (!/^[a-z0-9][a-z0-9_-]{0,59}$/.test(k) || !v?.ruta || typeof v.nombre !== 'string') continue;
+    const previo = conjunto[k], fichas = previo?.hechos || {};
+    const ficha = previo && previo.mod > v.mod ? previo : v;
+    for (const [id,x] of Object.entries(v.hechos || {})) {
+      if (!/^[A-Za-z0-9.]+-\d+$/.test(id) || !Number.isSafeInteger(x?.mod) || x.mod < 1 ||
+          !(x.d === '' || /^\d{4}-\d{2}-\d{2}$/.test(x.d))) continue;
+      if (!fichas[id] || x.mod >= fichas[id].mod) fichas[id] = {d:x.d,mod:x.mod};
+    }
+    conjunto[k] = {ruta:ficha.ruta,nombre:ficha.nombre,total:+ficha.total || 0,mod:+ficha.mod || 0,hechos:fichas};
+  }
+  return conjunto;
+}
+function avisosEstudioFusion(a, b) {
+  const mod = x => Number.isSafeInteger(x?.mod) && x.mod > 0 ? x.mod : 0;
+  const p = mod(a) >= mod(b) ? a : b;
+  return { on:p?.on === true, panel:p?.panel === true, desconexion:p?.desconexion === true, mod:mod(p) };
+}
 function raSoloFusion(a, b) {
   const ms = x => Number.isSafeInteger(x?.mod) && x.mod > 0 ? x.mod : 0;
   const q = ms(a) >= ms(b) ? a : b;
@@ -2942,6 +2968,8 @@ function mergeStates(a, b) {
     ...(eN.vacaciones || eO.vacaciones ? { vacaciones: vacFusion(eN.vacaciones, eO.vacaciones) } : {}),   // 2.25.3 (VAC) · modo vacaciones
     ...(eN.rachaAv || eO.rachaAv ? { rachaAv: raAvFusion(eN.rachaAv, eO.rachaAv) } : {}),   // 2.26.0 (RA) · avisos de la racha vistos
     ...(eN.soloEstudio || eO.soloEstudio ? { soloEstudio: raSoloFusion(eN.soloEstudio, eO.soloEstudio) } : {}),
+    ...(eN.revisionEstudio || eO.revisionEstudio ? { revisionEstudio: riFusion(eN.revisionEstudio, eO.revisionEstudio) } : {}),
+    ...(eN.avisosEstudio || eO.avisosEstudio ? { avisosEstudio: avisosEstudioFusion(eN.avisosEstudio, eO.avisosEstudio) } : {}),
     ...(eN.rachaCierre || eO.rachaCierre ? { rachaCierre: raCierreFusion(eN.rachaCierre, eO.rachaCierre) } : {}),   // 2.26.0 (RA) · los días cerrados
     ...(eN.ntAuto || eO.ntAuto ? { ntAuto: ntaFusion(eN.ntAuto, eO.ntAuto) } : {}),   // 2.25.1 (A) · lo enviado a Notion solo
     categoriasAgenda: fusionCategoriasAgenda(eN.categoriasAgenda,eO.categoriasAgenda),
@@ -8570,6 +8598,13 @@ const HORA12_CSS = `
   .hora12[role=group] > select:disabled { opacity:.55; cursor:default; }
 `;
 const ENFOQUE_CSS = `
+  button.ri-acceso{display:flex;align-items:center;gap:12px;padding:13px 15px;border:1px solid var(--line);border-radius:16px;width:100%;margin:0 0 12px;color:var(--text);background:var(--soft);text-align:left;line-height:1.35;white-space:normal}
+  .ri-acceso .ri-icono{display:grid;place-items:center;flex:none;width:36px;height:36px;background:#caeeeb;color:#155655;border-radius:12px}
+  .ri-acceso svg{width:21px;height:21px}.ri-acceso b,.ri-acceso small{display:block}.ri-acceso b{font-size:.98rem}
+  .ri-acceso small{font-weight:400;font-size:.84rem;margin-top:3px;color:var(--muted)}
+  .ri-acceso span:last-child{margin-left:auto;font-size:1.5rem}
+  .ae-plan button.ri-acceso{margin:0;border:0;border-top:1px solid var(--line);border-radius:0;padding:10px 15px}
+
   ${HORA12_CSS}
   #at-panel { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
   #at-panel h2 { font-size:1.25rem; margin:8px 0; }
@@ -8633,6 +8668,13 @@ const ENFOQUE_CSS = `
   #at-resumen .av-fila {border:0;padding:0;min-height:32px;align-items:center;flex-direction:row-reverse;justify-content:space-between;margin:0}
   #at-resumen #at-situacion, #at-panel #at-ayuda, #at-panel #at-prueba-estado {font-size:.92rem;line-height:1.4;margin:4px 0 6px}
   #at-resumen #at-permiso {margin:12px auto 0}
+  #at-estudio {border:1px solid var(--line);border-radius:17px;padding:13px 15px;margin-bottom:10px;overflow-wrap:anywhere}
+  #at-panel #at-estudio .av-fila {border:0;align-items:center;flex-direction:row-reverse;justify-content:space-between;margin:0;padding:0;min-height:40px}
+  #at-panel #at-estudio p {font-size:.92rem;line-height:1.4;margin:3px 0 6px}
+  #at-panel #at-estudio button {margin:10px 0 0;white-space:normal;line-height:1.3}
+  #at-panel #at-estudio-barra {padding-top:12px;margin-top:12px;border-top:1px solid var(--line)}
+  #at-panel #at-estudio-barra p {font-size:.87rem}
+  #at-panel #at-visual-fila {flex-direction:row-reverse;align-items:center;padding-block:10px;font-weight:500}
   #at-panel #at-acciones {display:flex;gap:8px;align-items:stretch;margin-bottom:8px}
   #at-panel #at-acciones button {border:1px solid var(--line);background:transparent;font-weight:600;border-radius:12px;min-height:46px;padding:5px 9px;flex:1;line-height:1.3;margin:0;font-size:.94rem}
   #at-panel .at-fila {font-size:.97rem;min-height:49px;width:100%;display:flex;gap:8px;align-items:center;justify-content:space-between;text-align:left;line-height:1.35;padding:10px 0;border-top:1px solid var(--line);text-decoration:none;color:var(--text)}
@@ -19675,7 +19717,7 @@ function agSesionesEstudio(d, items) {
 }
 function agEstudioHtml(d, items) {
   const partes = agSesionesEstudio(d, items);
-  if (!partes.length) return '';
+  if (!partes.length) return d === today() ? riAcceso() : '';
   const filas = partes.map(({it,r,info,j,min,progreso}, i) => {
     const descanso = partes[i-1]?.descanso;
     const intermedio = descanso ? `<div class="ae-pausa"><span>Descanso · ${fmtMin(descanso.min)}</span>
@@ -19690,7 +19732,7 @@ function agEstudioHtml(d, items) {
         <span class="ae-carga">${esc(carga)}</span>
         ${registro ? `<span class="ae-anotado">Registrado · ${esc(fmtMin(registro.min))} · ${esc(euEjT(registro.ej || 0,r))}</span>` : ''}
         <span class="ae-meta">${info.ganada ? 'Medalla conseguida' : 'Medalla'} · ${esc(progreso)}</span>
-      </span></button>`;
+      </span></button>${riAcceso(r.id)}`;
   }).join('');
   return `<section class="ae-plan" aria-label="Sesiones de estudio">
     <div class="ae-linea ae-cab"><strong>Estudio</strong><span>${partes.length} ${partes.length === 1 ? 'sesión' : 'sesiones'} · ${esc(fmtMin(partes.reduce((n,x)=>n+x.min,0)))}</span></div>
@@ -26898,10 +26940,11 @@ function estInicioCambiar(x, f) { const r = typeof x === 'string' ? estRuta(x) :
 function estResumen(rutaId) {
   const r = estRuta(rutaId); if (!r) return null;
   const hoy = today(), desde = estReplanDesde(r);
-  let bloquesHechos = 0, bloquesTotal = 0, minPlan = 0, ejPlan = 0, sinHacer = 0, minHechos = 0, ejHechos = 0;
+  let bloquesHechos = 0, bloquesTotal = 0, minPlan = 0, ejPlan = 0, sinHacer = 0, minHechos = 0;
   for (const b of r.plan) { const h = !!r.hechos[b.id]; if (!h && b.d < hoy && b.d < desde) continue;   // registro ya repartido: ni suma ni falta
     bloquesTotal++; minPlan += b.min; ejPlan += b.ej; if (h) bloquesHechos++; else if (b.d < hoy) sinHacer++; }
-  for (const h of Object.values(r.hechos)) { minHechos += h.min; ejHechos += h.ej; }
+  for (const h of Object.values(r.hechos)) minHechos += h.min;
+  const ejHechos = estEjHechos(r);
   return { diasRestantes: r.fecha ? estDiff(hoy, r.fecha) : 0, temasHechos: r.temas.filter(t => t.hecho).length, temasTotal: r.temas.length, bloquesHechos, bloquesTotal, minHechos, minPlan, ejHechos, ejPlan,
     sinHacer, alDia: sinHacer === 0, hoy: r.plan.filter(b => b.d === hoy).map(b => estEnriquecer(r, b)).sort(estOrdenH), aviso: r.aviso ? { ...r.aviso } : null };
 }
@@ -27026,7 +27069,34 @@ function estMetaTipo(r) { const t = r && r.metaTipo; return EST_MT.includes(t) ?
 function estMinEjN(n) { return Math.max(0, Math.min(10000, Math.round(+n || 0))); }
 function estMetaEjN(r) { return Math.max(0, Math.round(+(r && r.metaEj) || 0)); }
 function estEjOn(r) { const t = estMetaTipo(r); return (t === 'ej' || t === 'ambas') && estMetaEjN(r) > 0; }
-function estEjHechos(r) { let e = 0; for (const [k, h] of Object.entries((r && r.hechos) || {})) { if (!h || typeof h !== 'object' || k === 'aviso') continue; e += Math.max(0, Math.round(+h.ej || 0)); } for (const x of Array.isArray(r && r.sesiones) ? r.sesiones : []) e += Math.max(0, Math.round(+(x && x.ej) || 0)); return e; }
+function estDiaRegistro(r, x, id) {
+  return estF(x.d) || (+x.en > 0 ? dayKey(new Date(+x.en)) : '') ||
+    (id && r.plan?.find(b => b.id === id)?.d) || '';
+}
+// El registro manual y la revisión pueden describir la misma práctica. Por ruta y día
+// solo cuenta el mayor de ambos, sin crear bloques, sesiones ni minutos de estudio.
+function estEjPorDia(r) {
+  const dias = new Map(), adicionales = new Map();
+  function sumar(x, id) {
+    const n = Math.max(0, Math.round(+x?.ej || 0));
+    if (!n) return;
+    const d = estDiaRegistro(r, x, id);
+    dias.set(d, (dias.get(d) || 0) + n);
+  }
+  for (const [id, h] of Object.entries(r?.hechos || {})) if (id !== 'aviso') sumar(h, id);
+  for (const x of Array.isArray(r?.sesiones) ? r.sesiones : []) sumar(x);
+  const revision = r && typeof riPorDia === 'function' ? riPorDia(r) : {};
+  for (const [d, n] of Object.entries(revision)) {
+    const manual = dias.get(d) || 0;
+    if (n > manual) { dias.set(d, n); adicionales.set(d, n - manual); }
+  }
+  return { dias, adicionales };
+}
+function estEjHechos(r) {
+  let total = 0;
+  for (const n of estEjPorDia(r).dias.values()) total += n;
+  return total;
+}
 let estEjC = null;
 function estEjPlan(r) {
   if (!estEjC) { estEjC = new WeakMap(); Promise.resolve().then(() => { estEjC = null; }); }
@@ -27500,15 +27570,15 @@ const estRealTxt = (x, r) => x && (x.min || x.ej) ? [x.min ? fmtMin(x.min) : '',
 function estReal(rutaId) {
   const r = estRuta(rutaId); if (!r) return null;
   const porTema = {}, tb = new Map(r.plan.map(b => [b.id, b])), sumaT = (t, m, e) => { if (!t) return; const o = porTema[t] || (porTema[t] = { min: 0, ej: 0 }); o.min += m; o.ej += e; };
-  let min = 0, ej = 0, bloques = 0, minSes = 0, ejSes = 0;
+  let min = 0, bloques = 0, minSes = 0, ejSes = 0;
   for (const [k, h] of Object.entries(r.hechos || {})) {
     if (!h || typeof h !== 'object' || k === 'aviso') continue;
     const m = Math.max(0, Math.round(+h.min || 0)), e = Math.max(0, Math.round(+h.ej || 0)); if (!m && !e) continue;
-    min += m; ej += e; bloques++; sumaT(tb.get(k)?.tema, m, e);
+    min += m; bloques++; sumaT(tb.get(k)?.tema, m, e);
   }
   const L = Array.isArray(r.sesiones) ? r.sesiones : [];
   for (const x of L) { const m = Math.max(0, +x.min || 0), e = Math.max(0, +x.ej || 0); minSes += m; ejSes += e; sumaT(x.tema, m, e); }
-  return { min: min + minSes, ej: ej + ejSes, bloques, sesiones: L.length, minSes, ejSes, porTema };
+  return { min: min + minSes, ej: estEjHechos(r), bloques, sesiones: L.length, minSes, ejSes, porTema };
 }
 function estAnotar(id, c = {}) {
   const r = estRutaDeBloque(id, true); if (!r) return null;
@@ -27895,10 +27965,8 @@ const euEjOnR = r => { try { return !!EU()?.ejOn?.(r); } catch { return false; }
 function euMetaDiariaHtml(r) {
   const meta = r.config?.ejDia;
   if (!meta) return '';
-  const dia = today();
-  const aparte = (r.sesiones || []).filter(s => s.d === dia).reduce((n, s) => n + s.ej, 0);
-  const bloques = (r.plan || []).filter(b => b.d === dia).reduce((n, b) => n + (r.hechos?.[b.id]?.ej || 0), 0);
-  return `<p class="meta">Meta diaria · <strong>${esc(euEjT(meta, r))}</strong> · Hoy: ${aparte + bloques} de ${meta}</p>`;
+  const cantidad = estEjPorDia(r).dias.get(today()) || 0;
+  return `<p class="meta">Meta diaria · <strong>${esc(euEjT(meta, r))}</strong> · Hoy: ${cantidad} de ${meta}</p>`;
 }
 function euEjLinea(r, ficha = false) {
   const E = EU(); let x = null; try { x = E.ejInfo(r); } catch {} if (!x) return '';
@@ -27984,6 +28052,56 @@ function euCardHtml(r) {
     ${av}
     <div class="row-b"><button class="primary" data-ver="${esc(r.id)}">Ver ruta</button><button class="eu-term" data-anotar="${esc(r.id)}">Anotar estudio</button><button class="eu-term" data-term="${esc(r.id)}" aria-label="Terminar la ruta ${esc(r.nombre)}">Terminar</button></div></div>`;
 }
+function riPorDia(r) {
+  const dias = {};
+  for (const curso of Object.values(ES.revisionEstudio || {})) {
+    if (curso.ruta !== r?.id) continue;
+    for (const x of Object.values(curso.hechos || {})) if (x.d) dias[x.d] = (dias[x.d] || 0) + 1;
+  }
+  return dias;
+}
+function riAcceso(ruta) {
+  return Object.entries(ES.revisionEstudio || {}).filter(([,c]) => !ruta || c.ruta === ruta).map(([id,c]) => {
+    const n = Object.values(c.hechos || {}).filter(x=>x.d).length;
+    return `<button type="button" class="ri-acceso" data-revisar="${esc(id)}">
+      <span class="ri-icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/></svg></span>
+      <span><b>${ruta ? 'Ver ejercicios' : 'Revisión de contenidos'}</b><small>${esc(c.nombre)} · ${n} de ${c.total} hechos</small></span><span aria-hidden="true">›</span></button>`;
+  }).join('');
+}
+async function riAbrir(id, directo) {
+  const curso = ES.revisionEstudio?.[id], uid = auth?.uid;
+  if (!curso || !uid || !comprobarPerfil()) { toast('Entra en tu cuenta para consultar el material.'); return; }
+  const vigente = () => auth?.uid === uid && !saliendoPerfil && comprobarPerfil() && ES.revisionEstudio?.[id]?.ruta === curso.ruta;
+  const pedir = async clave => {
+    if (!/^[a-z0-9_-]+$/.test(clave) || !vigente() || !await ensureToken() || !vigente()) throw Error();
+    const [dato] = await supa('/rest/v1/estudio_material?select=contenido&user_id=eq.' + encodeURIComponent(uid)
+      + '&curso=eq.' + encodeURIComponent(id) + '&clave=eq.' + clave);
+    if (!dato?.contenido || !vigente()) throw Error();
+    return dato.contenido;
+  };
+  try {
+    const {abrirRevision} = await import('./revision-estudio.mjs');
+    if (!vigente()) return;
+    abrirRevision({nombre:curso.nombre, directo, pedir, vigente,
+      marcas:()=> ES.revisionEstudio?.[id]?.hechos || {},
+      marcar(k) {
+        if (!vigente()) throw Error();
+        const lista = ES.revisionEstudio[id].hechos, antes = lista[k];
+        lista[k] = {d:antes?.d ? '' : today(),mod:Math.max(Date.now(), (antes?.mod || 0)+1)};
+        try { guardar({exigirLocal:true}); } catch (e) {
+          if (antes) lista[k] = antes; else delete lista[k];
+          throw e;
+        }
+      },
+      salir() { if (vigente()) renderAll(); }
+    });
+  } catch { toast('No se pudo abrir la revisión. Comprueba tu conexión e inténtalo otra vez.'); }
+}
+for (const el of [agW,euW]) el?.addEventListener('click', e => {
+  const b = e.target.closest('[data-revisar]');
+  if (b) riAbrir(b.dataset.revisar, el === agW);
+});
+
 function renderEstudio() {
   if (!euW) return;
   const E = EU();
@@ -28003,6 +28121,7 @@ function renderEstudio() {
 }
 function euWireTab() {
   const W = euW, pintar = () => renderEstudio();
+  W.insertAdjacentHTML('afterbegin',riAcceso());
   W.querySelectorAll('#eu-nueva, #eu-nueva2').forEach(b => b.onclick = () => euNuevaRuta());
   euWireBloques(W, pintar); euWirePend(W, pintar);
   W.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => euRutaSheet(b.dataset.ver));
@@ -29305,12 +29424,20 @@ function exSesionOyente(x, extra) {
 // La revisión semanal y «Tus datos» usan esto en los días que tienen algo en las rutas, y los contadores del día (que se combinan con el
 // máximo y no ven una bajada hecha en otro teléfono) solo en los días sin nada en ellas.
 function exHechosDias() {
-  const out = new Map();
-  try { for (const r of window.est.rutas(true)) for (const [k, h] of Object.entries(r.hechos || {})) {
-    if (k === 'aviso' || !h || typeof h !== 'object' || !(+h.en > 0)) continue;
-    const d = dayKey(new Date(+h.en)), o = out.get(d) || { estudioBloques: 0, estudioMin: 0, estudioEj: 0 };
+  const out = new Map(), rutas = window.est?.rutas?.(true) || [];
+  try { for (const r of rutas) for (const [k, h] of Object.entries(r.hechos || {})) {
+    if (k === 'aviso' || !h || typeof h !== 'object') continue;
+    const d = estDiaRegistro(r, h, k);
+    if (!d) continue;
+    const o = out.get(d) || { estudioBloques: 0, estudioMin: 0, estudioEj: 0 };
     o.estudioBloques++; o.estudioMin += Math.max(0, Math.round(+h.min || 0)); o.estudioEj += Math.max(0, Math.round(+h.ej || 0)); out.set(d, o);
   } } catch {}
+  // Las sesiones sueltas se muestran aparte. Añadir solo el excedente evita
+  // contarlas dos veces y conserva las estadísticas históricas de otros bloques.
+  for (const r of rutas) for (const [d, n] of estEjPorDia(r).adicionales) {
+    const dia = out.get(d) || ES.dias?.[d] || {};
+    out.set(d, { estudioBloques: dia.estudioBloques || 0, estudioMin: dia.estudioMin || 0, estudioEj: (dia.estudioEj || 0) + n });
+  }
   return out;
 }
 // Lo anotado aparte en unos días (revisión semanal y «Tus datos»).
@@ -39078,13 +39205,22 @@ function atEnviar() {
     const seleccion = mwDisponible() ? mwElegidos(cfg,hoy) : null;
     const dias = ALL_DAYS.map(n => atDia(avDia(hoy,n),hoy,semana,seleccion));
     const panel = seleccion ? {widgets:seleccion.tipos,horaCama:suHD()} : {};
+    // La Agenda semanal de los APK anteriores sigue recibiendo exactamente siete días.
+    if (ES.avisosEstudio?.on || (ES.avisosEstudio?.panel && cfg.panelAgenda)) {
+      panel.reserva = ALL_DAYS.map(n => atDia(avDia(hoy,n+7),hoy,semana,seleccion));
+      for (const cita of semana.slice(7)) cita.soloMedallas = true;
+    }
     if (seleccion && dias[0].filas.some(f => f.elegida)) panel.widgets.push('elegidas');
     const dormir = window.OrgAndroid.inicioTelefono && D.avisoOn && atRegla(cfg,{tipo:'sueno',ref:'bajar'}) !== -1
       ? {acostarse:suHD(),anticipo:D.avisoMin} : {};
-    const json = JSON.stringify({v:1,panel:!!cfg.panelAgenda,dias,...dormir,...panel});
+    const noche = atDesconexionVisual(cfg) ? {avisoDesconexion:true,horaCama:suHD()} : {};
+    const json = JSON.stringify({v:1,panel:!!cfg.panelAgenda,dias,...dormir,...panel,...noche});
     if (cambioPerfil || saliendoPerfil || today() !== hoy) return false;
     // Las alarmas y el widget comparten la misma selección de días y actividades.
-    if (atSemanal()) avProgramarSemana(semana);
+    if (atSemanal()) {
+      avProgramarSemana(semana);
+      atEstadoEstudio(cfg);
+    }
     if (json !== atCopia && !window.OrgAndroid.agendaTelefono(json)) throw new Error('Android no pudo guardar la agenda.');
     atCopia = json; atFecha = hoy;
     return true;
@@ -39105,6 +39241,7 @@ function atRetirar() {
   if (!waNativa()) { try { localStorage.removeItem(waClave()); } catch {} }
   clearTimeout(atEspera); atEspera = null; atCopia = atFecha = '';
   atLote = null; atEstadoLote = ''; atCubiertas.clear();
+  atNumeroEstudio = atProximoEstudio = 0;
   try { if (atCompatible()) window.OrgAndroid.agendaTelefono(''); } catch (e) { console.warn('Limpiar el widget', e); }
 }
 function atSalirDePantalla() {
@@ -39154,16 +39291,26 @@ function atValor(n) { return atMargenes.some(([m]) => n === m) ? n : null; }
 function atUsaReglas(cfg) {
   // En el acceso web se personalizan las alertas en pantalla, sin modificar
   // la suscripción Web Push ni los permisos del teléfono.
-  return OP_ANDROID ? cfg.agendaNativa : atAndroid && cfg.app !== false && !!cfg.reglasAgenda;
+  return OP_ANDROID ? cfg.agendaNativa || ES.avisosEstudio?.on : atAndroid && cfg.app !== false && !!cfg.reglasAgenda;
+}
+function avEsMedalla(it) {
+  if (it?.tipo !== 'estudio' || !it.ref) return false;
+  const ruta = estRutaDeBloque(it.ref);
+  return !!ruta && !!medallaDe(ruta);
+}
+function avIncluida(cfg, it) {
+  // Una decisión explícita sobre las medallas prevalece sobre el aviso general.
+  if ((ES.avisosEstudio?.mod || ES.avisosEstudio?.on) && avEsMedalla(it)) return !!ES.avisosEstudio.on;
+  return !!cfg.agendaNativa;
 }
 function atRegla(cfg, it, c, fecha) {
   const r = cfg.reglasAgenda;
-  if (!r || !atUsaReglas(cfg)) return null;
+  if (!r || !atUsaReglas(cfg) || (OP_ANDROID && !avIncluida(cfg,it))) return null;
   return atValor(r.elementos?.[atClave(it,c,fecha)]) ?? atValor(r.tipos?.[atTipo(it,c)]) ?? atValor(r.antes);
 }
 function atExcepcion(cfg, it, c, fecha) {
   const valor = atValor(cfg.reglasAgenda?.elementos?.[atClave(it,c,fecha)]);
-  return atUsaReglas(cfg) && valor != null && valor >= 0;
+  return atUsaReglas(cfg) && (!OP_ANDROID || avIncluida(cfg,it)) && valor != null && valor >= 0;
 }
 function atMetaHora(c, incluirDespues) {
   const r = csCb(c) ? c.comb : c;
@@ -39370,6 +39517,8 @@ function atInicioActualizar() {
   if (!info) return;
   const previo = panel.dataset.estado;
   const flotante = puente.estadoFlotante?.() || '';
+  const activarBarra = $('#at-estudio-barra');
+  if (activarBarra) activarBarra.hidden = !flotante || flotante === 'activo';
   if ($('#mw')) mwEstado(info,flotante);
   const firma = JSON.stringify([info,flotante]);
   if (firma === previo) return;
@@ -39444,12 +39593,36 @@ function atEstadoSueno(cfg) {
       !vacAdmiteEntrega() ? 'Avisos en pausa por vacaciones.' :
       suEtapas(D,suHD()).map(x => suH(x.hm)).join('  ·  ');
 }
+function atDesconexionVisual(c) {
+  return c.avisoDesconexion ?? !!ES.avisosEstudio?.desconexion;
+}
+function atEstadoEstudio(c) {
+  const campo = $('#at-estudio-on');
+  if (!campo) return;
+  const activo = ES.avisosEstudio?.mod ? ES.avisosEstudio.on : !!(ES.avisosEstudio?.on || c.agendaNativa);
+  campo.checked = activo;
+  const permitir = $('#at-estudio-permiso'), falta = activo && !avPermisoActividad();
+  permitir.hidden = !falta || !ES.avisosEstudio?.on;
+  permitir.textContent = avNativo() ? 'Permitir el canal Actividades' : 'Permitir avisos de estudio';
+  const dias = ES.avisosEstudio?.on ? 14 : 7;
+  const cuenta = atNumeroEstudio === 1 ? '1 aviso' : atNumeroEstudio + ' avisos';
+  const proximo = atProximoEstudio ? ' Próximo aviso · ' + fmtFecha(avDiaDe(atProximoEstudio)) +
+    ', ' + fmtHora(hhmm(new Date(atProximoEstudio))) + '.' : '';
+  $('#at-estudio-estado').textContent = !activo ? 'Avisos de sesiones con medalla desactivados.' :
+    falta ? 'Concede permiso en Android para recibir los avisos con la app cerrada.' :
+    !vacAdmiteEntrega() ? 'En pausa por vacaciones.' :
+    atEstadoLote || (!atSemanal() ? 'Actualiza la app de Android para programar hasta 14 días.' :
+    !atNumeroEstudio ? 'Sin avisos de estudio pendientes en los próximos ' + dias + ' días.' :
+    cuenta + ' en los próximos ' + dias + ' días.' + proximo);
+}
 function atEstado() {
   if (!sheet.open || !$('#at-panel') || atRevisar()) return;
   const c = avCfg(), puente = window.OrgAndroid;
   atInicioActualizar();
   atEstadoSueno(c);
-  const activo = atAlarmas() ? c.agendaNativa : $('#at-local') && c.app !== false;
+  atEstadoEstudio(c);
+  const estudio = atAlarmas() && !!ES.avisosEstudio?.on;
+  const activo = atAlarmas() ? c.agendaNativa || estudio : $('#at-local') && c.app !== false;
   $('#at-personalizar').hidden = !activo;
   if (!activo) {
     $('#at-personalizar').setAttribute('aria-expanded','false');
@@ -39459,7 +39632,7 @@ function atEstado() {
   const permiso = avNativo();
   const panel = atCompatible() && c.panelAgenda && (!permiso || puente.canalAgendaPermitido?.() === false);
   const citas = atAlarmas() && !avPermisoActividad();
-  const soloPanel = !!(panel && (!c.agendaNativa || !citas));
+  const soloPanel = !!(panel && (!(c.agendaNativa || estudio) || !citas));
   const b = $('#at-permiso');
   const fijado = puente.widgetAgendaActivo?.();
   const resumenWidget = $('#at-widget-estado');
@@ -39479,9 +39652,10 @@ function atEstado() {
     const personales = !citas ? puente.avisosPersonalesPendientes?.() : 0;
     situacion.textContent = [!permiso ? 'Falta el permiso de Android.' :
       citas ? 'Android ha bloqueado el canal Actividades.' :
-      !c.agendaNativa ? 'Recibe un aviso al empezar cada actividad.' :
+      !c.agendaNativa ? estudio ? 'Las demás actividades están desactivadas.' : 'Recibe un aviso al empezar cada actividad.' :
       !vacAdmiteEntrega() ? 'En pausa por vacaciones.' :
-      atEstadoLote || (agenda === 0 ? 'Activados · Sin avisos para los próximos 7 días.' :
+      atEstadoLote || (estudio ? 'Activados para las demás actividades con hora.' :
+      agenda === 0 ? 'Activados · Sin avisos para los próximos 7 días.' :
       agenda > 0 ? (agenda === 1 ? '1 aviso' : agenda + ' avisos') + ' en los próximos 7 días.' :
       'Activados para las actividades con hora.'),
       personales > 0 && (personales === 1 ? '1 aviso personal pendiente.' : personales + ' avisos personales pendientes.')].filter(Boolean).join(' ');
@@ -39491,10 +39665,11 @@ function atEstado() {
     check.parentElement.style.cursor = check.hidden ? 'default' : '';
     check.disabled = check.hidden;
   }
-  b.hidden = !panel && !citas && (!puente.versionInstalada || !!c.agendaNativa);
+  b.hidden = (estudio && citas) || (!panel && !citas && (!puente.versionInstalada || !!c.agendaNativa));
   b.textContent = soloPanel ? 'Permitir el resumen de hoy' :
     !permiso && c.agendaNativa ? 'Revisar permiso de Android' :
-    permiso && citas ? 'Permitir el canal Actividades' : 'Activar avisos de Agenda';
+    permiso && citas ? 'Permitir el canal Actividades' :
+    estudio ? 'Activar las demás actividades' : 'Activar avisos de Agenda';
   b.onclick = () => {
     if (atRevisar()) return;
     if (soloPanel) { atPermitir(true); return; }
@@ -39510,7 +39685,7 @@ function atEstado() {
     atEstado();
     if (!avPermisoActividad()) atPermitir(false);
   };
-  $('#at-exacto').hidden = !(c.panelAgenda || c.agendaNativa || (suProgresivo(c) && suD().avisoOn)) || puente.avisoExacto?.() !== false;
+  $('#at-exacto').hidden = !(c.panelAgenda || c.agendaNativa || estudio || (suProgresivo(c) && suD().avisoOn)) || puente.avisoExacto?.() !== false;
   $('#at-ayuda').textContent = panel ? 'Revisa los permisos del resumen de hoy.' :
     !permiso && c.agendaNativa ? 'En los permisos de la app, activa Notificaciones.' :
     c.panelAgenda && !vacAdmiteEntrega() && !c.agendaNativa ? 'El resumen está en pausa por vacaciones.' : '';
@@ -39546,6 +39721,7 @@ function atAbrir() {
   const c = avCfg(), acceso = atAcceso(), puente = window.OrgAndroid;
   const widget = atCompatible(), alarmas = atAlarmas();
   const secciones = !!(widget && alarmas && puente.inicioTelefono);
+  const estudio = alarmas && (ES.avisosEstudio || estRutas().some(r => medallaDe(r)));
   origen.hidden = true;
   origen.insertAdjacentHTML('afterend', `<section id="at-panel" data-acceso="${acceso}" class="av-panel" data-sin-hecho>
     <div class="at-barra"><h2>${alarmas ? 'Notificaciones' : 'Agenda en el teléfono'}</h2><button id="at-cerrar">Cerrar</button></div>
@@ -39555,6 +39731,15 @@ function atAbrir() {
       <button data-at-vista="widgets" aria-pressed="false">Widgets</button>
     </div>` : ''}
     <div id="at-vista-avisos">
+      ${estudio ? `<section id="at-estudio">
+        <label class="av-fila"><input type="checkbox" id="at-estudio-on"><span>Sesiones con medalla</span></label>
+        <p id="at-estudio-estado" role="status"></p>
+        <button id="at-estudio-permiso" class="primary" hidden></button>
+        ${secciones && puente.agendaFlotante ? `<div id="at-estudio-barra" hidden>
+          <p>Verás tu siguiente actividad sobre ${atInicioInfo()?.minimalist ? 'minimalist phone y ' : ''}otras apps al desbloquear el teléfono.</p>
+          <button type="button" class="primary" id="at-estudio-flotante">Activar Agenda flotante</button>
+        </div>` : ''}
+      </section>` : ''}
       ${alarmas ? `<div id="at-resumen">
         <label class="av-fila"><input type="checkbox" id="at-avisos" ${c.agendaNativa ? 'checked' : ''}>
           <span>Avisos de Agenda</span></label>
@@ -39579,6 +39764,8 @@ function atAbrir() {
     <div id="at-reglas" hidden></div>
     ${widget ? `<label class="av-fila" id="at-visible-fila"><input type="checkbox" id="at-visible" ${c.panelAgenda ? 'checked' : ''}>
       <span>Mostrar resumen del día</span></label>` : ''}
+    ${secciones ? `<label class="av-fila" id="at-visual-fila"><input type="checkbox" id="at-visual" ${atDesconexionVisual(c) ? 'checked' : ''}>
+      <span>Desconexión una hora antes<small>En la barra, los widgets y el resumen de este teléfono. Si no fijaste una desconexión, se usa tu hora de acostarte.</small></span></label>` : ''}
     ${puente?.ajustesNotificaciones ? `<button id="at-sistema">Ajustes de Android</button>
     <details id="at-canales"><summary>Sonido y vibración</summary>
       <p>En Actividades puedes ajustar el sonido y los avisos emergentes si tu teléfono los admite.</p>
@@ -39653,6 +39840,31 @@ function atAbrir() {
   });
   const estado = $('#at-estado');
   if (widget) atEnviar();
+  $('#at-estudio-permiso')?.addEventListener('click', () => {
+    if (!atRevisar() && ES.avisosEstudio?.on && !avPermisoActividad()) atPermitir(false);
+  });
+  $('#at-estudio-flotante')?.addEventListener('click', () => {
+    if (atRevisar() || puente.estadoFlotante?.() === 'activo' || !atEnviar()) return;
+    puente.agendaFlotante(true);
+  });
+  $('#at-estudio-on')?.addEventListener('change', e => {
+    if (atRevisar() || cambioPerfil || saliendoPerfil || !comprobarPerfil()) return;
+    const anterior = ES.avisosEstudio, on = e.target.checked;
+    const prefs = avisosEstudioFusion(anterior);
+    ES.avisosEstudio = {...prefs, on, mod:Math.max(prefs.mod + 1, Date.now())};
+    estado.textContent = '';
+    try { save({exigirLocal:true}); }
+    catch {
+      if (anterior) ES.avisosEstudio = anterior;
+      else delete ES.avisosEstudio;
+      atEstadoEstudio(avCfg());
+      estado.textContent = 'No se pudo guardar. Inténtalo otra vez.';
+      return;
+    }
+    atReprogramar();
+    atEstado();
+    if (on && !avPermisoActividad()) atPermitir(false);
+  });
   if ($('#mw')) mwPreparar();
   $('#at-sueno-permiso')?.addEventListener('click', () => puente.activarAvisos?.());
   $('#at-progresivo')?.addEventListener('change', e => {
@@ -39712,7 +39924,7 @@ function atAbrir() {
     e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
     if (!panel.hidden) e.currentTarget.scrollIntoView({block:'start'});
   };
-  for (const [id,clave] of [['at-visible','panelAgenda'],['at-avisos','agendaNativa'],['at-local','app']]) {
+  for (const [id,clave] of [['at-visible','panelAgenda'],['at-visual','avisoDesconexion'],['at-avisos','agendaNativa'],['at-local','app']]) {
     if (!$('#' + id)) continue;
     const resumen = clave === 'panelAgenda';
     $('#' + id).onchange = e => {
@@ -39721,8 +39933,9 @@ function atAbrir() {
       estado.textContent = '';
       try {
         avSetCfg({...anterior,[clave]:activo});
-        if (resumen && !atEnviar()) throw new Error('No se pudo actualizar el resumen.');
-        if (!resumen) atReprogramar();
+        if (resumen || clave === 'avisoDesconexion') {
+          if (!atEnviar()) throw new Error('No se pudo actualizar el resumen.');
+        } else atReprogramar();
       } catch {
         campo.checked = !activo;
         avSetCfg(anterior);
@@ -39730,7 +39943,7 @@ function atAbrir() {
         return;
       }
       atEstado();
-      if (clave === 'app') return;
+      if (clave === 'app' || clave === 'avisoDesconexion') return;
       const canal = resumen ? puente.canalAgendaPermitido?.() : puente.canalActividadPermitido?.();
       if (activo && (!avNativo() || canal === false)) atPermitir(resumen);
     };
@@ -40000,6 +40213,7 @@ const AVISOS = [['manana', 'Resumen de la mañana', 'Prioridades, agenda, bloque
 function avCfg() {
   const c = avLeer(avClaveCfg()) || {};
   if (c.uid && c.uid !== auth?.uid) return {};
+  if (OP_ANDROID && state.enfoque?.avisosEstudio?.panel && c.panelAgenda == null) c.panelAgenda = true;
   // Las versiones sin modo usaban la suscripción antigua. Nunca se activa una nueva sin permiso.
   if (c.on && !c.modo) return {...c, on:false, pendiente:true};
   return c;
@@ -40061,8 +40275,8 @@ const avBanda = document.getElementById('av-banda'), avVer = document.getElement
 const avRegistroKey = () => 'av-app-dia:' + (auth?.uid || 'local');
 const avAnticipo = cfg => [5, 10, 15].includes(+cfg.antesApp) ? +cfg.antesApp : 0;
 function avAgendaActiva(c) {
-  return OP_ANDROID && (c.agendaNativa || c.panelAgenda) && avNativo() && (
-    (c.agendaNativa && window.OrgAndroid.canalActividadPermitido?.() !== false)
+  return OP_ANDROID && avNativo() && (
+    ((c.agendaNativa || ES.avisosEstudio?.on) && window.OrgAndroid.canalActividadPermitido?.() !== false)
     || (c.panelAgenda && window.OrgAndroid.canalAgendaPermitido?.() !== false));
 }
 function avResumen() {
@@ -40132,6 +40346,7 @@ function avItemsHoy() {
 }
 function avRecordatoriosHoy(items, cfg, d = today()) {
   const avisos = new Map(), periodo = vacPeriodoAvisos();
+  const sesiones = new Map(agSesionesEstudio(d, items).map(s => [s.it, s]));
   const agregar = a => { if (vacAdmiteHora(a.at, periodo)) avisos.set(a.k, {...a,fecha:d}); };
   for (const it of items) {
     const regla = atRegla(cfg,it,null,d);
@@ -40140,7 +40355,15 @@ function avRecordatoriosHoy(items, cfg, d = today()) {
     for (const h of avHorasAgenda(it,atExcepcion(cfg,it,null,d),d)) {
       const at = Math.max(avSlot(d, '00:00'), avSlot(d, h) - margen * 60000);
       // Mover una actividad genera un aviso a su nueva hora. Cambiar solo el margen no la repite.
-      agregar({ k:'ag|' + it.id + '|' + h, at, h, ...avTextoActividad(it,d), tipo:agEtiqueta(it), it });
+      const sesion = sesiones.get(it);
+      let texto = avTextoActividad(it,d);
+      if (sesion) {
+        const {info, j, min, descanso} = sesion;
+        const tarea = [fmtMin(min), j.carga].filter(Boolean).join(' · ');
+        texto = { t:info.nombre, detalle:tarea + '. Registra el tiempo y lo completado en Estudio.' +
+          (descanso ? ' Después, descansa ' + fmtMin(descanso.min) + '.' : '') };
+      }
+      agregar({ k:'ag|' + it.id + '|' + h, at, h, ...texto, tipo:agEtiqueta(it), it });
     }
   }
   for (const c of csActivas()) {
@@ -40746,6 +40969,8 @@ async function avPasada() {
     }
     for (const aviso of lista) {
       if (aviso.tag === 'dormir' && suProgresivo(cfg)) continue;
+      if (nativo && ES.avisosEstudio?.mod && aviso.tag.startsWith('est-') &&
+          avEsMedalla({tipo:'estudio',ref:aviso.tag.slice(4)}) && (atSemanal() || avDiaDe(aviso.previsto) === hoy)) continue;
       const fecha = avDiaDe(aviso.previsto);
       if (usarAgenda && fecha === hoy && (propios.has(aviso.tag) || retomar.has(aviso.tag + '|' + aviso.previsto))) continue;
       if (usarAgenda && fecha > hoy && atCubiertas.has(fecha + '|' + aviso.tag)) continue;
@@ -40786,14 +41011,17 @@ function avCubreAndroid(a, cfg) {
 }
 // La web entrega una única copia para siete días. El receptor de Android despierta
 // para la siguiente cita aunque el WebView ya no esté abierto.
+let atNumeroEstudio = 0, atProximoEstudio = 0;
 function avProgramarSemana(semana) {
   const puente = window.OrgAndroid, cfg = avCfg(), ahora = Date.now(), hoy = today();
   const anterior = avAgendaAnterior || cfg.alarmasAgenda || {}, activas = {};
-  const cubiertas = new Set(), lote = new Map();
-  if (cfg.agendaNativa && avPermisoActividad()) {
+  const cubiertas = new Set(), lote = new Map(), estudio = new Set();
+  if ((cfg.agendaNativa || ES.avisosEstudio?.on) && avPermisoActividad()) {
     const reglas = {...cfg,antesApp:0};
-    for (const {fecha,items} of semana) {
+    for (const {fecha,items,soloMedallas} of semana) {
+      if (soloMedallas && !ES.avisosEstudio?.on) continue;
       for (const a of avRecordatoriosHoy(items,reglas,fecha)) {
+        if (soloMedallas ? !avEsMedalla(a.it) : !avIncluida(cfg,a.it)) continue;
         if (a.it?.tipo === 'sueno' && (suProgresivo(cfg) || atRegla(cfg,a.it,null,fecha) == null)) continue;
         if (avEnSilencio(items,a.at,a.it,fecha)) continue;
         const id = avClaveAndroid(a), prev = anterior[id];
@@ -40807,6 +41035,7 @@ function avProgramarSemana(semana) {
         const titulo = (a.c ? 'Meta · ' : 'Agenda · ') + fmtHora(a.h);
         const texto = atTexto(avTextoAviso(a),400);
         lote.set(id,{id,cuando:a.at,titulo,texto});
+        if (avEsMedalla(a.it)) estudio.add(id);
         if (fecha === hoy && (a.at > ahora || prev?.[0] === a.at)) activas[id] = [a.at, texto, a.h];
         cubiertas.add(fecha + '|' + avTagCita(a));
         if (a.it) cubiertas.add(fecha + '|ag-' + a.it.id);
@@ -40823,6 +41052,9 @@ function avProgramarSemana(semana) {
     }
     atLote = json;
   }
+  const pendientes = avisos.slice(0,700).filter(a => a.cuando >= ahora && estudio.has(a.id));
+  atNumeroEstudio = pendientes.length;
+  atProximoEstudio = pendientes[0]?.cuando || 0;
   atEstadoLote = avisos.length > 700 ? 'Se han programado los próximos 700 avisos.' : '';
   atCubiertas.clear();
   for (const k of cubiertas) atCubiertas.add(k);
@@ -40837,11 +41069,12 @@ function avAgendaNativa() {
   atProgramar();
   const puente = OP_ANDROID && window.OrgAndroid;
   if (!puente?.programarAviso || cambioPerfil || saliendoPerfil) return;
-  const cfg = avCfg(), activos = cfg.agendaNativa && avPermisoActividad();
+  const cfg = avCfg(), activos = (cfg.agendaNativa || ES.avisosEstudio?.on) && avPermisoActividad();
   const anterior = avAgendaAnterior || cfg.alarmasAgenda || {}, alarmas = {};
   if (activos) {
     const ahora = Date.now(), items = avItemsHoy();
     for (const a of avRecordatoriosHoy(items, {...cfg, antesApp:0})) {
+      if (!avIncluida(cfg,a.it)) continue;
       if ((a.it?.tipo === 'sueno' && (suProgresivo(cfg) || atRegla(cfg,a.it) == null)) || avEnSilencio(items,a.at,a.it)) continue;
       const k = avClaveAndroid(a), prev = anterior[k];
       // Una nueva antelación nunca debe repetir una alerta ya entregada para esa misma cita.

@@ -1,0 +1,318 @@
+// Visor de cursos privados. El contenido original no se incorpora al paquete de la app.
+const estilo = `
+:host{font:16px/1.45 system-ui,sans-serif;color-scheme:light dark;--f:#f6f7f9;--c:#fff;--l:#e0e5e9;--t:#192a30;--m:#52646c;--a:#00675e;--suave:#d8f1ea;--az:#38537a}
+@media(prefers-color-scheme:dark){:host{--f:#101415;--c:#1b2122;--l:#303a3d;--t:#f3f6f7;--m:#aebdc0;--a:#89e1ce;--suave:#143b36;--az:#b2ccfb}}
+*{box-sizing:border-box}
+dialog{background:var(--f);color:var(--t);border:0;width:min(850px,100%);height:96dvh;max-height:100dvh;max-width:100%;margin:auto;border-radius:20px;padding:0;box-shadow:0 12px 60px #0004}
+dialog::backdrop{background:#07141ac0}
+dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+header,footer,.linea,nav,.barra{display:flex;align-items:center;gap:8px;flex-shrink:0}
+header{padding:10px 15px;justify-content:space-between;border-bottom:1px solid var(--l);background:var(--c)}
+header b,.seccion b{display:block;line-height:1.26}
+small,.meta{display:block;color:var(--m);font-size:.84rem;line-height:1.42}
+h1,h2,p{margin:0}h1{font-size:1.44rem;line-height:1.21;letter-spacing:-.03em}h2{font-size:1.02rem;line-height:1.35}
+button,select,input,a{font:inherit;color:inherit;min-height:44px;min-width:0;background:var(--c);padding:8px 13px;border:1px solid var(--l);border-radius:12px;cursor:pointer;text-decoration:none}
+button,a{font-size:.92rem;font-weight:600;touch-action:manipulation}
+button:hover,a:hover{border-color:var(--a)}
+:focus-visible{outline:3px solid var(--a);outline-offset:1px}
+button:disabled{opacity:.42;cursor:default}
+.primary{background:#006b5f;color:white;border:1px solid #006b5f}
+.primary:hover{background:#005a50}
+.icono{border:0;padding:0;font-size:1.35rem;min-width:44px}
+main{overflow:auto;overscroll-behavior:contain;flex:1;padding:18px 20px 30px}
+.hero{padding:21px;border-radius:20px;background:#103e3d;color:#fff;display:grid;gap:15px}
+.hero small{color:#c6e0df}
+.hero .primary{background:#c0f1df;color:#103e3d;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:49px}
+.hero .medida{font-size:1.85rem;letter-spacing:-.04em;font-weight:740;line-height:1.15}
+.izq{margin-right:auto}.hero .linea{justify-content:space-between;flex-wrap:wrap}
+progress{display:block;border:0;height:7px;appearance:none;width:100%;border-radius:12px;overflow:hidden;background:var(--l)}
+progress::-webkit-progress-bar{background:var(--l)}progress::-webkit-progress-value{background:var(--a);border-radius:12px}
+.hero progress{height:9px;--l:#37615f;--a:#8ef0c8}
+nav{display:grid;grid-template-columns:1fr 1fr;margin:12px 0 21px}
+nav button{line-height:1.25;min-height:50px}
+.tema{background:var(--c);border:1px solid var(--l);border-radius:16px;margin-block:10px;overflow:hidden}
+summary{display:flex;align-items:center;gap:10px;padding:15px;cursor:pointer;line-height:1.3}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'⌄';color:var(--m);font-size:1.2rem;align-self:center}
+details[open] summary:after{transform:rotate(180deg)}
+.numero{background:var(--suave);color:var(--a);border-radius:13px;font-weight:740;display:grid;place-items:center;min-width:38px;height:40px}
+.cuenta{color:var(--a);font-size:.85rem;font-weight:700;white-space:nowrap}
+.seccion{border:0;border-top:1px solid var(--l);border-radius:0;text-align:left;width:100%;padding:14px 15px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px 10px;font-weight:500}
+.seccion:hover{background:var(--f)}.seccion progress{height:4px;grid-column:1/-1}
+.seccion small,summary small{margin-top:4px}.seccion small{font-weight:400}
+.grupo small{font-weight:450}
+.sub{margin:20px 0 8px}
+.cab{display:grid;gap:10px;margin-bottom:12px}
+.cab .linea{justify-content:space-between;flex-wrap:wrap}
+.cab select{width:100%;font-size:.92rem}
+.cab .linea button{flex:1;padding-inline:8px}
+[aria-pressed=true]{color:var(--a);background:var(--suave);border-color:var(--a)}
+.numeros{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:7px}
+.numeros button{padding:6px 0;min-height:49px;font-variant-numeric:tabular-nums}
+.numeros button small{font-size:.7rem;font-weight:400}
+footer{padding:10px 13px;border-top:1px solid var(--l);background:var(--c);justify-content:space-between;flex-wrap:wrap}
+footer .primary,footer .marcar{flex:1;min-width:100px}
+footer .marcar{font-size:1rem}
+.lector{padding:0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.ficha{padding:12px 15px 6px;display:grid;gap:5px}
+.barra{padding:6px 12px 10px;justify-content:space-between;flex-wrap:wrap}
+.barra button{min-height:39px;padding:6px 10px}
+.barra input{width:68px;padding:5px;min-height:39px}
+.papel{flex:1;overflow:auto;overscroll-behavior:contain;background:#c6cfce;position:relative;min-height:0}
+.hoja{position:relative;margin:0 auto;background:white}.hoja img{width:100%;height:auto;display:block}
+.marca{position:absolute;background:#fff0a84a;outline:3px solid #008574;box-shadow:0 0 0 2px white inset;pointer-events:none;border-radius:5px}
+.marca:before{content:'';position:absolute;top:3px;left:-15px;border:6px solid transparent;border-left:9px solid #008574}
+.aviso{padding:12px;text-align:center;margin:15px;border-radius:12px;background:var(--c);color:var(--t)}
+.aviso button{margin:10px auto 0;display:block}
+.pista{color:var(--m);font-size:.81rem;padding:5px 13px;background:var(--c)}
+.visor a{font-size:.8rem;display:inline-flex;align-items:center;padding:6px 9px}
+@media(max-width:600px){
+ dialog{height:100dvh;width:100%;border-radius:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+ main{padding:13px}header{padding:7px 9px}footer{padding:9px;gap:6px}footer button{padding:7px 10px}
+ .hero{padding:17px;gap:14px}.hero .medida{font-size:1.6rem}
+ summary{padding:14px 12px;gap:9px}.barra{gap:5px}.ficha{padding:10px 12px 4px}
+ .ficha h2{font-size:.96rem} .ficha small{font-size:.79rem}
+}
+@media(max-width:370px){main{padding:10px}.numero{min-width:29px;height:35px}summary{font-size:.94rem}.hero{padding:14px}.barra button{font-size:.82rem;padding-inline:8px}.pista{font-size:.77rem}nav button{font-size:.84rem}footer .marcar{min-width:92px}}
+`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const boton = (accion,t,cls='') => `<button type="button" class="${cls}" data-a="${accion}">${t}</button>`;
+const clave = x => x.seccion+'-'+x.n;
+const b64json = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0))));
+const seg = (n,t) => `<progress max="${t || 1}" value="${n}" aria-label="${n} de ${t} hechos"></progress>`;
+
+export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}) {
+  if (document.querySelector('revision-privada')) return;
+  const host=document.createElement('revision-privada'), raiz=host.attachShadow({mode:'open'});
+  document.body.append(host);
+  raiz.innerHTML=`<style>${estilo}</style><dialog aria-label="Revisión de contenidos">
+    <header></header><main></main><footer></footer></dialog>`;
+  const $=q=>raiz.querySelector(q), dlg=$('dialog'), main=$('main'), pie=$('footer');
+  let libro, grupos=[], lista=[], conjunto=[], seleccionado=null, filtro='Todos', vista='inicio', modo='', pagina=0, zoom=1, revision=0;
+  let abiertos = new Set([0]), posicion=0;
+  const temporal=new Map();
+  const hecho=x=>!!marcas()[clave(x)]?.d;
+  const contar=l=>l.reduce((s,x)=>s+Number(hecho(x)),0);
+  const foco=()=>lista.find(x=>!hecho(x));
+  const ok=()=>dlg.open && vigente();
+  const cerrar=()=>dlg.close();
+  const scrollPrevio=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  dlg.showModal();
+  dlg.onclose=()=>{ ++revision; temporal.clear(); host.remove(); document.body.style.overflow=scrollPrevio; salir(); };
+  dlg.oncancel=e=>{e.preventDefault(); atras()};
+  function cabecera(t,sub,volver=true){
+    $('header').innerHTML=`${volver?'<button class="icono" data-a="atras" aria-label="Volver">‹</button>':''}
+       <div class="izq"><b>${esc(t)}</b><small>${esc(sub)}</small></div>
+       <button class="icono" data-a="cerrar" aria-label="Cerrar">×</button>`;
+    main.className=''; main.scrollTop=0; pie.innerHTML='';pie.hidden=true;
+    pie.style.display='none';
+  }
+  function acciones(html){pie.innerHTML=html;pie.hidden=false;pie.style.display='flex'}
+  function fallo(el,t,accion){el.innerHTML=`<div role="alert" class="aviso">${t}${boton(accion,'Reintentar')}</div>`}
+  async function iniciar(){
+    cabecera('Revisión de contenidos',nombre,false);
+    main.innerHTML='<div class="aviso" role="status">Abriendo el material…</div>';
+    try{
+      libro=b64json(await pedir('indice'));
+      const porId=new Map(libro.secciones.map(s=>[s.id,s]));
+      grupos=libro.grupos.map(g=>({...g,temas:g.ids.map(id=>{
+        const s=porId.get(id);
+        const ex=s.ex.filter(x=>!!(x.extra||s.extra)===!!g.extra).map(x=>({...x,seccion:id,nombre:s.name}));
+        return {...s,ex};
+      }).filter(t=>t.ex.length)}));
+      conjunto=grupos.flatMap(g=>g.temas);
+      lista=conjunto.flatMap(t=>t.ex);
+      if(!ok())return;
+      if(directo && foco()) abrir(foco()); else inicio();
+    }catch{if(ok())fallo(main,'No se pudo cargar el índice. Comprueba tu conexión y tu cuenta.','cargar')}
+  }
+  function inicio(){
+    vista='inicio';++revision;
+    cabecera('Revisión de contenidos',nombre,false);
+    const total=lista.length,n=contar(lista), prox=foco();
+    const fila=(g,i)=>{
+      const todos=g.temas.flatMap(t=>t.ex), hechos=contar(todos);
+      return `<details class="tema" data-g="${i}" ${abiertos.has(i)?'open':''}>
+        <summary><span class="numero">${esc(g.icono)}</span><span class="izq grupo"><b>${esc(g.nombre)}</b><small>${esc(g.detalle)}</small></span><span class="cuenta">${hechos}/${todos.length}</span></summary>
+        ${g.temas.map(t=>{
+          const h=contar(t.ex);
+          return `<button class="seccion" data-tema="${conjunto.indexOf(t)}">
+          <span><b>${esc(t.id)} · ${esc(t.name)}</b><small>Págs. ${t.start}–${t.end}</small></span>
+          <span class="cuenta">${h}/${t.ex.length}</span>${seg(h,t.ex.length)}</button>`;
+        }).join('')}</details>`;
+    };
+    main.innerHTML=`<div class="hero">
+      <div class="linea"><div><div class="medida">${n} <span style="font-size:.56em;font-weight:500">de ${total}</span></div><small>Ejercicios hechos</small></div>
+        <div style="text-align:right"><div class="medida">${total-n}</div><small>Pendientes</small></div></div>
+      ${seg(n,total)}
+      ${prox?boton('seguir',`<span>Continuar · ${esc(prox.seccion)} · Ej. ${prox.n}</span><span>→</span>`,'primary'):'<strong>Completaste todos los ejercicios.</strong>'}
+      </div>
+      <nav>${boton('libro','Libro de cálculo')}${boton('plan','Plan de evaluación')}</nav>
+      <h2>Temas por parcial</h2>${grupos.map((g,i)=>(i===3?'<h2 class="sub">Repaso y práctica adicional</h2>':'')+fila(g,i)).join('')}
+      <p class="meta">Cada ejercicio cuenta una vez. Registra el tiempo real de estudio al terminar la sesión.</p>`;
+    main.scrollTop=posicion;
+    main.querySelectorAll('details').forEach(el=>el.ontoggle=()=>el.open?abiertos.add(+el.dataset.g):abiertos.delete(+el.dataset.g));
+  }
+  let tema;
+  function irTema(t){
+    tema=t;vista='tema';++revision;
+    cabecera('Ejercicios',nombre);
+    const n=contar(t.ex);
+    const visibles=t.ex.filter(x=>filtro==='Todos'||hecho(x)===(filtro==='Hechos'));
+    main.innerHTML=`<div class="cab"><small>Sección ${esc(t.id)} · Págs. ${t.start}–${t.end}</small>
+      <h1>${esc(t.name)}</h1>${seg(n,t.ex.length)}<div class="linea"><span>${n} de ${t.ex.length} hechos</span>${boton('leer','Leer el tema')}</div>
+      <div class="linea">${['Todos','Pendientes','Hechos'].map(k=>`<button data-filtro="${k}" aria-pressed="${filtro===k}">${k}</button>`).join('')}</div>
+      </div><div class="numeros">${visibles.map(x=>`<button title="Ejercicio ${x.n}" data-n="${x.n}" aria-pressed="${hecho(x)}">${hecho(x)?'✓ ':''}${x.n}<small>p. ${x.p}</small></button>`).join('')}</div>
+      ${visibles.length?'':'<p class="aviso">No hay ejercicios con este filtro.</p>'}`;
+    acciones(boton('inicio','Ver todos los temas'));
+  }
+  function abrir(x){
+    if (!x) return;
+    seleccionado=x;
+    tema=conjunto.find(t=>t.ex.includes(x));
+    mostrar('ejercicio',x.p);
+  }
+  function atras(){
+    if(vista==='inicio') cerrar();
+    else if(vista==='tema') inicio();
+    else if(modo==='ejercicio'||modo==='tema') irTema(tema);
+    else inicio();
+  }
+  function actualizarPie(){
+    const x=seleccionado,i=lista.indexOf(x),m=hecho(x);
+    acciones(`<button data-a="prev" aria-label="Ejercicio anterior" ${i<1?'disabled':''}>‹</button>
+       <button class="marcar ${m?'':'primary'}" data-a="hecho" aria-pressed="${m}">${m?'✓ Hecho':'Marcar hecho'}</button>
+       <button data-a="sig" ${i===lista.length-1?'disabled':''}>Siguiente ›</button>`);
+    $('#ri-progreso').textContent=`${contar(tema.ex)} de ${tema.ex.length} en esta sección`;
+  }
+  function centrar(ajustar=true){
+    const visor=$('.papel'), img=$('.hoja img'),hoja=$('.hoja');
+    if(!img||!img.naturalWidth||!visor.clientWidth)return;
+    const x=modo==='ejercicio'&&seleccionado.p===pagina ? seleccionado:null;
+    const anterior=hoja.offsetWidth;
+    const ratio=anterior ? (visor.scrollTop+visor.clientHeight/2)/anterior : 0;
+    const horizontal=anterior ? (visor.scrollLeft+visor.clientWidth/2)/anterior : 0;
+    hoja.style.width=Math.round(visor.clientWidth*zoom)+'px';
+    const ancho=hoja.offsetWidth;
+    visor.scrollTop=ajustar ? x?x.y*img.offsetHeight-Math.min(visor.clientHeight*.31,170):0 : ratio*ancho-visor.clientHeight/2;
+    visor.scrollLeft=ajustar ? x?x.x*ancho-25:0 : horizontal*ancho-visor.clientWidth/2;
+  }
+  function mostrar(tipo,p){
+    modo=tipo;pagina=p;vista='visor';
+    const ej=modo==='ejercicio',plan=modo==='plan',x=seleccionado;
+    const min=plan?1:libro.inicio,max=plan?2:libro.fin;
+    cabecera(ej?`Ejercicio ${x.n} · ${x.seccion}`:plan?'Plan de evaluación':'Libro de cálculo',ej?nombre:plan?libro.plan:libro.autor);
+    main.className='lector visor';
+    const enlace=/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view/.test(libro.enlace)
+      ? `<a rel="noopener noreferrer" target="_blank" href="${esc(libro.enlace)}">Libro completo ↗</a>`:'';
+    main.innerHTML=`<div class="ficha">
+        ${ej?`<h2>${esc(x.nombre)}</h2><small id="ri-progreso" aria-live="polite"></small>`:
+          !plan?`<h2>${esc(libro.titulo)}</h2>`:''}
+        ${ej&&x.nota?`<small>${esc(x.nota)}</small>`:''}
+        ${ej&&(x.ctx||x.next||p!==x.p)?`<div class="linea">
+          ${x.ctx&&p!==x.ctx?boton('contexto','Ver consigna'):''}${x.next&&p!==x.next?boton('sigue','Continuación'):''}
+          ${p!==x.p?boton('original','Volver al ejercicio'):''}</div>`:''}
+      </div>
+      <div class="barra">
+        <div class="linea">
+        <button data-a="menosPagina" aria-label="Página anterior" ${p<=min?'disabled':''}>‹</button>
+        ${ej||plan?`<small>Pág. ${p}${plan?' / 2':''}</small>`:
+          `<input type="number" aria-label="Página impresa" inputmode="numeric" min="${min}" max="${max}" value="${p}" id="ri-pag">`}
+        <button data-a="masPagina" aria-label="Página siguiente" ${p>=max?'disabled':''}>›</button></div>
+        <div class="linea"><button data-a="menos" aria-label="Reducir">−</button>
+        ${boton('ajustar','Ajustar')}<button data-a="mas" aria-label="Ampliar">+</button></div>
+      </div>
+      <div class="papel" tabindex="0" aria-label="Página del material"><div class="aviso" role="status">Abriendo la página…</div></div>
+      ${ej?`<div class="pista" role="status">${p===x.p?'Busca el número resaltado. Desliza para ver la página.':'Consultando otra página del libro.'}</div>`:''}`;
+    if(ej) actualizarPie();
+    else if(plan) acciones(boton('inicio','Temas')+boton('descargar','Descargar plan'));
+    else acciones(boton('inicio','Temas')+enlace);
+    const campo=$('#ri-pag');
+    if(campo){
+      const buscar=()=>{const n=campo.valueAsNumber;if(Number.isInteger(n)&&n>=min&&n<=max){if(n!==pagina)mostrar(modo,n)}
+        else{campo.value=pagina;campo.setCustomValidity('Elige una página entre '+min+' y '+max);campo.reportValidity();campo.setCustomValidity('')}};
+      campo.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();buscar()}};
+      campo.onchange=buscar;
+    }
+    const el=$('.papel'),id=++revision,k=(plan?'plan':'p')+pagina;
+    const render=async()=>{
+      try{
+        const contenido=temporal.get(k)||await pedir(k);
+        if(id!==revision||!ok())return;
+        if(!temporal.has(k)&&temporal.size>=8)temporal.delete(temporal.keys().next().value);
+        temporal.set(k,contenido);
+        const marca=ej&&x.p===pagina?x:null;
+        const hoja=document.createElement('div'), img=new Image();
+        hoja.className='hoja';img.alt=(plan?'Plan de evaluación':'Libro de cálculo')+', página '+p;
+        img.src='data:image/png;base64,'+contenido;
+        await img.decode();
+        if(id!==revision||!ok())return;
+        hoja.append(img);
+        if(marca){
+          const resalte=document.createElement('span');
+          resalte.className='marca';
+          resalte.style.cssText=`top:${(marca.y-.005)*100}%;left:${(marca.x-.006)*100}%;height:2.05%;width:4.15%`;
+          hoja.append(resalte);
+        }
+        el.replaceChildren(hoja);
+        zoom=marca&&el.clientWidth<680?Math.min(2.13,Math.max(1.86,760/el.clientWidth)):1;
+        centrar();
+      }catch{if(id===revision&&ok())fallo(el,'No se pudo abrir esta página. Comprueba tu conexión.','pagina')}
+    };
+    render();
+  }
+  async function descargar(b){
+    b.disabled=true;
+    try{
+      const data=await pedir('planpdf');
+      if(!ok())return;
+      const link=document.createElement('a');
+      link.href='data:application/pdf;base64,'+data;
+      link.download='Plan de evaluación.pdf';link.click();
+    }catch{b.textContent='Reintentar descarga'}finally{b.disabled=false}
+  }
+  dlg.addEventListener('click',e=>{
+    const b=e.target.closest('button');
+    if(!b||b.disabled)return;
+    if(!ok()){cerrar();return}
+    const {a,tema:t,filtro:f,n}=b.dataset;
+    if(vista==='inicio')posicion=main.scrollTop;
+    if(t!=null){filtro='Todos';irTema(conjunto[+t]);return}
+    if(f){filtro=f;irTema(tema);return}
+    if(n){abrir(tema.ex.find(x=>x.n===+n));return}
+    switch(a){
+      case 'cargar':iniciar();break;
+      case 'atras':atras();break;
+      case 'cerrar':cerrar();break;
+      case 'inicio':inicio();break;
+      case 'seguir':abrir(foco());break;
+      case 'leer':mostrar('tema',tema.start);break;
+      case 'libro':mostrar('libro',libro.inicio);break;
+      case 'plan':mostrar('plan',1);break;
+      case 'descargar':descargar(b);break;
+      case 'prev':abrir(lista[lista.indexOf(seleccionado)-1]);break;
+      case 'sig':abrir(lista[lista.indexOf(seleccionado)+1]);break;
+      case 'pagina':mostrar(modo,pagina);break;
+      case 'contexto':mostrar(modo,seleccionado.ctx);break;
+      case 'sigue':mostrar(modo,seleccionado.next);break;
+      case 'original':mostrar(modo,seleccionado.p);break;
+      case 'menosPagina':mostrar(modo,pagina-1);break;
+      case 'masPagina':mostrar(modo,pagina+1);break;
+      case 'menos':zoom=Math.max(1,zoom-.5);centrar(false);break;
+      case 'mas':zoom=Math.min(4,zoom+.5);centrar(false);break;
+      case 'ajustar':zoom=1;centrar();break;
+      case 'hecho':
+        try{
+          marcar(clave(seleccionado));actualizarPie();
+          $('.pista').textContent=hecho(seleccionado)?'Guardado. Toca Hecho para desmarcarlo.':'Ejercicio pendiente de nuevo.';
+          $('[data-a="hecho"]').focus({preventScroll:true});
+        }catch{$('.pista').textContent='No se pudo guardar. Inténtalo otra vez.'}
+        break;
+    }
+  });
+  const cambios=new ResizeObserver(()=>centrar());
+  cambios.observe(main);
+  dlg.addEventListener('close',()=>cambios.disconnect(),{once:true});
+  iniciar();
+}
