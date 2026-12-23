@@ -24,6 +24,13 @@ main{overflow:auto;overscroll-behavior:contain;flex:1;padding:18px 20px 30px}
 .hero small{color:#c6e0df}
 .hero .primary{background:#c0f1df;color:#103e3d;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:49px}
 .hero .medida{font-size:1.85rem;letter-spacing:-.04em;font-weight:740;line-height:1.15}
+.sesion h1,.sesion button,.sesion .hero{min-width:0;overflow-wrap:anywhere}
+.sesion .tema{margin-block:14px}
+.sesion .seccion:first-child{border-top:0}
+.sesion .seccion{grid-template-columns:minmax(0,1fr) auto}
+.sesion .seccion .cuenta{font-size:.8rem}
+.sesion .pendiente{font-size:.8rem;color:var(--m)}
+footer .regreso{width:100%;display:flex;justify-content:space-between;align-items:center;color:var(--a)}
 .izq{margin-right:auto}.hero .linea{justify-content:space-between;flex-wrap:wrap}
 progress{display:block;border:0;height:7px;appearance:none;width:100%;border-radius:12px;overflow:hidden;background:var(--l)}
 progress::-webkit-progress-bar{background:var(--l)}progress::-webkit-progress-value{background:var(--a);border-radius:12px}
@@ -98,7 +105,7 @@ const clave = x => x.seccion+'-'+x.n;
 const b64json = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0))));
 const seg = (n,t) => `<progress max="${t || 1}" value="${n}" aria-label="${n} de ${t} hechos"></progress>`;
 
-export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}) {
+export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,seleccion,tituloSesion}) {
   if (document.querySelector('revision-privada')) return;
   const host=document.createElement('revision-privada'), raiz=host.attachShadow({mode:'open'});
   document.body.append(host);
@@ -107,6 +114,9 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
   const $=q=>raiz.querySelector(q), dlg=$('dialog'), main=$('main'), pie=$('footer');
   let libro, grupos=[], lista=[], planCurso=[], paginas=[], conjunto=[], seleccionado=null, filtro='Todos', vista='inicio', modo='', pagina=0, zoom=1, revision=0;
   let abiertos = new Set([0]), posicion=0, lector, buscarMaterial='', posicionMaterial=0, origen='';
+  let sesion=[], enSesion=false, posicionSesion=0;
+  const recorrido=()=>enSesion?sesion:lista;
+  const pendienteSesion=()=>sesion.find(x=>!hecho(x));
   const temporal=new Map();
   const hecho=x=>!!marcas()[clave(x)]?.d;
   const contar=l=>l.reduce((s,x)=>s+Number(hecho(x)),0);
@@ -151,11 +161,37 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
       planCurso=lista.filter(x=>!x.extra);
       paginas=(libro.rangos || [[libro.inicio,libro.fin]]).flatMap(([a,b])=>Array.from({length:b-a+1},(_,i)=>a+i));
       if(!ok())return;
-      if(directo && foco()) abrir(foco()); else inicio();
+      if(Array.isArray(seleccion) && seleccion.length){
+        const porClave=new Map(lista.map(x=>[clave(x),x]));
+        sesion=[...new Set(seleccion)].map(k=>porClave.get(k)).filter(Boolean);
+        if(!sesion.length){inicio();return}
+        enSesion=true;
+        const prox=pendienteSesion();
+        if(directo && prox) abrir(prox); else irSesion();
+      }else if(directo && foco()) abrir(foco()); else inicio();
     }catch{if(ok())fallo(main,'No se pudo cargar el índice. Comprueba tu conexión y tu cuenta.','cargar')}
   }
+  function irSesion(){
+    vista='sesion';enSesion=true;++revision;
+    cabecera('Ejercicios de la sesión',nombre,false);
+    main.className='sesion';
+    const n=contar(sesion), total=sesion.length, prox=pendienteSesion();
+    main.innerHTML=`<div class="hero">
+      ${tituloSesion?`<h1>${esc(tituloSesion)}</h1>`:''}
+      <div class="linea"><b>${n} de ${total} hechos</b>${prox?'':'<span>✓ Lista completa</span>'}</div>
+      ${seg(n,total)}
+      ${prox?boton('seguir',`<span>Continuar · ${esc(prox.seccion)} · Ej. ${etiqueta(prox)}</span><span>→</span>`,'primary'):''}
+      </div>
+      <div class="tema">${sesion.map((x,i)=>`<button class="seccion" data-sesion="${i}">
+        <span><b>${esc(x.seccion)} · Ejercicio ${etiqueta(x)}</b><small>${esc(x.nombre)} · p. ${numero(x.p)}</small></span>
+        ${hecho(x)?'<span class="cuenta">✓ Hecho</span>':'<span class="pendiente">Pendiente</span>'}
+      </button>`).join('')}</div>
+      <p class="meta">Registra el tiempo real de estudio al terminar la sesión.</p>`;
+    acciones(boton('inicio','Todos los temas'));
+    main.scrollTop=posicionSesion;
+  }
   function inicio(){
-    vista='inicio';++revision;
+    vista='inicio';enSesion=false;++revision;
     cabecera('Revisión de contenidos',nombre,false);
     const total=planCurso.length,n=contar(planCurso), prox=foco();
     const fila=(g,i)=>{
@@ -182,6 +218,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
       ${grupos[0]?.bloque?'':'<h2>'+(libro.archivos?'Ejercicios por tema':'Temas por parcial')+'</h2>'}
       ${grupos.map((g,i)=>(g.bloque?'<h2 class="sub">'+esc(g.bloque)+'</h2>':g.extra?'<h2 class="sub">Fuera del plan</h2><small>Práctica opcional. Se cuenta por separado.</small>':i===3&&!libro.archivos?'<h2 class="sub">Repaso del curso</h2>':'')+fila(g,i)).join('')}
       <p class="meta">${libro.guias?'Al terminar todos los ejercicios de una guía sumas un documento.':'Cada ejercicio cuenta una vez.'} Registra el tiempo real de estudio al terminar la sesión.</p>`;
+    if(sesion.length) acciones(boton('sesion',`<span>Volver a la sesión</span><span>${contar(sesion)}/${sesion.length}</span>`,'regreso'));
     main.scrollTop=posicion;
     main.querySelectorAll('details').forEach(el=>el.ontoggle=()=>el.open?abiertos.add(+el.dataset.g):abiertos.delete(+el.dataset.g));
   }
@@ -249,18 +286,20 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     mostrar('ejercicio',x.p);
   }
   function atras(){
-    if(vista==='inicio') cerrar();
+    if(vista==='inicio' && sesion.length) irSesion();
+    else if(vista==='inicio'||vista==='sesion') cerrar();
     else if(vista!=='visor') inicio();
+    else if(enSesion) irSesion();
     else if(modo==='archivo') origen==='evaluacion'?evaluacion():biblioteca();
     else if(modo==='ejercicio'||modo==='tema') irTema(tema);
     else inicio();
   }
   function actualizarPie(){
-    const x=seleccionado,i=lista.indexOf(x),m=hecho(x);
+    const x=seleccionado,orden=recorrido(),i=orden.indexOf(x),m=hecho(x);
     acciones(`<button data-a="prev" aria-label="Ejercicio anterior" ${i<1?'disabled':''}>‹</button>
        <button class="marcar ${m?'':'primary'}" data-a="hecho" aria-pressed="${m}">${m?'✓ Hecho':'Marcar hecho'}</button>
-       <button data-a="sig" ${i===lista.length-1?'disabled':''}>Siguiente ›</button>`);
-    $('#ri-progreso').textContent=`${contar(tema.ex)} de ${tema.ex.length} en esta sección`;
+       <button data-a="sig" ${i===orden.length-1?'disabled':''}>Siguiente ›</button>`);
+    $('#ri-progreso').textContent=enSesion?`${contar(sesion)} de ${sesion.length} en la sesión`:`${contar(tema.ex)} de ${tema.ex.length} en esta sección`;
   }
   function centrar(ajustar=true){
     const visor=$('.papel'), img=$('.hoja img'),hoja=$('.hoja');
@@ -285,7 +324,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     const enlace=/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view/.test(url)
       ? `<a rel="noopener noreferrer" target="_blank" href="${esc(url)}">${archivo?'PDF original':'Libro completo'} ↗</a>`:'';
     main.innerHTML=`<div class="ficha">
-        ${ej?`<h2>${esc(x.nombre)}</h2><div class="linea"><small id="ri-progreso" aria-live="polite"></small>${boton('inicio','Temas')}</div>`:
+        ${ej?`<h2>${esc(x.nombre)}</h2><div class="linea"><small id="ri-progreso" aria-live="polite"></small>${enSesion?boton('sesion','Lista'):''}${boton('inicio','Temas')}</div>`:
           !plan?`<h2>${esc(archivo?.nombre || libro.titulo)}</h2>`:''}
         ${ej&&x.nota?`<small>${esc(x.nota)}</small>`:''}
         ${!ej&&!plan&&libro.rangos?`<small>Páginas disponibles · ${libro.rangos.map(([a,b])=>a+'–'+b).join(' · ')}</small>`:''}
@@ -377,6 +416,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
     if(!ok()){cerrar();return}
     const {a,tema:t,filtro:f,n}=b.dataset;
     if(vista==='inicio')posicion=main.scrollTop;
+    if(vista==='sesion')posicionSesion=main.scrollTop;
+    if(b.dataset.sesion!=null){abrir(sesion[+b.dataset.sesion]);return}
     if(b.dataset.archivo!=null){
       origen=vista;
       if(vista==='archivos') posicionMaterial=main.scrollTop;
@@ -390,9 +431,10 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
       case 'atras':atras();break;
       case 'cerrar':cerrar();break;
       case 'inicio':inicio();break;
+      case 'sesion':irSesion();break;
       case 'archivos':biblioteca();break;
       case 'evaluacion':evaluacion();break;
-      case 'seguir':abrir(foco());break;
+      case 'seguir':abrir(enSesion?pendienteSesion():foco());break;
       case 'leer':mostrar('tema',tema.start);break;
       case 'libro':mostrar('libro',libro.inicio);break;
       case 'plan':mostrar('plan',1);break;
@@ -405,8 +447,11 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir}
           if (b.isConnected) return lector.descargar(archivoDe(pagina));
         }).catch(()=>{b.textContent='Reintentar descarga'}).finally(()=>{b.disabled=false});
         break;
-      case 'prev':abrir(lista[lista.indexOf(seleccionado)-1]);break;
-      case 'sig':abrir(lista[lista.indexOf(seleccionado)+1]);break;
+      case 'prev':
+      case 'sig':{
+        const orden=recorrido();
+        abrir(orden[orden.indexOf(seleccionado)+(a==='sig'?1:-1)]);break;
+      }
       case 'pagina':mostrar(modo,pagina);break;
       case 'contexto':mostrar(modo,seleccionado.ctx);break;
       case 'sigue':mostrar(modo,seleccionado.next);break;

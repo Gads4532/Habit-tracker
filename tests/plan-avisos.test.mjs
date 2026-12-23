@@ -113,3 +113,32 @@ test('al mover, ocultar o terminar una ruta se actualiza el aviso en la misma se
   ruta.terminada = true;
   assert.deepEqual(plan(st), []);
 });
+
+test('las sesiones preparadas conservan su fecha, hora y ejercicios al moverlas', () => {
+  const st = estado(), manana = '2026-12-13';
+  const bloque = (id, d, h, cantidad) => ({ id, d, h, min: 35, ej: 15,
+    preparada: { min: 40, cantidad, titulo: 'Preparación ' + id, claves: [], mod: 1 } });
+  const ruta = { id: 'r', nombre: 'Parcial', fecha: '2026-12-19', metaTipo: 'ambas', metaEj: 50,
+    hechos: {}, turnos: { [fecha]: { horas: ['07:05'] }, [manana]: { horas: [] } },
+    plan: [bloque('ayer', '2026-12-11', '08:20', 1), bloque('a', fecha, '10:10', 5),
+      bloque('b', fecha, '11:25', 2), bloque('c', manana, '11:00', 3)] };
+  st.enfoque.estudio = { rutas: [ruta] };
+  const A = st.enfoque.agendaHoy;
+  A.items.push({ tipo: 'estudio', ref: 'a', id: 'i1', h: '09:45', horaHoy: 1, minMan: 1, min: 17 });
+  const programados = plan(st);
+  assert.deepEqual(horas(programados), [['est-a', instante('10:10')], ['est-b', instante('11:25')]]);
+  assert.match(programados[0].body, /5 ejercicios/);
+  assert.match(programados[1].body, /2 ejercicios/);
+  const resumen = plan(st, '06:00', '07:30', { manana: true })[0];
+  assert.match(resumen.body, /35 min/);
+  Object.assign(ruta.plan[1], { d: manana, h: '09:15' });
+  assert.deepEqual(plan(st).map(a => a.tag), ['est-b']);
+  const dia = 86400000;
+  const siguientes = avisos(st, 'America/Caracas', prefs, instante('06:00') + dia, instante('14:00') + dia);
+  assert.deepEqual(horas(siguientes), [['est-a', instante('09:15') + dia], ['est-c', instante('11:00') + dia]]);
+  A.ocultos = ['b'];
+  assert.deepEqual(plan(st), []);
+  A.ocultos = [];
+  ruta.hechos.b = { en: instante('07:51'), min: 42, ej: 2 };
+  assert.deepEqual(plan(st), []);
+});

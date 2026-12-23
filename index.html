@@ -1537,7 +1537,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.54.0';
+const APP_VERSION = '2.55.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -5625,6 +5625,22 @@ function jdCeleLinea(h) {
 // Contrato (estudio_spec.md): ES.estudio = { materias (≤ 20), rutas (≤ 40), cfg }. Días de la semana en Estudio con la
 // convención de JavaScript (0 = domingo … 6 = sábado), en config.porDia y en cfg.descanso.
 // ====================================================================
+// Sesiones preparadas. El objetivo, el material y las tandas se vinculan al id del bloque.
+// b.min reserva espacio en la agenda. Solo el editor de objetivos cambia preparada.min.
+function spNormal(p) {
+  if (!p || !Number.isInteger(p.min) || p.min < 1 || p.min > 720 ||
+      !Number.isInteger(p.cantidad) || p.cantidad < 1 || p.cantidad > 10000) return {};
+  const claves = [...new Set((Array.isArray(p.claves) ? p.claves : []).filter(k =>
+    typeof k === 'string' && /^[a-zA-Z0-9.]{1,24}-\d{1,5}$/.test(k)))].slice(0, 1000);
+  return { preparada: { min:p.min, cantidad:p.cantidad, claves, mod:Math.max(0, +p.mod || 0),
+    titulo:String(p.titulo || 'Práctica').slice(0, 120), curso:String(p.curso || '').slice(0,80),
+    ...(p.guia > 0 ? { guia:Math.min(claves.length, Math.round(p.guia)) } : {}) } };
+}
+function spRuta(r) { return r?.plan?.some(b => b.preparada); }
+function spClaves(p) { return p.claves.slice(0, p.cantidad); }
+function spCarga(p) {
+  return (p.guia && p.cantidad >= p.guia ? '1 guía · ' : '') + p.cantidad + (p.cantidad === 1 ? ' ejercicio' : ' ejercicios');
+}
 function estNorm(x) {
   // 2.14.1: solo fechas y horas que existen. Una fecha que se pasa del mes (2026-11-31) se guarda como el día que ya mostraba 2.14.0
   // (el 1 de diciembre); una imposible (2026-13-01, 2026-12-32, 2026-11-00) queda vacía. Horas de 00:00 a 23:59.
@@ -5652,10 +5668,10 @@ function estNorm(x) {
     for (let k = 0; k < 7; k++) { const v = pd[k]; porDia[k] = v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : Math.max(0, Math.min(480, Math.round(+v))); }
     const temas = A(r.temas).filter(t => t && typeof t === 'object').map(t => ({ id: ID(t.id), t: S(t.t, 80), peso: [1, 2, 3].includes(+t.peso) ? +t.peso : 2, hecho: !!t.hecho })).filter(t => t.t).slice(0, 30);
     const temaIds = new Set(temas.map(t => t.id));
-    const plan0 = A(r.plan).filter(b => b && typeof b === 'object').map(b => ({ id: ID(b.id, 80), d: F(b.d), h: H(b.h), min: N(b.min, 25, 1, 720), tema: typeof b.tema === 'string' && temaIds.has(b.tema) ? b.tema : '', tipo: TIPOS.includes(b.tipo) ? b.tipo : 'estudio', ej: Z(b.ej, 10000), t: S(b.t, 100), ...(b.hFija === true && H(b.h) ? { hFija: true } : {}), ...(Z(b.sn, 2000) > 0 ? { sn: Z(b.sn, 2000) } : {}) })).filter(b => b.d);   // 2.22.5 (R) · sn: el número de la sesión
+    const plan0 = A(r.plan).filter(b => b && typeof b === 'object').map(b => ({ ...spNormal(b.preparada), id: ID(b.id, 80), d: F(b.d), h: H(b.h), min: N(b.min, 25, 1, 720), tema: typeof b.tema === 'string' && temaIds.has(b.tema) ? b.tema : '', tipo: TIPOS.includes(b.tipo) ? b.tipo : 'estudio', ej: Z(b.ej, 10000), t: S(b.t, 100), ...(b.hFija === true && H(b.h) ? { hFija: true } : {}), ...(Z(b.sn, 2000) > 0 ? { sn: Z(b.sn, 2000) } : {}) })).filter(b => b.d);   // 2.22.5 (R) · sn: el número de la sesión
     // hechos: también con claves que ya no están en el plan (registro), acotados a 400 por ruta (se quedan los más recientes).
     const hIn = O(r.hechos), hk = Object.keys(hIn).filter(k => hIn[k] && typeof hIn[k] === 'object').map(k => [k.slice(0, 80), hIn[k]]).sort((a, b) => Z(b[1].en) - Z(a[1].en)).slice(0, 1600);   // 2.17.1 (D) · 1600, como el plan
-    const hechos = {}; for (const [k, v] of hk) hechos[k] = { en: Z(v.en), min: Z(v.min, 1440), ej: Z(v.ej, 10000), nota: T(v.nota, 200), ...(Z(v.mod) ? { mod: Z(v.mod) } : {}) };   // 2.21.7 (E) · mod: cuándo se cambió lo anotado
+    const hechos = {}; for (const [k, v] of hk) hechos[k] = { ...(v.cantidad != null ? { cantidad:Z(v.cantidad,10000) } : {}), en: Z(v.en), min: Z(v.min, 1440), ej: Z(v.ej, 10000), nota: T(v.nota, 200), ...(Z(v.mod) ? { mod: Z(v.mod) } : {}) };   // 2.21.7 (E) · mod: cuándo se cambió lo anotado
     // 2.17.1 (D) · deshechos = { id: ms }: el bloque se desmarcó a esa hora; un hecho anotado antes (o a la vez) no cuenta. Si el hecho es
     // posterior, la marca ya no hace falta. Como mucho 400, las más recientes.
     const deshechos = {}; for (const [k, v] of Object.entries(O(r.deshechos)).map(([k, v]) => [k.slice(0, 80), Z(v)]).filter(([k, v]) => v > 0 && !(hechos[k] && hechos[k].en > v)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 400)) { deshechos[k] = v; delete hechos[k]; }
@@ -5676,13 +5692,14 @@ function estNorm(x) {
     return { id: ID(r.id), area: S(r.area, 20) || 'estudio', materia: SID(r.materia), nombre: S(r.nombre, 80), tipo: r.tipo === 'examen' ? 'examen' : 'examen', fecha: F(r.fecha), hora: H(r.hora), examenMin: N(r.examenMin,60,1,720), lugar: S(r.lugar, 60), temas,
       config: { diasAntes: N(c.diasAntes, 14, 1, 60), minDia: N(c.minDia, cfg.minDia, 15, 480), porDia, horaPref: H(c.horaPref) || cfg.horaPref, bloqueMin: EST_BLOQUES_MIN.includes(+c.bloqueMin) ? +c.bloqueMin : cfg.bloqueMin, ejDia: N(c.ejDia, 0, 0, 200), unidadEj: SID(c.unidadEj).trim(), vispera: VISP.includes(c.vispera) ? c.vispera : cfg.vispera, repasos: typeof c.repasos === 'boolean' ? c.repasos : cfg.repasos },
       plan, hechos, deshechos, pendientes,
-      sesiones: A(r.sesiones).filter(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && F(x.d) && (Z(x.min, 1440) > 0 || Z(x.ej, 10000) > 0)).map(x => ({ id: x.id.slice(0, 40), d: F(x.d), min: Z(x.min, 1440), ej: Z(x.ej, 10000), tema: typeof x.tema === 'string' && temaIds.has(x.tema) ? x.tema : '', en: Z(x.en), mod: Z(x.mod) })).filter((x, i, L) => L.findIndex(y => y.id === x.id) === i).slice(-300),   // 2.21.7 (E) · estudio anotado aparte
+      sesiones: A(r.sesiones).filter(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && F(x.d) && (Z(x.min, 1440) > 0 || Z(x.ej, 10000) > 0 || (x.preparadaId && Z(x.cantidad,10000)>0))).map(x => ({ ...(typeof x.preparadaId === 'string' && x.preparadaId ? { preparadaId:x.preparadaId.slice(0,80), cantidad:Z(x.cantidad,10000) } : {}), id: x.id.slice(0, 40), d: F(x.d), min: Z(x.min, 1440), ej: Z(x.ej, 10000), tema: typeof x.tema === 'string' && temaIds.has(x.tema) ? x.tema : '', en: Z(x.en), mod: Z(x.mod) })).filter((x, i, L) => L.findIndex(y => y.id === x.id) === i).slice(-300),   // 2.21.7 (E) · estudio anotado aparte
       iden: SID(r.iden), obj: SID(r.obj), habito: SID(r.habito), notion, gcal,
       aviso: r.aviso && typeof r.aviso === 'object' && +r.aviso.faltan > 0 && +r.aviso.faltan <= 1440 ? { faltan: Math.round(+r.aviso.faltan) } : null,
       resultado: r.resultado && typeof r.resultado === 'object' && T(r.resultado.nota, 200) ? { nota: T(r.resultado.nota, 200), en: Z(r.resultado.en) } : null,
       creado: Z(r.creado), cambiado: Z(r.cambiado), replan: Z(r.replan), archivada: !!r.archivada,
       ...(r.meta && typeof r.meta === 'object' && !Array.isArray(r.meta) ? { meta: { min: Math.max(0, Math.min(18000, Math.round(+r.meta.min) || 0)), dias: [...new Set(A(r.meta.dias).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b), mod: Z(r.meta.mod), ...estMetaBaseN(r.meta), ...(() => { const q = {}; if (r.meta.pesos && typeof r.meta.pesos === 'object') for (let wd = 0; wd < 7; wd++) { const v = Math.round(+r.meta.pesos[wd]); if (v >= 15 && v <= 480) q[wd] = v; } return Object.keys(q).length ? { pesos: q } : {}; })() } } : {}),   // 2.21.8 (D) · meta de horas (pesos: los minutos por día de la semana de los días que se quitaron, para cuando vuelvan)
-      ...(() => { const f = estFechasN(r.fechas); return f ? { fechas: f } : {}; })(), ...(r.inicio && typeof r.inicio === 'object' && F(r.inicio.d) ? { inicio: { d: F(r.inicio.d), mod: Z(r.inicio.mod) } } : {}),   // 2.22.3 (I) · el día en que empieza ...(typeof r.fechasH === 'string' && r.fechasH ? { fechasH: r.fechasH.slice(0, 24) } : {}),   // 2.21.8 (K) · cambios por fecha y la huella del plan
+      ...(() => { const f = estFechasN(r.fechas); return f ? { fechas: f } : {}; })(), ...(r.inicio && typeof r.inicio === 'object' && F(r.inicio.d) ? { inicio: { d: F(r.inicio.d), mod: Z(r.inicio.mod) } } : {}),   // 2.22.3 (I) · el día en que empieza
+      ...(typeof r.fechasH === 'string' && r.fechasH ? { fechasH: r.fechasH.slice(0, 24) } : {}),   // 2.21.8 (K) · cambios por fecha y la huella del plan
       ...(Z(r.minEjSesionMod) || Z(r.minEjSesion) ? { minEjSesion: Z(r.minEjSesion, 10000), minEjSesionMod: Z(r.minEjSesionMod) } : {}),
       ...(['horas', 'ej', 'ambas'].includes(r.metaTipo) ? { metaTipo: r.metaTipo, metaEj: Z(r.metaEj, 100000), metaEjMod: Z(r.metaEjMod), ...(Z(r.metaHAnt, 18000) > 0 ? { metaHAnt: Z(r.metaHAnt, 18000) } : {}) } : {}),   // 2.22.6 (E) · la meta: horas, ejercicios o las dos
       ...(r.ses && typeof r.ses === 'object' && Z(r.ses.n, 2000) > 0 && EST_BLOQUES_MIN.includes(+r.ses.L) ? { ses: { n: Z(r.ses.n, 2000), L: +r.ses.L, ...(Z(r.ses.h, 18000) ? { h: Z(r.ses.h, 18000) } : {}), mod: Z(r.ses.mod), ...(r.ses.sucio === true ? { sucio: true } : {}) } } : {}),   // 2.22.5 (R) · sesiones
@@ -5704,6 +5721,18 @@ function estNorm(x) {
 // los del mismo día; un bloque que queda en menos de 10 min se quita). Un repaso, simulacro o repaso ligero hecho quita el pendiente del mismo
 // tipo y tema. Determinista: misma entrada, mismo plan, en los dos teléfonos.
 function estFusionPlan(gp, pp, hechos, hoy) {
+  // En dos dispositivos pueden haberse movido sesiones distintas. Elegir por id,
+  // sin que una replanificación antigua parta o duplique una sesión preparada.
+  if (gp.some(b=>b.preparada) || pp.some(b=>b.preparada)) {
+    const bloques = new Map(gp.map(b=>[b.id,b]));
+    for (const b of pp) {
+      const actual = bloques.get(b.id);
+      if ((b.preparada && (!actual?.preparada || b.preparada.mod > actual.preparada.mod)) ||
+          (!actual && hechos[b.id])) bloques.set(b.id,b);
+    }
+    return [...bloques.values()].filter(b=>b.preparada || hechos[b.id] || ['ligero','repaso'].includes(b.tipo))
+      .sort((a,b)=>a.d.localeCompare(b.d) || (a.h||'').localeCompare(b.h||'') || a.id.localeCompare(b.id));
+  }
   const ok = v => !!v && typeof v === 'object', ids = new Set(gp.map(b => b.id)), cmp = (x, y) => x < y ? -1 : x > y ? 1 : 0;
   const extra = pp.filter(b => typeof b.d === 'string' && b.d && ok(hechos[b.id]) && !ids.has(b.id));
   if (!extra.length) return gp;
@@ -8894,6 +8923,17 @@ const HORA12_CSS = `
   .hora12[role=group] > select:disabled { opacity:.55; cursor:default; }
 `;
 const ENFOQUE_CSS = `
+  .sp-controles {padding:0 14px 8px}
+  .sp-controles>div {display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+  .sp-controles button,.sp-lista {min-height:44px;font-size:.92rem;white-space:normal}
+  .sp-controles .meta {font-variant-numeric:tabular-nums;margin:0 0 6px}
+  .sp-controles .link {padding:4px 0}
+  .sp-fila {border-top:1px solid var(--line);padding:14px 0 6px;overflow-wrap:anywhere}
+  .sp-fila .sp-controles {padding:8px 0}
+  .sp-campos {display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}
+  .sp-campos input {width:100%;min-width:0;box-sizing:border-box;font-variant-numeric:tabular-nums}
+  .sp-lista {margin:8px 0;width:100%}
+
   button.ri-acceso{display:flex;align-items:center;gap:12px;padding:13px 15px;border:1px solid var(--line);border-radius:16px;width:100%;margin:0 0 12px;color:var(--text);background:var(--soft);text-align:left;line-height:1.35;white-space:normal}
   .ri-acceso .ri-icono{display:grid;place-items:center;flex:none;width:36px;height:36px;background:#caeeeb;color:#155655;border-radius:12px}
   .ri-acceso svg{width:21px;height:21px}.ri-acceso b,.ri-acceso small{display:block}.ri-acceso b{font-size:.98rem}
@@ -10412,10 +10452,11 @@ function finishFocus(completa) {
   bump('enfoque', mins, k); bump('interrupciones', s.ints, k); if (completa) bump('sesiones', 1, k);
   const exFin = exFocoFin(s, mins, completa);   // 2.14 (X) · una sesión de un bloque de estudio completa (o casi) lo deja hecho
   const e2a = e2aSesionFin(s, mins, completa);
-  if (mins) xpGanar(Math.min(90, mins) + (completa && !s.ints ? 20 : 0), completa && !s.ints ? 'Enfoque sin interrupciones' : 'Minutos de enfoque', '', s.tipo === 'estudio' ? { cat: 'estudio' } : undefined);   // 2.17.1 (U) · la sesión de estudio cuenta para Estudio if (s.impulsos) bump('impulsos', s.impulsos, k);
+  if (mins && !exFin?.b?.preparada) xpGanar(Math.min(90, mins) + (completa && !s.ints ? 20 : 0), completa && !s.ints ? 'Enfoque sin interrupciones' : 'Minutos de enfoque', '', s.tipo === 'estudio' ? { cat: 'estudio' } : undefined);
   ES.sesion = null; guardar();
   $('#focus').hidden = true; renderE();
   if (completa) buzz([60, 80, 60, 80, 120]);
+  if (exFin?.b?.preparada && exRegistrarPreparada(exFin.b.id, { min: mins })) return;
   const pr = ES.proyectos.find(x => x.id === s.pro);
   showSheet(`<h2>${completa ? 'Sesión completa' : 'Sesión terminada'}</h2>
     <p class="note">${fmtMin(mins)} de enfoque${s.que ? ` en «${esc(s.que)}»` : ''} · ${s.ints ? `${s.ints} ${s.ints === 1 ? 'interrupción' : 'interrupciones'}` : 'sin interrupciones'}. Hoy llevas ${fmtMin(dayOf(k).enfoque)}.</p>
@@ -11469,7 +11510,7 @@ function ini4Sheet(abrir = -1) {
   body.querySelector('[data-bw]')?.addEventListener('click', () => { leer(); guardar(); closeSheet(); irA('bienestar'); });
   body.querySelectorAll('[data-crear]').forEach(b => b.onclick = () => { leer(); guardar(); iniCrear(+b.dataset.crear); });
   body.querySelectorAll('[data-notion]').forEach(b => b.onclick = () => { leer(); guardar(); iniDesdeNotion(+b.dataset.notion); });
-  body.querySelectorAll('[data-done]').forEach(b => b.onclick = () => { leer(); const i = +b.dataset.done, ya = !!I.items[i].hecho; iniMarcar(i, !ya); iniCambio(); ini4Sheet(i); if (!ya) fbHecho({ deshacer: () => { const y = ini4Semana().items[i]; if (!y || !y.hecho) return; iniMarcar(i, false); iniCambio(); try { if ($('#sheet-body')?.querySelector(`[data-done="${i}"]`)) ini4Sheet(i); } catch {} } }); });   // 2.22.1 (P)
+  body.querySelectorAll('[data-done]').forEach(b => b.onclick = () => { leer(); const i = +b.dataset.done, ya = !!I.items[i].hecho; if (iniMarcar(i, !ya) === false) return; iniCambio(); ini4Sheet(i); if (!ya) fbHecho({ deshacer: () => { const y = ini4Semana().items[i]; if (!y || !y.hecho) return; iniMarcar(i, false); iniCambio(); try { if ($('#sheet-body')?.querySelector(`[data-done="${i}"]`)) ini4Sheet(i); } catch {} } }); });   // 2.22.1 (P)
   $('#i4-ok').onclick = () => { leer(); iniSucio = false; closeSheet(); iniCambio(); };   // 2.21.4 (I) · también la Agenda y el Inicio
   body.querySelectorAll('[data-btc-ini]').forEach(b => b.onclick = () => { leer(); guardar(); const x = I.items.find(y => y.k === b.dataset.btcIni); btcAbrir([{ tipo: 'ini', ref: b.dataset.btcIni, ...(x?.t ? { sub: x.t } : {}) }]); });   // 2.16 (C) · con su texto
 }
@@ -16679,6 +16720,7 @@ const agVivo = it => {
   if (!agVisible(it) || agEnPausa(it,ES.agendaHoy?.fecha || today())) return false;
   const f = agFuente(it);
   if (!f) return false;
+  if (it.tipo === 'estudio' && f.preparada && f.d !== (ES.agendaHoy?.fecha || today())) return false;
   if (it.tipo === 'habito') return agHabProgramado(f,today()) && !agQuitado(ES.agendaHoy,agQuitClave(it));
   if (it.tipo === 'ini') return !!f.t;
   if (it.tipo === 'tarea' && !f.hecha && f.fecha && f.fecha > (ES.agendaHoy?.fecha || today())) return false;
@@ -16907,7 +16949,13 @@ function agSync(A) {
       if (x) { t = hbParaDia(x,A.fecha).nombre; if (agActualizarBase(it,x,A.fecha)) cambio = true; }
     }
     else if (it.tipo === 'prio') { const x = ES.prioridades.items.find(y => y.id === it.ref); if (x) { t = x.t; if (!!x.hecho !== !!it.hecho) { it.hecho = !!x.hecho; cambio = true; } } }
-    else if (it.tipo === 'estudio') { const x = estudio.get(it.ref); if (x) { t = window.est.textoBloque(x); h = x.h || ''; } }   // 2.14 (X)
+    else if (it.tipo === 'estudio') {
+      const x = estudio.get(it.ref);
+      if (x) {
+        t = window.est.textoBloque(x); h = x.h || '';
+        if (x.preparada && agReflejarPreparada(it, x)) cambio = true;
+      }
+    }
     else if (it.tipo === 'plan') { const x = ES.planes.find(y => y.id === it.ref); if (x) { t = `${cap(x.titulo)}${x.con ? ' con ' + x.con : ''}`; h = x.hora || ''; } }
     else if (it.tipo === 'cons') { const x = consGet(it.ref); if (x) { t = x.t; const fh = x.h || ''; if ((it.hf ?? '') !== fh) { if ((it.h || '') === (it.hf ?? '')) h = fh; it.hf = fh; cambio = true; } if (it.minf !== x.min) { if (!it.minMan) it.min = x.min; it.minf = x.min; cambio = true; } } }   // 2.21.6 (C) · la hora de la acción, si hoy nadie la movió
     if (t && t !== it.t) { it.t = t; cambio = true; }
@@ -17033,8 +17081,10 @@ function objAvance(id, n = 1, nota = '', ref = '') {
 // ---------- Marcar hecho o deshacer, en la fuente real de cada ítem (así cuenta igual que desde Hábitos, Tareas o las iniciativas).
 function iniMarcar(i, hecho) {
   const I = ini4Semana(), x = I.items[i]; if (!x || !!x.hecho === !!hecho) return;
+  const bloque = hecho && x.k === 'estudio' ? exIniBloque(x) : null;
+  if (bloque && exRegistrarPreparada(bloque.id)) return false;
   x.hecho = hecho; bump('iniciativas', hecho ? 1 : -1); bump('ini4', hecho ? 1 : -1);
-  if (hecho && x.k === 'estudio') exIniHecha(x);   // 2.14 (X) · la iniciativa de estudio hecha marca su bloque de hoy
+  if (bloque) { try { window.est.marcar(bloque.id, true); } catch {} }
   if (x.k === 'social') bump('ini_social', hecho ? 1 : -1); if (x.k === 'espiritual') bump('ini_esp', hecho ? 1 : -1);
   const ref = `ini:${x.k}:${today()}`;
   if (hecho) {
@@ -17068,7 +17118,7 @@ function agMarcar(it, hecho = !agHecho(it), extra = {}) {
   if (hecho && agRopaPedir(it, () => agMarcar(agPorId(it.id) || it, true, extra))) return;
   if (it && it.tipo === 'bt' && btAgMarcar(it, hecho)) return;   // 2.16 (B) · con algo dentro, la casilla abre la ficha del bloque
   const f = agFuente(it);
-  if (it.tipo === 'estudio') { exAgMarcar(it, hecho, extra); guardar(); renderE(); renderAg(); agCompleta(); return; }
+  if (it.tipo === 'estudio') { if (hecho && exRegistrarPreparada(it.ref)) return; exAgMarcar(it, hecho, extra); guardar(); renderE(); renderAg(); agCompleta(); return; }
   if (it.tipo === 'cons') { consMarcar(it, hecho); guardar(); renderE(); renderAg(); agCompleta(); return; }   // 2.21.6 (C)   // 2.14 (X) · 10 XP una vez; nada se resta
   if (it.tipo === 'habito') { if (!f) return; if (hecho) complete(f, 'full'); else setMark(f, ''); }
   else if (it.tipo === 'tarea') { if (!f) return; if (it.obj && !f.obj) f.obj = it.obj; if (hecho) completeTask(f); else uncompleteTask(f); save(); if (view === 'tareas') renderTareas(); gAuto(); }
@@ -17118,7 +17168,38 @@ function agQuitar(it) {
   if (it.tipo === 'ini') { const x = agFuente(it); if (x && !x.hecho) { x.t = ''; x.hora = ''; x.exito = ''; } }
   guardar(); renderE(); renderAg();
 }
+// Una sesión preparada conserva su id al moverla. La fila refleja el bloque,
+// incluso si quedó una hora o una duración manual de un plan anterior.
+function agReflejarPreparada(it, b) {
+  const h = b.h || '', min = b.min, hecho = !!b.hecho;
+  const cambio = it.h !== h || it.min !== min || it.hecho !== hecho || it.horaHoy || it.minMan || it.ha;
+  if (cambio) {
+    Object.assign(it, {h, min, hecho});
+    delete it.horaHoy; delete it.minMan; delete it.ha;
+  }
+  return !!cambio;
+}
+// false deja actuar al editor habitual. null indica que el cambio fue rechazado.
+function agEditarPreparada(it, dia, hora, min) {
+  if (it.tipo !== 'estudio') return false;
+  const b = agFuente(it);
+  if (!b?.preparada) return false;
+  if (b.d !== dia || b.hecho) { agReflejarPreparada(it,b); return null; }
+  const h = hora === (b.h || '') ? undefined : hora;
+  const m = min === b.min ? undefined : min;
+  const nueva = h === undefined && m === undefined ? b : window.est.moverBloque(it.ref, dia, h, m);
+  agReflejarPreparada(it, nueva || b);
+  if (!nueva) { toast('Revisa el horario de la sesión de estudio.'); return null; }
+  return true;
+}
+function agRestaurarPreparada(antes, destino) {
+  const b = window.est.bloque(antes.id);
+  if (!b?.preparada || b.hecho || b.d !== destino) return;
+  const h = b.h === antes.h ? undefined : antes.h || '';
+  window.est.moverBloque(b.id, antes.d, h, b.min === antes.min ? undefined : antes.min, {deshacer:true});
+}
 function agAsignarDuracion(it, min, dia) {
+  if (agEditarPreparada(it,dia,undefined,min) !== false) return;
   it.min = min; it.minMan = 1;
   const f = agFuente(it);
   if (it.tipo === 'tarea' && f) { f.min = min; f.mod = Date.now(); }
@@ -17132,6 +17213,7 @@ function agAsignarDuracion(it, min, dia) {
   }
 }
 function agAsignarHora(it, hora, dia) {
+  if (agEditarPreparada(it,dia,hora) !== false) return;
   it.h = hora;
   delete it.ha;
   const fuente = agFuente(it);
@@ -17155,6 +17237,8 @@ function agAsignarHora(it, hora, dia) {
 function agAplicarHoraFutura(it, hora, min, dia) {
   if (!it || dia <= today() || dia > agpMax() || !planDia(dia)?.items.includes(it) ||
       !Number.isInteger(min) || min < 1 || min > 720 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) return false;
+  const preparada = agEditarPreparada(it,dia,hora,min);
+  if (preparada !== false) return !!preparada;
   // Cambiar solo el final de un paso encadenado conserva su inicio relativo.
   if (it.tipo !== 'habito' || it.h !== hora) {
     it.horaHoy = 1;
@@ -17713,7 +17797,7 @@ function orgGuardar() {
     const k=orgKeyDe(it,M), min=org.duraciones?.[k];
     const anterior=baseItems.find(x=>orgKeyDe(x,M)===k);
     if (min) agAsignarDuracion(it,min,D);
-    else if (anterior?.minMan) { it.min=anterior.min; it.minMan=1; }
+    else if (anterior?.minMan && !(it.tipo === 'estudio' && agFuente(it)?.preparada)) { it.min=anterior.min; it.minMan=1; }
   }
   rutinaDiaAplicar({ fecha: D, items });
   orgRangosGuardar(items);   // 2.17 (O) · rango 1, 2, 3… y si la hora la repartió la app
@@ -19207,6 +19291,7 @@ function agHorarioFila(it, nombre = agTituloEst(it), tramo = null) {
     <button class="link" type="button" data-mover-franja>Mover</button>${editar}<button class="primary" type="submit" hidden>Guardar</button><button class="link" type="reset" hidden>Cancelar</button></form>`;
 }
 function agCambiarHorario(it, hora, min) {
+  if (agEditarPreparada(it,today(),hora,min) !== false) return;
   if (min !== agMinDe(it)) agAsignarDuracion(it, min, today());
   if (it.h !== hora) {
     if (it.tipo === 'habito') { it.horaHoy = 1; delete it.cad; }
@@ -19619,6 +19704,8 @@ function acEnlazarGuardado(form,propuesta,enLista = false) {
       const it = actuales.get(clave(orden[i]));
       if (!it || fijo(it) || (it.h || '') !== (orden[i].sugerida ? '' : inicial[i]) || agMinDe(it) !== duraciones[i])
         return error('La agenda cambió. Vuelve a abrir el panel para ver las horas actuales.');
+      if (it.tipo === 'estudio' && agFuente(it)?.preparada && toMin(hora) + min > 1440)
+        return error('La sesión de estudio debe terminar como máximo a medianoche.');
       cambios.push([it, hora, min]);
     }
     const nuevas = [];
@@ -20047,17 +20134,19 @@ function agEstudioHtml(d, items) {
     const descanso = partes[i-1]?.descanso;
     const intermedio = descanso ? `<div class="ae-pausa"><span>Descanso · ${fmtMin(descanso.min)}</span>
       <span>${esc(descanso.horario)}</span></div>` : '';
+    const b = r.plan.find(x=>x.id===it.ref);
     const registro = r.hechos[it.ref], duracion = textoIntervalo(it.h, min) || 'Sin hora';
-    const carga = [fmtMin(min),j.carga].filter(Boolean).join(' · ');
+    const carga = [b?.preparada && b.preparada.min!==min ? 'Objetivo de '+fmtMin(b.preparada.min) : fmtMin(min),j.carga].filter(Boolean).join(' · ');
     return intermedio + `<button type="button" class="ae-sesion" data-ae-ruta="${esc(r.id)}">
       ${medallaInsignia(info.variante,info.ganada,true)}
       <span class="ae-info">
         <span class="ae-linea"><strong>${esc(info.nombre)}</strong><span>Sesión ${j.numero}/${j.total}</span></span>
         <span class="ae-horas">${esc(duracion)}</span>
+        ${b?.preparada ? `<strong>${esc(b.preparada.titulo)}</strong>` : ''}
         <span class="ae-carga">${esc(carga)}</span>
-        ${registro ? `<span class="ae-anotado">Registrado · ${esc(fmtMin(registro.min))} · ${esc(euEjT(registro.ej || 0,r))}</span>` : ''}
+        ${registro && !b?.preparada ? `<span class="ae-anotado">Registrado · ${esc(fmtMin(registro.min))} · ${esc(euEjT(registro.ej || 0,r))}</span>` : ''}
         <span class="ae-meta">${info.ganada ? 'Medalla conseguida' : 'Medalla'} · ${esc(progreso)}</span>
-      </span></button>${riAcceso(r.id)}`;
+      </span></button>${spControles(r,b)}${riAcceso(r.id,it.ref)}`;
   }).join('');
   return `<section class="ae-plan" aria-label="Sesiones de estudio">
     <div class="ae-linea ae-cab"><strong>Estudio</strong><span>${partes.length} ${partes.length === 1 ? 'sesión' : 'sesiones'} · ${esc(fmtMin(partes.reduce((n,x)=>n+x.min,0)))}</span></div>
@@ -20519,9 +20608,20 @@ function agdRender(d) {
   agW.querySelector('[data-hora-habito]')?.addEventListener('click', () => agHoraHabito(d));
   agW.querySelector('.ag-editar-horas')?.addEventListener('click', () => propuesta ? acRevisar(d) : agPanelHoras(d, agmFilas(d)));
   agW.querySelectorAll('[data-agc-vista]').forEach(b => b.onclick = () => { const v = b.dataset.agcVista; if (v === agcVista()) return; agcVistaPoner(v); agcScroll.agp = null; renderAg(); });   // «Lista | Calendario», el mismo de hoy
-  const S = agW.querySelector('.agc'); if (S) { agcWire(S, agdCfg); agmCalWire(S, d); }   // el calendario, sin nada que mover
+  const S = agW.querySelector('.agc'); if (S) { agcWire(S, agdCfg(d,propuesta)); agmCalWire(S, d); }
 }
-const agdCfg = { mover() { agmCfgAviso(); }, durar() { agmCfgAviso(); }, repintar() { renderAg(); } };
+function agdCfg(d, propuesta) {
+  const ajustar = (id,h,min) => {
+    const fila = propuesta?.vista[/^propuesta:(\d+)$/.exec(id)?.[1]];
+    const ref = fila?.tipo === 'estudio' ? fila.ref : /^cdx:estudio:(.+)$/.exec(id)?.[1];
+    const b = ref && window.est?.bloque(ref);
+    if (d <= today() || agdVer() !== d || !b?.preparada || b.hecho || b.d !== d) return agmCfgAviso();
+    const nuevo = window.est.moverBloque(ref,d,h,min);
+    if (!nuevo) return toast('Revisa el horario de la sesión de estudio.');
+    agAviso(textoIntervalo(nuevo.h,nuevo.min) || fmtMin(nuevo.min), () => { agRestaurarPreparada(b,d); renderAg(); });
+  };
+  return { mover:(id,h) => ajustar(id,h), durar:(id,min) => ajustar(id,undefined,min), repintar:() => renderAg() };
+}
 function agdWire(R) {
   R.querySelectorAll('[data-agd-fecha]').forEach(b => b.onclick = () => {
     const d = b.dataset.agdFecha;
@@ -20673,9 +20773,20 @@ function agmItems(d, L) {
 function agmFutItems(S) {
   const P = planDia(S), out = [], ya = new Set(), T = HT().tareas?.items || [];
   const bloques = window.est?.bloquesDe?.(S, true) || [];
-  const visibles = new Set(bloques.map(b => b.id));
+  const visibles = new Map(bloques.map(b => [b.id,b]));
   for (const it of agVisibles(P && Array.isArray(P.items) ? P.items : [])) {
     if (!it || typeof it !== 'object' || !String(it.t || '').trim()) continue;
+    if (it.tipo === 'estudio') {
+      const b = visibles.get(it.ref);
+      if (b?.preparada) {
+        if (b.d !== S || ya.has('estudio:' + b.id) || agQuitado(P, agQuitClave(it)) || P.ocultos?.includes(b.id)) continue;
+        const fila = { ...it, t: window.est.textoBloque(b) || it.t };
+        agReflejarPreparada(fila,b);
+        out.push(fila); ya.add('estudio:' + b.id);
+        continue;
+      }
+      if (!b && agFuente(it)?.preparada) continue;
+    }
     if (agJornada(it) && !visibles.has(it.ref)) continue;
     if (it.tipo === 'habito' && (!agHabProgramado(agFuente(it),S) || agQuitado(P,agQuitClave(it)))) continue;
     if (it.tipo === 'tarea') {
@@ -20710,7 +20821,13 @@ function agmFutItems(S) {
   rutinaDiaAplicar({ fecha: S, items: out });
   for (const x of T) if (x && !x.hecha && x.fecha === S && !ya.has('tarea:' + x.id) && !(x.est && typeof x.est === 'object' && x.est.examen)) { out.push({ tipo: 'tarea', ref: x.id, t: x.titulo, h: x.hora || '', min: +x.min || AG_MIN.tarea, hecho: false, _v: 'tarea' }); ya.add('tarea:' + x.id); }
   try { const oc = new Set(Array.isArray(P?.ocultos) ? P.ocultos : []);
-    for (const b of bloques) if (b && b.id && !b.hecho && !ya.has('estudio:' + b.id) && !oc.has(b.id)) { let t = ''; try { t = window.est.textoBloque(b) || ''; } catch {} out.push({ tipo: 'estudio', ref: b.id, t: t || b.rutaNombre || 'Estudio', h: b.h || '', min: +b.min || AG_MIN.ini, hecho: false, _v: 'estudio' }); ya.add('estudio:' + b.id); } } catch {}
+    for (const b of bloques) if (b && b.id && !b.hecho && !ya.has('estudio:' + b.id) && !oc.has(b.id)) {
+      if (b.preparada && (b.d !== S || agQuitado(P,'estudio:' + b.id))) continue;
+      let t = ''; try { t = window.est.textoBloque(b) || ''; } catch {}
+      out.push({ tipo: 'estudio', ref: b.id, t: t || b.rutaNombre || 'Estudio', h: b.h || '', min: +b.min || AG_MIN.ini, hecho: false, _v: 'estudio' });
+      ya.add('estudio:' + b.id);
+    }
+  } catch {}
   return out.filter(it=>!agEnPausa(it,S));
 }
 function agmHechoFut(it) {
@@ -20771,6 +20888,11 @@ function agmMoverUna(S, it, D) {
     if (!pb) return { no: '' };
     if (r.fecha && D >= r.fecha) return { no: 'El día va de hoy a la víspera del examen.' };
     const d0 = pb.d, h0 = pb.h || '', hf0 = !!pb.hFija;
+    if (b.preparada) {
+      if (b.hecho || b.d !== S || E.moverBloque(it.ref, D, undefined)?.d !== D) return { no: 'Revisa la fecha de esta sesión.' };
+      agmSacarDe(S,it,D);
+      return { t:tt, tarea, rev:() => agRestaurarPreparada(b,D) };
+    }
     E.moverBloque(it.ref, D, hora);
     if (d0 === t) { const A = agenda(); A.ocultos = [...new Set([...(Array.isArray(A.ocultos) ? A.ocultos : []), it.ref])]; }   // si estaba hoy, sale de hoy (como agMover)
     rev = () => { const r2 = E.ruta(r.id), b2 = r2 && Array.isArray(r2.plan) ? r2.plan.find(p => p && p.id === it.ref) : null; if (!b2) return; b2.d = d0; b2.h = h0; if (hf0) b2.hFija = true; else delete b2.hFija; r2.cambiado = Date.now(); };
@@ -20913,11 +21035,17 @@ function agmTMedio(it, i, d) { return agmMovible(it, d) ? '</span>' : '</div>'; 
 function agmTCierra(it, i, d) { return agmMovible(it, d) ? '</button>' : '</span>'; }
 function agmPistaHtml(L, d, cal = false) { return (L || []).some(it => agmMovible(it, d)) ? `<p class="agm-pista">${cal ? 'Toca un bloque para moverlo a otro día.' : 'Toca una fila para moverla a otro día.'}</p>` : ''; }
 // «Calendario» de un día que no es hoy (cdAgOtroE: ids 'cdo:N'): qué fila de agmFilas es cada bloque, si se puede mover.
+function agPreparadaFutura(it,d) {
+  return d > today() && it.tipo === 'estudio' && !!agFuente(it)?.preparada;
+}
 function agmCalIdx(d, id) {
   try {
+    if (d > today() && id?.startsWith('cdx:estudio:')) {
+      return agmFilas(d).findIndex(it => it.ref === id.slice('cdx:estudio:'.length) && agPreparadaFutura(it,d) && agmMovible(it,d));
+    }
     if (!/^cdo:\d+$/.test(id || '')) return -1;
     const raw = d < today() ? ES.agendaHist?.[d] || [] : (planDia(d)?.items || []);
-    const src = agVisibles(raw,d).filter(it => it && it.t && it.tipo !== 'habito')[+id.slice(4)]; if (!src) return -1;
+    const src = agVisibles(raw,d).filter(it => it && it.t && it.tipo !== 'habito' && !agPreparadaFutura(it,d))[+id.slice(4)]; if (!src) return -1;
     const L = agmFilas(d), i = L.findIndex(r => r && r.tipo === src.tipo && (r.tipo === 'libre' ? (src.id ? r.id === src.id : contNorm(r.t) === contNorm(src.t)) : String(r.ref) === String(src.ref)));
     return i >= 0 && agmMovible(L[i], d) ? i : -1;
   } catch { return -1; }
@@ -20986,15 +21114,16 @@ function agmFuturoHtml(d, propuesta, base) {
     if (propuesta) {
       E = L.map((it,i) => {
         const metas = agMetas(it);
+        const editable = !propuesta.fijo(it) && agPreparadaFutura(it,d);
         return {id:'propuesta:'+i, t:agTituloEst(it,d), h:it.h || '', min:agMinDe(it),
           tk:agColorTipo(it), etq:[agCategoriaTexto(it),...metas.map(x=>x.nombre)].join(' · '),
-          meta:!!metas.length, open:!propuesta.fijo(it), chk:false, lock:true, rs:false, pill:''};
+          meta:!!metas.length, open:!propuesta.fijo(it), chk:false, lock:!editable, rs:editable, pill:''};
       });
     } else {
       try { const R = cdArmar(d); E = R.E; hijo = R.hijo; } catch (e) { try { E = cdAgOtroE(d); } catch {} }
-      E = agmCalE(d, E.map(e => ({ ...e, open: false, chk: false, lock: true, rs: false, pill: '' })));
+      E = agmCalE(d, E.map(e => e.cx?.own === 'est' && e.rs ? e : { ...e, open: false, chk: false, lock: true, rs: false, pill: '' }));
     }
-    const rutas = propuesta ? '' : L.map((it, i) => agJornada(it) ? fila(it, i) : '').join('');
+    const rutas = propuesta ? '' : L.map((it, i) => agJornada(it) && !agPreparadaFutura(it,d) ? fila(it, i) : '').join('');
     E = E.filter(e => !e.jornada);
     cuerpo = (rutas ? `<div class="rows agd-rows" role="list">${rutas}</div>` : '') +
       (E.length ? agcHtml(E, hijo, { ctx: 'agp', ahora: null, pie: false }) : '');
@@ -21405,12 +21534,14 @@ function contParaHoyCore(x) {
     const E = window.est, r = E?.ruta?.(E.bloque(x.ref)?.ruta), b = r && Array.isArray(r.plan) ? r.plan.find(p => p && p.id === x.ref) : null; if (!b) return;
     if (r.fecha && r.fecha <= today()) { toast('Su examen es hoy: la ruta ya no tiene más días.'); return; }
     const d0 = b.d, h0 = b.h || '', hf0 = !!b.hFija;
-    E.moverBloque(x.ref, today(), '');
+    if (b.preparada && r.hechos?.[x.ref]) return;
+    const movido = E.moverBloque(x.ref, today(), b.preparada ? undefined : '');
+    if (b.preparada && movido?.d !== today()) return;
     A.ocultos = (Array.isArray(A.ocultos) ? A.ocultos : []).filter(z => z !== x.ref); agQuitMarcar(A, 'estudio:' + x.ref, false);
     agenda();
     und = () => { const r2 = E.ruta(r.id), b2 = r2 && r2.plan.find(p => p && p.id === x.ref); if (!b2 || (r2.hechos || {})[x.ref]) return;
-      if (minutos) b2.min = minAntes;
-    b2.d = d0; b2.h = h0; if (hf0) b2.hFija = true; else delete b2.hFija; r2.cambiado = Date.now();
+      if (b2.preparada) agRestaurarPreparada({id:x.ref, d:d0, h:h0, min:b2.min}, today());
+      else { b2.d = d0; b2.h = h0; if (hf0) b2.hFija = true; else delete b2.hFija; r2.cambiado = Date.now(); }
       const A2 = agenda(), y = A2.items.find(i => i && i.tipo === 'estudio' && i.ref === x.ref); if (y) { A2.items = A2.items.filter(i => i !== y); forget(y.id); } };
   } else if (x.src === 'ini') {
     const R = ivPoner(x.k, { t: x.t, exito: EXITO_DEF[x.k], min: x.min, h: '', por: '', paso: '', iden: x.iden || '', src: 'cont' }); if (!R) return;
@@ -21791,6 +21922,7 @@ function agFocoHecho(it) {
 // Marcar (o desmarcar) por el camino de siempre (agMarcar) y ofrecer «Deshacer» en el aviso.
 function agMarcarAviso(it, hecho) {
   const antes = agHecho(it); if (hecho === undefined) hecho = !antes;
+  if (hecho && it.tipo === 'estudio' && exRegistrarPreparada(it.ref)) return;
   if (hecho && agRopaPedir(it, () => agMarcarAviso(agPorId(it.id) || it, true))) return;
   const conMeta = it.tipo === 'habito' && hbMt(agFuente(it));
   if (hecho && !antes && !conMeta) agSalePoner(it.id);
@@ -21937,6 +22069,16 @@ function agMover(it0, destino = 'manana', minutos) {
     const antes = it.h || '', cad = !!it.cad, prevN = cad ? agTrasTxt(agCadenaMapa(A).get(it.id)) : '';
     if (h && cad) { delete it.cad; delete it.suelto; it.horaHoy = 1; }   // solo hoy, a esa hora: el hábito sigue «después de» el suyo (lo eligió la persona)
     const minAntes = agMinDe(it), manual = it.minMan;
+    const preparada = agEditarPreparada(it,today(),destino,minutos);
+    if (preparada === null) return false;
+    if (preparada) {
+      guardar(); renderE(); renderAg();
+      agAviso(`Pasa a las ${fmtHora(destino)}.`, () => {
+        const x = agPorId(it.id);
+        if (x && agEditarPreparada(x,today(),antes,minAntes)) { guardar(); renderE(); renderAg(); }
+      });
+      return true;
+    }
     if (minutos && minutos !== minAntes) agAsignarDuracion(it, minutos, today());
     agPonerHora(it, destino);
     agAviso(cad && prevN ? `Hoy, a las ${fmtHora(destino)}. Mañana vuelve después de «${prevN}».` : `Pasa a las ${fmtHora(destino)}.`, () => { const x = agPorId(it.id); if (!x) return; if (cad) { delete x.horaHoy; x.cad = 1; } if (minutos && minutos !== minAntes) { agAsignarDuracion(x,minAntes,today()); if (!manual) delete x.minMan; } agPonerHora(x, antes); });
@@ -21966,9 +22108,15 @@ function agMover(it0, destino = 'manana', minutos) {
   } else if (it.tipo === 'plan') {
     if (!f) return false; const fa = f.fecha; f.fecha = D; rev = () => { f.fecha = fa; };
   } else if (it.tipo === 'estudio') {
-    const ha = it.h || ''; try { window.est?.moverBloque?.(it.ref, D, ''); } catch (e) { console.warn('Mover el bloque', e); }
-    A.ocultos = [...new Set([...(A.ocultos || []), it.ref])];
-    rev = () => { try { window.est?.moverBloque?.(it.ref, today(), ha); } catch {} };
+    if (f?.preparada) {
+      if (f.d !== today() || (f.examen && D >= f.examen)) { toast('Elige un día antes del examen.'); return false; }
+      if (window.est.moverBloque(it.ref, D, undefined)?.d !== D) return false;
+      rev = () => agRestaurarPreparada(f,D);
+    } else {
+      const ha = it.h || ''; try { window.est?.moverBloque?.(it.ref, D, ''); } catch (e) { console.warn('Mover el bloque', e); }
+      A.ocultos = [...new Set([...(A.ocultos || []), it.ref])];
+      rev = () => { try { window.est?.moverBloque?.(it.ref, today(), ha); } catch {} };
+    }
   } else if (it.tipo === 'ini') {
     const P = agPlanDe(D), x = f || {};
     if (!P.ini[it.ref] && x.t) { P.ini[it.ref] = { t: x.t, exito: x.exito || EXITO_DEF[it.ref] || '', h: it.ha ? '' : (x.hora || ''), min: x.min || AG_MIN.ini, por: x.por || '', paso: x.paso || '', obj: x.obj || '', iden: x.iden || '', est: x.est || '' }; copia(); }
@@ -26549,14 +26697,84 @@ const estRutaDeBloque = (id, todas = false) => (typeof id === 'string' && estTod
 // Desde qué día repartió la última replanificación (de noche, desde mañana): lo anterior ya está repartido y no cuenta como «sin hacer».
 const estReplanDesde = r => { if (!(+r.replan > 0)) return ''; const d = new Date(+r.replan), k = dayKey(d); return d.getHours() >= 20 ? estDia(k, 1) : k; };
 // Un bloque pasado sin hacer que la última replanificación ya repartió: queda como registro (calendario, lista del plan) pero no cuenta en el progreso.
-const estRepartido = (r, b) => !!(r && b && r.hechos && !r.hechos[b.id] && b.d < today() && b.d < estReplanDesde(r));
+const estRepartido = (r, b) => !!(r && b && !b.preparada && r.hechos && !r.hechos[b.id] && b.d < today() && b.d < estReplanDesde(r));
 
 // ---------- Bloques enriquecidos y textos.
+function spAvance(r,b) {
+  const p = b.preparada, marcas = ES.revisionEstudio?.[p.curso]?.hechos || {};
+  const marcados = spClaves(p).filter(k => marcas[k]?.d).length;
+  const tandas = (r.sesiones || []).filter(x => x.preparadaId === b.id);
+  if (r.hechos[b.id]) tandas.push(r.hechos[b.id]);
+  const min = tandas.reduce((s,x) => s + x.min,0);
+  const aMano = tandas.reduce((s,x) => s + (x.cantidad ?? (p.guia ? x.ej * p.guia : x.ej)),0);
+  return { min, aMano, marcados, n:Math.max(aMano, marcados) };
+}
+// Cada tanda conserva el día real. Al reprogramar, solo queda por exigir el tiempo restante.
+function spPlanMin(r) {
+  const dias = {};
+  const sumar = (d,m) => { dias[d] = (dias[d] || 0) + m; };
+  for (const b of r.plan) {
+    let falta = b.preparada?.min ?? b.min;
+    for (const x of r.sesiones || []) if (x.preparadaId === b.id && x.min) {
+      const m = Math.min(falta,x.min);
+      sumar(x.d,m); falta -= m;
+    }
+    const en = r.hechos[b.id]?.en;
+    sumar(en ? dayKey(new Date(en)) : b.d,falta);
+  }
+  return dias;
+}
+function spSincronizarPlan(r, mod) {
+  const metas = spPlanMin(r);
+  const fechas = new Set([...Object.keys(r.turnos || {}), ...Object.keys(r.meta?.base || {}), ...Object.keys(metas), ...r.plan.map(b=>b.d)]);
+  r.turnos ||= {};
+  for (const d of fechas) {
+    const horas = r.plan.filter(b=>b.d===d && estSesTipo(b)).map(b=>b.h).sort();
+    if (JSON.stringify(r.turnos[d]?.horas) !== JSON.stringify(horas)) r.turnos[d] = { horas, mod };
+    if (r.meta?.base) r.meta.base[d] = metas[d] || 0;
+  }
+  if (r.meta?.base) r.meta.mod = mod;
+  if (r.fechas) r.fechasH = estFechasHash(r);
+}
+function spGuardar(r,b,d,h,reserva,objetivo,deshacer = false) {
+  d = estF(d); h = estH(h);
+  if (!d || (!deshacer && d < today() && d !== b.d) || d >= r.fecha || !h ||
+      r.hechos[b.id] || r.archivada || r.terminada) return null;
+  const m = Math.round(+reserva || b.min), p = b.preparada;
+  if (!Number.isInteger(m) || m < 1 || m > 720 || estMinutos(h) + m > 1440) return null;
+  const meta = objetivo ? spNormal({...p,...objetivo}).preparada : p;
+  if (!meta) return null;
+  const origen = b.d, mod = Math.max(Date.now(),p.mod+1,(+r.cambiado || 0)+1);
+  Object.assign(b,{d,h,min:m,hFija:true,preparada:{...meta,mod}});
+  if (objetivo) b.ej = p.guia ? +(meta.cantidad >= p.guia) : meta.cantidad;
+  // Descartar las excepciones horarias antiguas de esta fila, sin tocar las demás.
+  for (const dia of new Set([origen,d])) {
+    if (r.sesFuera?.[dia]) r.sesFuera[dia] = r.sesFuera[dia].filter(id => id !== b.id);
+    for (const a of [ES.agendaHoy,ES.agendaPlan,ES.agendaPlanes?.[dia]]) {
+      if (!a || (a.fecha && a.fecha !== dia)) continue;
+      if (a.quit?.['estudio:'+b.id] > 0) agQuitMarcar(a,'estudio:'+b.id,false);
+      if (Array.isArray(a.ocultos)) a.ocultos = a.ocultos.filter(k=>k!==b.id);
+      if (!Array.isArray(a.items)) continue;
+      a.items = a.items.filter(it => {
+        if (it.tipo !== 'estudio' || it.ref !== b.id) return true;
+        if (dia !== d) return false;
+        delete it.minMan; delete it.horaHoy;
+        it.h = h; it.min = m; return true;
+      });
+    }
+  }
+  estOrdenarPlan(r); estSesRenum(r); r.cambiado = mod;
+  spSincronizarPlan(r,mod); estSesC?.delete(r); guardar();
+  const eb = estEnriquecer(r,b); estAvisar('bloque',eb,null); return eb;
+}
+
+
 function estEnriquecer(r, b) {
   const m = estMateria(r.materia), hi = r.hechos[b.id] || null;
   return { ...b, ruta: r.id, rutaNombre: r.nombre, materia: m ? m.nombre : '', color: m ? m.color : '', iden: r.iden || (m && m.iden) || '', habito: r.habito || (m && m.habito) || '', examen: r.fecha, hecho: !!hi, hechoInfo: hi ? { ...hi } : null, ...(() => { if (hi) return {}; try { return estEjOn(r) || r.minEjSesion ? { ej: estEjSug(r, b), ejPlan: b.ej, ejSug: true } : {}; } catch { return {}; } })() };   // 2.22.6 (E) · con meta de ejercicios, los sugeridos
 }
 function estJornadas(r) {
+  if (spRuta(r)) return r.plan.filter(estSesTipo).sort(estSesCron);
   const fuera = estSesFueraSet(r);
   const sesiones = r.plan.filter(b => estSesTipo(b) && (r.hechos[b.id] || (!fuera.has(b.id) && !estRepartido(r, b))));
   return sesiones.every(b => +b.sn > 0)
@@ -26565,12 +26783,16 @@ function estJornadas(r) {
 }
 function estJornadaPermitida(id) {
   const r = estRutaDeBloque(id, true);
-  if (!r || r.hechos[id] || !estSesTipo(r.plan.find(b => b.id === id))) return true;
+  if (!r || spRuta(r) || r.hechos[id] || !estSesTipo(r.plan.find(b => b.id === id))) return true;
   if (estJornadas(r).find(b => !r.hechos[b.id])?.id === id) return true;
   toast('Completa primero la jornada pendiente de esta ruta.');
   return false;
 }
 function estTurnoDia(r, fecha, sesiones = estJornadas(r)) {
+  if (spRuta(r)) {
+    const turno = sesiones.filter(b=>b.d === fecha);
+    return { hechas:turno.filter(b=>r.hechos[b.id]), cantidad:turno.length, plan:turno.length ? {horas:turno.map(b=>b.h)} : null };
+  }
   const hechas = sesiones.filter(b => r.hechos[b.id]?.en && dayKey(new Date(r.hechos[b.id].en)) === fecha);
   const plan = r.turnos?.[fecha];
   const cantidad = plan ? plan.horas.length : Math.max(1, sesiones.filter(b => b.d === fecha).length);
@@ -26584,13 +26806,13 @@ function estJornadaInfo(id, fecha = today()) {
   if (i < 0) return null;
   // La agenda futura reutiliza el primer bloque pendiente. Para mostrar la jornada
   // y la cantidad previstas usamos el bloque de la fecha, sin cambiar su referencia.
-  if (fecha > today() && sesiones[i].d !== fecha) {
+  if (!spRuta(r) && fecha > today() && sesiones[i].d !== fecha) {
     const indice = sesiones.findIndex(b => b.d === fecha && !r.hechos[b.id]);
     if (indice >= 0) i = indice;
   }
   const b = sesiones[i], registro = r.hechos[b.id];
-  const objetivo = estEjSug(r, b) || r.config?.ejDia || 0;
-  const carga = registro && (objetivo || registro.ej)
+  const objetivo = b.preparada ? b.ej : estEjSug(r, b) || r.config?.ejDia || 0;
+  const carga = b.preparada ? spCarga(b.preparada) : registro && (objetivo || registro.ej)
     ? (objetivo && registro.ej < objetivo ? registro.ej + ' de ' + euEjT(objetivo, r) : euEjT(registro.ej || 0, r))
     : objetivo ? euEjT(objetivo, r) : '';
   const hechas = sesiones.filter(b => r.hechos[b.id]).length;
@@ -26611,6 +26833,10 @@ function estBloquesDe(fecha = today(), agendaFutura = false) {
   const out = [];
   const hoy = today();
   for (const r of estRutas()) {
+    if (spRuta(r)) {
+      for (const b of r.plan) if (b.d === fecha) out.push(estEnriquecer(r,b));
+      continue;
+    }
     const actual = (fecha === hoy || (agendaFutura && fecha > hoy)) && !r.terminada && r.fecha >= fecha;
     for (const b of r.plan) {
       if (b.d === fecha && (!actual || !estSesTipo(b))) out.push(estEnriquecer(r, b));
@@ -26626,6 +26852,7 @@ function estBloquesDe(fecha = today(), agendaFutura = false) {
   }
   // Un intervalo elegido para una fecha no mueve la jornada original ni los turnos de otras fechas.
   for (const b of out) {
+    if (b.preparada) continue;
     const fila = filaDuracionDia('estudio', b.id, fecha);
     if (fila?.horaHoy) b.h = fila.h;
     if (fila?.minMan) b.min = fila.min;
@@ -26637,6 +26864,7 @@ function estTexto(b, incluirMateria = true) {
   if (!b || typeof b !== 'object') return '';
   const r = typeof b.ruta === 'string' ? estRuta(b.ruta) : estRutaDeBloque(b.id, true);
   const mat = typeof b.materia === 'string' && b.materia ? b.materia : r ? estMatNombre(r) : '';
+  if (b.preparada) return [incluirMateria && mat,b.preparada.titulo].filter(Boolean).join(' · ');
   const tema = r && b.tema ? r.temas.find(t => t.id === b.tema) : null, tt = tema ? tema.t : String(b.t || '').replace(/^(Ejercicios|Repaso): /, '');
   const cuerpo = b.tipo === 'ligero' ? 'Repaso ligero' : b.tipo === 'simulacro' ? 'Simulacro' : b.tipo === 'repaso' ? `Repaso: ${tt}` : b.tipo === 'practica' ? `Ejercicios: ${tt}` : tt;
   return incluirMateria ? [mat, cuerpo].filter(Boolean).join(' · ') : cuerpo;
@@ -26694,7 +26922,7 @@ function estMetaTope(r) {
 const estMetaCache = new Map();
 function estMetaInfo(x) {
   const r = typeof x === 'string' ? estRuta(x) : x; if (!r || typeof r !== 'object') return null;
-  const on = estMetaOn(r), hoy = today(), h = r.hechos || {}, real = estMetaReal(r); let plan = 0; for (const b of r.plan || []) if (!h[b.id] && b.d >= hoy) plan += +b.min || 0;
+  const on = estMetaOn(r), hoy = today(), h = r.hechos || {}, real = estMetaReal(r); let plan = 0; for (const b of r.plan || []) if (!h[b.id] && b.d >= hoy) plan += b.preparada ? Math.max(0,b.preparada.min - spAvance(r,b).min) : +b.min || 0;
   const pend = on ? Math.max(0, on.min - real - plan) : 0; let falta = 0;
   if (pend >= 15 && estF(r.fecha) && r.fecha > hoy) {
     const k = `${r.id}|${Math.floor(Date.now() / 60000)}|${JSON.stringify([r.meta, r.config, r.temas, r.hechos, r.sesiones, r.plan, r.fecha, r.fechas])}`;
@@ -26788,6 +27016,7 @@ function estFechasHash(r) {
 //   oculto siguen apuntando a él.
 // · El aviso sale de lo que de verdad no cupo; faltan = los minutos por día con los que ya cabe todo (probados), y más de 480 si ni así.
 function estPlanificar(r, desde = today(), opts = {}) {
+  if (spRuta(r)) return r.plan;
   if (!r || typeof r !== 'object') return [];
   if (!(opts && (opts.sim || opts.modoA))) { try { estSesFueraAnotar(r); } catch {} }   // 2.22.5 (R) · lo dejado fuera de su día, antes de rehacer el plan
   let sesKeep = null; if (!(opts && (opts.sim || opts.modoA || opts.sinSes)) && r.ses && typeof r.ses === 'object' && !r.ses.sucio) { try { sesKeep = estSesKeep(r); } catch {} }   // 2.22.5 (R) · cuántas sesiones había por delante (y sus minutos): un replan no repone las perdidas
@@ -27070,6 +27299,7 @@ function estPlanificar(r, desde = today(), opts = {}) {
 // Replanificar: lo hecho y lo pasado se conservan; lo que faltaba de cada tema (bloques no hechos, pasados o futuros) vuelve al reparto desde hoy.
 function estReplanificar(id) {
   const r = estRuta(id); if (!r) return null;
+  if (spRuta(r)) return r;
   const hoy = today();
   if (r.fecha && r.fecha >= hoy) {
     // Lo que faltaba: bloques no hechos que siguen vivos (de hoy en adelante, o pasados que ninguna replanificación repartió aún).
@@ -27203,14 +27433,20 @@ function estTemaHecho(r, temaId) {
   const bs = r.plan.filter(b => b.tema === temaId && (b.tipo === 'estudio' || b.tipo === 'practica') && (r.hechos[b.id] || b.d >= hoy || b.d >= rd));
   if (bs.length) t.hecho = bs.every(b => !!r.hechos[b.id]);
 }
-function estMarcar(id, hecho = true, { min, ej, nota, en } = {}) {
+function estMarcar(id, hecho = true, { min, ej, nota, en, cantidad = 0 } = {}) {
   const r = estRutaDeBloque(id, true); if (!r) return null;
+  const sesion = r.plan.find(b=>b.id === id);
+  if (hecho && sesion?.preparada) {
+    const p = sesion.preparada, a = spAvance(r,sesion);
+    if (r.hechos[id] || !Number.isInteger(min) || min < 0 || !Number.isInteger(cantidad) || cantidad < 0 ||
+        a.min + min < p.min || Math.max(a.aMano + cantidad, a.marcados) < p.cantidad) return null;
+  }
   if (hecho && !estJornadaPermitida(id)) return null;
-  { const cc = hecho && estCompletarCon && estCompletarCon.id === id ? estCompletarCon : null; if (cc) { min = cc.min; ej = cc.ej; nota = cc.nota; } }   // 2.22.6 (E) · lo de la hoja «Completar», por cualquier camino
+  { const cc = hecho && !sesion?.preparada && estCompletarCon && estCompletarCon.id === id ? estCompletarCon : null; if (cc) { min = cc.min; ej = cc.ej; nota = cc.nota; } }   // 2.22.6 (E) · lo de la hoja «Completar», por cualquier camino
   const b = r.plan.find(x => x.id === id), antes = !hecho && r.hechos[id] && typeof r.hechos[id] === 'object' ? { ...r.hechos[id] } : null;   // 2.14.1 (X) · lo anotado, para el oyente al deshacer
   if (hecho) {
     const dz = r.deshechos && typeof r.deshechos === 'object' ? r.deshechos : null;   // 2.17.1 (D) · el hecho nuevo va después de la marca de borrado
-    r.hechos[id] = { en: Math.max(Number.isFinite(+en) && +en > 0 && +en < Date.now() ? Math.round(+en) : Date.now(), dz ? (+dz[id] || 0) + 1 : 0),   /* 2.25.1 (R) · «en»: solo hacia atrás */ min: min === 0 || (min == null && r.metaTipo === 'ej') ? 0 : Number.isFinite(+min) && +min > 0 ? Math.round(+min) : b.min, ej: ej !== undefined && ej !== null && ej !== '' && Number.isFinite(+ej) ? Math.max(0, Math.round(+ej)) : (estEjOn(r) || r.minEjSesion ? 0 : estEjSug(r, b)), nota: String(nota ?? '').trim().slice(0, 200) };
+    r.hechos[id] = { ...(b.preparada ? {cantidad} : {}), en: Math.max(Number.isFinite(+en) && +en > 0 && +en < Date.now() ? Math.round(+en) : Date.now(), dz ? (+dz[id] || 0) + 1 : 0),   /* 2.25.1 (R) · «en»: solo hacia atrás */ min: min === 0 || (min == null && r.metaTipo === 'ej') ? 0 : Number.isFinite(+min) && +min > 0 ? Math.round(+min) : b.min, ej: ej !== undefined && ej !== null && ej !== '' && Number.isFinite(+ej) ? Math.max(0, Math.round(+ej)) : (estEjOn(r) || r.minEjSesion ? 0 : estEjSug(r, b)), nota: String(nota ?? '').trim().slice(0, 200) };
     if (dz) delete dz[id];
     const ks = Object.keys(r.hechos); if (ks.length > 1600) for (const k of ks.sort((x, y) => (r.hechos[x].en || 0) - (r.hechos[y].en || 0)).slice(0, ks.length - 1600)) delete r.hechos[k];
   } else {
@@ -27219,12 +27455,14 @@ function estMarcar(id, hecho = true, { min, ej, nota, en } = {}) {
     if (antes) { const D = r.deshechos && typeof r.deshechos === 'object' && !Array.isArray(r.deshechos) ? r.deshechos : (r.deshechos = {}); D[id] = Math.max(Date.now(), t0 + 1); const dk = Object.keys(D); if (dk.length > 400) for (const k of dk.sort((x, y) => D[x] - D[y]).slice(0, dk.length - 400)) delete D[k]; }
   }
   estTemaHecho(r, b.tema);
+  if (b.preparada) spSincronizarPlan(r,r.cambiado = Math.max(Date.now(),r.cambiado+1));
   guardar();
   const eb = estEnriquecer(r, b); if (antes) eb.anterior = antes; estAvisar('bloque', eb, !!hecho); return eb;
 }
-function estMover(id, fecha, hora,min) {
+function estMover(id, fecha, hora, min, opts = {}) {
   const r = estRutaDeBloque(id, true); if (!r) return null;
   const b = r.plan.find(x => x.id === id), hoy = today(); fecha = estF(fecha);
+  if (b.preparada) return spGuardar(r,b,fecha || b.d,hora ?? b.h,min,null,opts.deshacer);
   if (fecha && fecha >= hoy && r.fecha && fecha < r.fecha) b.d = fecha;
   if (min > 0 && min <= 720) b.min=Math.round(min);
   if (hora !== undefined) { b.h = estH(hora); if (b.h) b.hFija = true; else delete b.hFija; }   // 2.17.1 (E)
@@ -27324,6 +27562,7 @@ function estSesOcultos(d) {
 function estSesFueraSet(r) { const s = new Set(), F = r && r.sesFuera; if (F && typeof F === 'object') for (const v of Object.values(F)) if (Array.isArray(v)) for (const x of v) s.add(x); return s; }
 // Anota en la ruta lo que quedó fuera de la agenda de su día (para que el plan nuevo no lo vuelva a poner ese día). Olvida los días pasados.
 function estSesFueraAnotar(r) {
+  if (spRuta(r)) return;
   if (!r || !Array.isArray(r.plan)) return;
   const hoy = today(), h = r.hechos || {}, F0 = r.sesFuera && typeof r.sesFuera === 'object' ? r.sesFuera : {}, F = {};
   for (const [k, v] of Object.entries(F0)) if (k >= hoy && Array.isArray(v) && v.length) F[k] = v.slice(0, 30);
@@ -27339,6 +27578,11 @@ function estSesFirma(r) {
   return [today(), new Date().getHours() >= 20, r.plan.length, r.plan.map(b => b && b.id + b.d + (b.h || '') + (b.sn || '')).join(','), +r.cambiado || 0, +r.replan || 0, JSON.stringify(r.hechos || 0).length, Object.keys(r.hechos || {}).length, JSON.stringify(r.ses || 0), JSON.stringify(r.sesFuera || 0), (r.meta && r.meta.min) || 0, r.config && r.config.bloqueMin, r.fecha, r.archivada, !!r.terminada, Array.isArray(r.sesiones) ? r.sesiones.length : 0, oc].join('|');
 }
 function estSesInfo(r) {
+  if (spRuta(r)) {
+    const sesiones = estJornadas(r), N = sesiones.length, hechas = sesiones.filter(b=>r.hechos[b.id]).length;
+    return { N,S:N,L:estSesLen(r),H:estSesHoras(r),hechas,pend:N-hechas,
+      num:new Map(sesiones.map((b,i)=>[b.id,i+1])),ocultas:0,vivo:estSesVivo(r),sucio:false,sinSes:false,mal:false };
+  }
   if (!r || !Array.isArray(r.plan)) return { N: 0, S: 0, L: 50, H: 0, hechas: 0, pend: 0, num: new Map(), ocultas: 0, vivo: false, sucio: false, sinSes: true, mal: false };
   if (!estSesC) { estSesC = new WeakMap(); Promise.resolve().then(() => { estSesC = null; }); }
   const f = estSesFirma(r), c = estSesC.get(r); if (c && c.f === f) return c.v;
@@ -27382,6 +27626,7 @@ function estTextoSes(b) {
   return mat && t.startsWith(mat + ' · ') ? `${mat} · ${q} · ${t.slice(mat.length + 3)}` : `${q} · ${t}`;
 }
 function estSesAviso(r, nombre = false) {
+  if (spRuta(r)) return '';
   const i = estSesInfo(r); if (!i.mal) return '';
   const tu = nombre ? `Tu ruta «${r.nombre}»` : 'Tu ruta', la = nombre ? `la ruta «${r.nombre}»` : 'la ruta';
   if (i.sinSes) return `${tu} todavía no tiene sesiones. Reacomoda para armar las ${i.N}.`;
@@ -27407,19 +27652,22 @@ function estDiaRegistro(r, x, id) {
 // El registro manual y la revisión pueden describir la misma práctica. Por ruta y día
 // solo cuenta el mayor de ambos, sin crear bloques, sesiones ni minutos de estudio.
 function estEjPorDia(r) {
-  const dias = new Map(), adicionales = new Map();
+  const dias = new Map(), adicionales = new Map(), asignadas = new Map();
+  const preparadas = new Set((r?.plan || []).filter(b=>b.preparada).map(b=>b.id));
   function sumar(x, id) {
     const n = Math.max(0, Math.round(+x?.ej || 0));
     if (!n) return;
     const d = estDiaRegistro(r, x, id);
+    if (preparadas.has(id || x.preparadaId)) asignadas.set(d,(asignadas.get(d)||0)+n);
     dias.set(d, (dias.get(d) || 0) + n);
   }
   for (const [id, h] of Object.entries(r?.hechos || {})) if (id !== 'aviso') sumar(h, id);
   for (const x of Array.isArray(r?.sesiones) ? r.sesiones : []) sumar(x);
   const revision = r && typeof riPorDia === 'function' ? riPorDia(r) : {};
   for (const [d, n] of Object.entries(revision)) {
-    const manual = dias.get(d) || 0;
-    if (n > manual) { dias.set(d, n); adicionales.set(d, n - manual); }
+    const vinculadas = asignadas.get(d) || 0;
+    const manual = (dias.get(d) || 0) - vinculadas;
+    if (n > manual) { dias.set(d, n + vinculadas); adicionales.set(d, n - manual); }
   }
   return { dias, adicionales };
 }
@@ -27454,6 +27702,7 @@ function estEjPlan(r) {
 }
 // Los ejercicios sugeridos de un bloque sin hacer (sin meta de ejercicios, los del bloque).
 function estEjSug(r, b) {
+  if (b?.preparada) return b.ej;
   if (!r || !b) return 0; const raw = Math.max(estSesTipo(b) ? r.minEjSesion || 0 : 0, Math.round(+b.ej || 0)); if (!estEjOn(r)) return raw;
   if (r.minEjSesion > 0 && r.minEjSesion === r.config?.ejDia && estSesTipo(b)) return raw;
   const pl = estEjPlan(r), s = pl.map.has(b.id) ? pl.map.get(b.id) : estSesTipo(b) ? pl.por : 0; return Math.max(s, raw);
@@ -27465,7 +27714,7 @@ function estEjInfo(x) {
   const pl = estEjPlan(r), hoy = today(), dias = new Set();
   for (const b of r.plan || []) if (estSesTipo(b) && b.d && (!r.fecha || b.d < r.fecha) && !(b.d < hoy && vacDia(b.d))) dias.add(b.d);   // 2.25.3 (VAC)
   const tot = dias.size, pas = [...dias].filter(d => d < hoy).length, vivo = !r.archivada && !r.terminada;
-  const esperado = tot ? Math.floor(meta * pas / tot) : 0, deuda = vivo ? Math.max(0, esperado - hechos) : 0;
+  const esperado = spRuta(r) ? Math.min(meta, r.plan.reduce((n,b)=>n + (b.d < hoy && !vacDia(b.d) ? b.ej : 0),0)) : tot ? Math.floor(meta * pas / tot) : 0, deuda = vivo ? Math.max(0, esperado - hechos) : 0;
   let horasOk = true; if (tipo === 'ambas') { try { const m = estMetaInfo(r); horasOk = !(m && m.on && m.deuda); } catch {} }
   return { on, tipo, meta, hechos, faltan, esperado, deuda, alDia: deuda === 0, por: r.minEjSesion > 0 && r.minEjSesion === r.config?.ejDia ? r.minEjSesion : Math.max(r.minEjSesion || 0, pl.por), ses: pl.k, horasOk };
 }
@@ -27501,6 +27750,7 @@ function estSesKeep(r) {
   return { R, B };
 }
 function estSesionar(r, o = {}) {
+  if (spRuta(r)) return null;
   if (!r || !Array.isArray(r.plan) || !estF(r.fecha)) return null;
   const hoy = today(); if (r.fecha <= hoy) return null;
   if (!r.hechos || typeof r.hechos !== 'object') r.hechos = {};
@@ -27683,7 +27933,7 @@ function euSesLinea(r, ficha = false) {
   const i = estSesInfo(r); if (!i.N) return '';
   const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   const cuadra = !i.sinSes && !i.sucio, falta = cuadra && i.vivo ? i.N - i.S : 0;
-  const linea = `${pl(i.N, 'sesión', 'sesiones')}${r.metaTipo === 'ej' ? '' : ' de ' + i.L + ' min'} hasta el examen · ${pl(i.hechas, 'hecha', 'hechas')} · ${Math.max(0, i.N - i.hechas)} por hacer${falta > 0 ? ` · ${falta} por agendar` : falta < 0 ? ` · ${-falta} de más` : ''}`;
+  const linea = `${pl(i.N, 'sesión', 'sesiones')}${r.metaTipo === 'ej' || spRuta(r) ? '' : ' de ' + i.L + ' min'} hasta el examen · ${pl(i.hechas, 'hecha', 'hechas')} · ${Math.max(0, i.N - i.hechas)} por hacer${falta > 0 ? ` · ${falta} por agendar` : falta < 0 ? ` · ${-falta} de más` : ''}`;
   return `<p class="meta eu-ses"${ficha ? ' id="eu-f-ses"' : ''}>${esc(linea)}</p>${i.mal ? estSesAvHtml(r, { id: ficha ? 'eu-f-ses-av' : '' }) : ''}`;
 }
 // Agenda: un aviso por ruta que no cuadra.
@@ -27866,6 +28116,7 @@ function estFechasRepartir(x) {
 function estFechasSync() {
   let n = 0; const hoy = today();
   for (const r of estD().rutas) {
+    if (spRuta(r)) continue;
     { const i = estIni(r), d0 = estMetaDesde(); if (!r.archivada && !r.terminada && estF(r.fecha) && r.fecha >= hoy && i > d0) { const mOn = !!estMetaOn(r), B = (mOn && r.meta && r.meta.base && typeof r.meta.base === 'object') ? r.meta.base : {}, bA = Object.keys(B).some(f => f >= d0 && f < i && +B[f] > 0), pA = (r.plan || []).some(b => !(r.hechos || {})[b.id] && b.d >= d0 && b.d < i); if (bA || pA) { try { if (mOn) estMetaRebase(r, JSON.parse(JSON.stringify(r.meta))); estPlanificar(r); n++; } catch (e) { console.warn('Estudio: no se pudo volver a planificar', e); } continue; } } }   // 2.22.3 (I) · una copia vieja con bloques (o base de la meta) antes del inicio: la base se reparte otra vez desde el inicio
     if (r.archivada || r.terminada || !estF(r.fecha) || r.fecha < hoy || !estMetaOn(r)) continue;
     if (!r.fechasH && !estFechasAct(r)) continue;
@@ -27911,6 +28162,19 @@ function estReal(rutaId) {
   for (const x of L) { const m = Math.max(0, +x.min || 0), e = Math.max(0, +x.ej || 0); minSes += m; ejSes += e; sumaT(x.tema, m, e); }
   return { min: min + minSes, ej: estEjHechos(r), bloques, sesiones: L.length, minSes, ejSes, porTema };
 }
+function spRevisarRegistro(r,id,x,antes) {
+  const b = r.plan.find(y=>y.id===id), p = b?.preparada;
+  if (!p) return;
+  if (x && x.ej !== antes.ej) x.cantidad = Math.max(0,(antes.cantidad || 0) + (x.ej - antes.ej)*(p.guia || 1));
+  const h = r.hechos[id], a = spAvance(r,b);
+  if (h && (a.min < p.min || a.n < p.cantidad)) {
+    // Devolver el cierre a las tandas con su fecha original y retirar la marca de hecho.
+    if (h.min || h.ej || h.cantidad) estSesL(r).push({...h,id:crypto.randomUUID(),d:estDiaRegistro(r,h,id),
+      preparadaId:id,tema:b.tema,mod:Date.now()});
+    estMarcar(id,false);
+  }
+  spSincronizarPlan(r,r.cambiado = Math.max(Date.now(),r.cambiado+1));
+}
 function estAnotar(id, c = {}) {
   const r = c.ruta ? estRuta(c.ruta) : estRutaDeBloque(id, true);
   if (!r || id === 'aviso' || !Object.hasOwn(r.hechos, id)) return null;
@@ -27921,6 +28185,7 @@ function estAnotar(id, c = {}) {
   if (h.min === antes.min && h.ej === antes.ej && (h.nota || '') === (antes.nota || '')) return estEnriquecer(r, b);
   h.mod = Math.max(Date.now(), (+h.mod || 0) + 1, (+h.en || 0) + 1);
   estSesC?.delete(r);
+  if (b.preparada) spRevisarRegistro(r,id,h,antes);
   guardar(); const eb = estEnriquecer(r, b); estAvisar('anotado', eb, { antes }); return eb;
 }
 function estSesiones(rutaId = '') {
@@ -27947,12 +28212,14 @@ function estSesionEditar(id, c = {}) {
   if (x.d === antes.d && x.min === antes.min && x.ej === antes.ej && x.tema === antes.tema) return x;
   x.mod = Math.max(Date.now(), (+x.mod || 0) + 1);
   estSesC?.delete(r);
+  if (x.preparadaId) spRevisarRegistro(r,x.preparadaId,x,antes);
   guardar(); estAvisar('sesion', { ...x, ruta: r.id }, { antes }); return x;
 }
 function estSesionBorrar(id) {
   const r = estSesRuta(id); if (!r) return false;
   const i = r.sesiones.findIndex(y => y.id === id), [x] = r.sesiones.splice(i, 1);
-  forget(id); guardar(); estAvisar('sesion', { ...x, ruta: r.id, borrada: true }, { antes: x }); return true;
+  forget(id); if (x.preparadaId) spRevisarRegistro(r,x.preparadaId,null,x);
+  guardar(); estAvisar('sesion', { ...x, ruta: r.id, borrada: true }, { antes: x }); return true;
 }
 Object.assign(estAPI, { real: estReal, realTxt: estRealTxt, anotar: estAnotar, sesiones: estSesiones, sesionCrear: estSesionCrear, sesionEditar: estSesionEditar, sesionBorrar: estSesionBorrar });
 
@@ -28265,6 +28532,7 @@ function euHechoDesde(cont, id, pintar) {
   box.querySelector('[data-si]').onclick = () => euMarcar(id, euNum(euPickLeer(box, 'ej-' + id, b.ej), b.ej, 0, 10000), pintar);
 }
 function euMarcar(id, ej, pintar) {
+  if (exRegistrarPreparada(id, { ej, volver: () => { closeSheet(); pintar?.(); } })) return;
   const E = EU(); if (!E) return; const tmin = typeof exTempMinDe === 'function' ? exTempMinDe(id) : 0; const b = E.marcar(id, true, { ...(ej !== undefined ? { ej } : {}), ...(tmin ? { min: tmin } : {}) }); if (!b) return;   // 2.21.7 (E)
   fbHecho({ deshacer: () => { try { E.marcar(id, false); } catch (e) { console.warn('Estudio', e); } try { renderAg(); } catch {} pintar?.(); } }); buzz(20);   // 2.22.1 (P) · la píldora, sin la materia
   pintar?.();
@@ -28272,6 +28540,7 @@ function euMarcar(id, ej, pintar) {
 // 2.17.1 (E) · De las 20:00 en adelante el reparto empieza mañana; la víspera de noche (o el día del examen) ya no queda nada que repartir.
 const euNocheUltima = f => { const hoy = today(), de = new Date().getHours() >= 20 ? euDia(hoy, 1) : hoy; return !!euF(f) && f >= hoy && de > euDia(f, -1); };
 function euReplan(id, pintar) {
+  if (spRuta(estRuta(id))) return spLista(id);
   const E = EU(), r0 = E?.ruta(id); if (!E || !r0) return;
   if (euNocheUltima(r0.fecha)) { toast('Ya no quedan días para repartir antes del examen.'); return; }
   if (!E.replanificar(id)) return; const r = E.ruta(id), t = `Repartido desde ${new Date().getHours() >= 20 ? 'mañana' : 'hoy'}.`;
@@ -28305,20 +28574,20 @@ function euHoyHtml(H) {
 // ---------- 2.22.6 (E) · Meta de ejercicios: la línea de progreso, la elección de la meta y lo de terminar.
 const euEjOnR = r => { try { return !!EU()?.ejOn?.(r); } catch { return false; } };
 function euMetaDiariaHtml(r) {
-  const meta = r.config?.ejDia;
+  const meta = spRuta(r) ? r.plan.filter(b=>b.d === today()).reduce((s,b)=>s+b.ej,0) : r.config?.ejDia;
   if (!meta) return '';
   const cantidad = estEjPorDia(r).dias.get(today()) || 0;
   return `<p class="meta">Meta diaria · <strong>${esc(euEjT(meta, r))}</strong> · Hoy: ${cantidad} de ${meta}</p>`;
 }
 function euEjLinea(r, ficha = false) {
   const E = EU(); let x = null; try { x = E.ejInfo(r); } catch {} if (!x) return '';
-  const minSesion = r.minEjSesion ? `Mínimo por sesión: <strong>${esc(euEjT(r.minEjSesion, r))}</strong>` : '';
+  const minSesion = !spRuta(r) && r.minEjSesion ? `Mínimo por sesión: <strong>${esc(euEjT(r.minEjSesion, r))}</strong>` : '';
   if (!x.on) return minSesion ? `<p class="meta">${minSesion} · Total hecho: <strong>${x.hechos}</strong></p>` : '';
   const vivo = !r.archivada && !r.terminada && !!euF(r.fecha) && r.fecha >= today();
   let st = '';
   if (!x.faltan) st = ' · <b class="green">Meta cumplida</b>';
   else if (vivo) st = x.deuda ? (vacCalma() ? ` · <b>Por repartir ${x.deuda}</b>` : ` · <b class="amber">Deuda ${x.deuda}</b>`) : !x.horasOk ? ' · <b class="green">Ejercicios al día</b>' : ' · <b class="green">Al día</b>';   // solo los ejercicios: las sesiones sin agendar ya tienen su aviso con «Reacomodar»
-  const por = ficha && vivo && x.faltan && x.ses ? `<p class="meta eu-ej-ses"${ficha ? ' id="eu-f-ejses"' : ''}>Unos ${x.por} por sesión en ${euPl(x.ses, 'sesión', 'sesiones')}</p>` : '';
+  const por = !spRuta(r) && ficha && vivo && x.faltan && x.ses ? `<p class="meta eu-ej-ses"${ficha ? ' id="eu-f-ejses"' : ''}>Unos ${x.por} por sesión en ${euPl(x.ses, 'sesión', 'sesiones')}</p>` : '';
   return `<p class="meta eu-ej-prog"${ficha ? ' id="eu-f-ej"' : ''}>Mínimo total: <strong>${esc(euEjT(x.meta, r))}</strong> · Hechos <strong>${x.hechos}</strong> · Faltan <strong>${x.faltan}</strong>${st}${minSesion ? `<br>${minSesion}` : ''}</p>${por}`;
 }
 function euEjTer(r, id) { const E = EU(); let x = null; try { x = E.ejInfo(r); } catch {} if (!x || !x.on) return ''; return `<p class="meta" id="${id}">${esc(euUnidad(r))}: <b>${x.hechos} de ${x.meta}</b>${x.faltan ? '' : ' · meta cumplida'}.</p>`; }
@@ -28385,9 +28654,10 @@ function euCardHtml(r) {
     </button>
     <p class="meta">Examen ${esc(euFL(r.fecha))}${r.hora ? ` · ${esc(fmtHora(r.hora))}` : ''}${euF(r.fecha) ? ` · ${euDiasT(s.diasRestantes)}` : ''}</p>${euIniFut(r) && !r.archivada ? `<p class="meta eu-ini-t"><b>${esc(euEmpiezaT(euIniFut(r)))}</b></p>` : ''}
     <p><strong>${completadas} de ${sesiones.length}</strong> sesiones completadas${dia.plan || dia.hechas.length ? ` · Hoy <strong>${dia.hechas.length}/${dia.cantidad}</strong>` : ''}</p>
+    ${spBoton(r)}
     ${medallaDe(r) ? medallaHtml(r, true) : ''}
     ${euMetaDiariaHtml(r)}
-    ${r.minEjSesion ? `<p class="meta">Mínimo de <strong>${esc(euEjT(r.minEjSesion, r))}</strong> por sesión</p>` : ''}
+    ${!spRuta(r) && r.minEjSesion ? `<p class="meta">Mínimo de <strong>${esc(euEjT(r.minEjSesion, r))}</strong> por sesión</p>` : ''}
     <details class="eu-sec"><summary>Detalles del plan</summary>${euSesLinea(r)}<p class="meta">${s.bloquesTotal ? euProgBl(s) : 'Sin bloques en el plan'}${r.metaTipo === 'ej' || euIniFut(r) && !semPlan ? '' : ` · ${semHecho} de ${semPlan} min esta semana`}</p>${euMetaProgHtml(r) || euRealHtml(r)}${euBalCard(r)}${euEjLinea(r)}</details>
     <div class="meter-bar"><i style="width:${pct}%"></i></div>
     ${s.diasRestantes > 0 ? `<p class="meta">${euSinFuturo(r) ? `Sin bloques por delante: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>` : s.alDia ? (euBalOn(r) || estSesMalR(r) || euEjOnR(r) ? '' : '<span class="green">Al día</span>') : `${euBlT(s.sinHacer)} sin hacer: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>`}</p>` : ''}
@@ -28410,24 +28680,172 @@ function riGuiasCompletas(curso) {
 }
 function riPorDia(r) {
   const dias = {};
-  for (const curso of Object.values(ES.revisionEstudio || {})) {
+  for (const [id,curso] of Object.entries(ES.revisionEstudio || {})) {
     if (curso.ruta !== r?.id) continue;
-    const fechas = curso.guias ? riGuiasCompletas(curso)
-      : Object.values(curso.hechos || {}).filter(x=>x.d && !x.extra).map(x=>x.d);
+    // Una misma práctica anotada a mano y marcada en el lector solo cuenta una vez,
+    // aunque la sesión se haya repartido entre dos días.
+    const omitir = new Set(), guias = {...curso.guias};
+    for (const b of r.plan || []) {
+      const p = b.preparada;
+      if (p?.curso !== id) continue;
+      const manual = (r.sesiones || []).reduce((n,x)=>n+(x.preparadaId===b.id ? x.ej : 0),r.hechos?.[b.id]?.ej || 0);
+      if (!manual) continue;
+      if (curso.guias) {
+        if (p.guia) delete guias[p.claves[0].split('-')[0]];
+      } else {
+        const claves = p.claves.filter(k=>curso.hechos?.[k]?.d);
+        const comunes = Math.min(manual, Math.max(0,manual+claves.length-spAvance(r,b).n));
+        for (const k of claves.slice(0,comunes)) omitir.add(k);
+      }
+    }
+    const fechas = curso.guias ? riGuiasCompletas({...curso,guias})
+      : Object.entries(curso.hechos || {}).filter(([k,x])=>x.d && !x.extra && !omitir.has(k)).map(([,x])=>x.d);
     for (const d of fechas) dias[d] = (dias[d] || 0) + 1;
   }
   return dias;
 }
-function riAcceso(ruta) {
+// Mis sesiones aparece en la ficha de la materia y en la agenda del día.
+function spBoton(r) {
+  if (!spRuta(r) || r.archivada) return '';
+  const n = r.plan.filter(b => b.preparada && !r.hechos[b.id]).length;
+  return `<button type="button" class="outline sp-lista" data-sp-lista="${esc(r.id)}">Mis sesiones · ${n} pendientes</button>`;
+}
+function spResumen(r,b) {
+  const p = b.preparada, a = spAvance(r,b);
+  return `${a.min}/${p.min} min · ${a.n}/${p.cantidad} ejercicios`;
+}
+function spControles(r,b,material=false) {
+  if (!b?.preparada || r.archivada) return '';
+  const id = esc(b.id), p = b.preparada;
+  return `<div class="sp-controles"><p class="meta">${esc(spResumen(r,b))}</p><div>
+    ${!r.hechos[b.id] ? `<button type="button" class="outline" data-sp-registrar="${id}">Registrar avance</button>
+    <button type="button" class="link" data-sp-editar="${id}">Editar o mover</button>` : '<strong class="green">Completada</strong>'}
+    ${material && ES.revisionEstudio?.[p.curso] ? `<button type="button" class="link" data-sp-ver="${id}">Ver ejercicios</button>` : ''}
+    </div></div>`;
+}
+function spLista(id) {
+  const r = estRuta(id); if (!r) return;
+  const sesiones = estJornadas(r);
+  showSheet(`<p class="meta">${esc(estMatNombre(r) || r.nombre)}</p><h2>Mis sesiones</h2>
+    ${sesiones.map((b,i)=>`<section class="sp-fila">
+      <p class="meta">${i+1}/${sesiones.length} · ${esc(euFL(b.d))} · ${esc(fmtHora(b.h))}</p>
+      <strong>${esc(b.preparada?.titulo || b.t)}</strong>
+      ${b.preparada ? spControles(r,b,true) : `<p class="meta">${r.hechos[b.id] ? 'Completada' : 'Pendiente'} · ${r.hechos[b.id]?.min ?? b.min} min · ${esc(euEjT(r.hechos[b.id]?.ej ?? b.ej,r))}</p>`}
+    </section>`).join('')}
+    <div class="actions"><button type="button" class="primary" data-sp-cerrar>Cerrar</button></div>`);
+  euBody().scrollTop = 0;
+}
+function spCampo(id,titulo,max,v,min=0) {
+  return `<div class="field"><label for="${id}">${titulo}</label>
+    <input id="${id}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${v ?? ''}" placeholder="0" ${min ? 'required' : ''}></div>`;
+}
+function spEditor(id) {
+  const r = estRutaDeBloque(id), b = r?.plan.find(x=>x.id===id);
+  if (!b?.preparada || r.hechos[id]) return;
+  const p = b.preparada;
+  showSheet(`<p class="meta">${esc(estMatNombre(r) || r.nombre)}</p><h2>${esc(p.titulo)}</h2>
+    <p class="meta">${esc(spResumen(r,b))}</p>
+    <div class="sp-campos"><div class="field"><label for="sp-d">Día</label>
+      <input type="date" id="sp-d" required min="${today()}" max="${estDia(r.fecha,-1)}" value="${b.d < today() ? today() : b.d}"></div>
+      <div class="field"><label for="sp-h">Hora de inicio</label><input type="time" required id="sp-h" value="${esc(b.h)}"></div></div>
+    <p class="meta" id="sp-hueco"></p>
+    <details class="eu-sec"><summary>Cambiar objetivos</summary>
+      <div class="sp-campos">${spCampo('sp-m','Minutos',720,p.min,1)}${spCampo('sp-n','Ejercicios',Math.max(p.claves.length,p.cantidad),p.cantidad,1)}</div>
+      <p class="meta">${p.guia ? 'La guía cuenta como documento al completar sus '+p.guia+' ejercicios. ' : ''}Las metas de la medalla se mantienen.</p>
+    </details>
+    <p class="meta">Al mover la sesión conservas tus objetivos, ejercicios y avance.</p>
+    <div class="actions"><button type="button" class="link" data-sp-cerrar>Cancelar</button>
+    <button type="button" class="primary" id="sp-guardar">Guardar cambios</button></div>`);
+  const cuerpo = euBody(), campo = id=>cuerpo.querySelector('#sp-'+id);
+  cuerpo.scrollTop = 0;
+  const reserva = () => +campo('m').value === p.min ? b.min : +campo('m').value;
+  const pintar = () => {
+    const d = campo('d').value, h = campo('h').value, m = reserva(), inicio = estMinutos(h);
+    const choque = estRutas().some(x=>x.plan.some(y=>y.id!==id && y.d===d && y.h && !x.hechos[y.id] &&
+      estMinutos(y.h) < inicio + m && estMinutos(y.h) + y.min > inicio));
+    campo('hueco').textContent = h && m > 0 ? textoIntervalo(h,m) + (choque ? ' · Coincide con otra sesión. Se conservarán las dos.' : '') : '';
+  };
+  cuerpo.querySelectorAll('input').forEach(el=>el.oninput=pintar); pintar();
+  campo('guardar').onclick = () => {
+    for (const el of cuerpo.querySelectorAll('input')) if (!el.checkValidity()) {
+      if (el.closest('details')) el.closest('details').open=true;
+      el.reportValidity(); return;
+    }
+    const min = +campo('m').value, cantidad = +campo('n').value;
+    const objetivo = min!==p.min || cantidad!==p.cantidad ? {min,cantidad} : null;
+    if (estRuta(r.id)!==r || b.preparada !== p) { toast('La sesión cambió. Vuelve a abrirla.'); return; }
+    if (!spGuardar(r,b,campo('d').value,campo('h').value,reserva(),objetivo)) {
+      toast('Elige un horario dentro del día y antes del examen.'); return;
+    }
+    closeSheet(); renderAll(); toast(objetivo ? 'Sesión y objetivos guardados.' : 'Horario guardado. Conservas tus objetivos.');
+  };
+}
+function spRegistrar(id, {min, ej, volver, alGuardar} = {}) {
+  const r = estRutaDeBloque(id), b = r?.plan.find(x=>x.id===id);
+  if (!b?.preparada || r.hechos[id]) return;
+  const p = b.preparada, a = spAvance(r,b);
+  showSheet(`<p class="meta">${esc(estMatNombre(r) || r.nombre)}</p><h2>Registrar avance</h2>
+    <strong>${esc(p.titulo)}</strong><p class="meta">${esc(spResumen(r,b))}</p>
+    <div class="sp-campos">${spCampo('sp-min','Minutos de ahora',1440,min)}${spCampo('sp-ej','Ejercicios nuevos',10000,ej)}</div>
+    <p class="meta">${a.marcados ? 'Ya se cuentan '+a.marcados+' marcados en el material. ' : ''}Anota solo lo que falta por registrar.${p.guia ? ' La guía suma un documento al completar sus '+p.guia+' ejercicios.' : ''}</p>
+    <p id="sp-resta" role="status"></p><div class="actions"><button type="button" class="link" data-sp-cerrar>Cancelar</button>
+    <button type="button" class="primary" id="sp-anotar">Guardar avance</button></div>`);
+  const cuerpo = euBody(), tiempo = cuerpo.querySelector('#sp-min'), cantidad = cuerpo.querySelector('#sp-ej'), guardarBtn = cuerpo.querySelector('#sp-anotar');
+  cuerpo.scrollTop=0;
+  const pintar = () => {
+    const falta = [Math.max(0,p.min-a.min-Number(tiempo.value)),Math.max(0,p.cantidad-a.n-Number(cantidad.value))];
+    const lista = [falta[0] && falta[0]+' min',falta[1] && falta[1]+(falta[1]===1?' ejercicio':' ejercicios')].filter(Boolean);
+    cuerpo.querySelector('#sp-resta').textContent = lista.length ? 'Pendiente · '+lista.join(' y ') : 'Alcanzaste los dos objetivos.';
+    guardarBtn.textContent = lista.length ? 'Guardar avance' : 'Completar sesión';
+    guardarBtn.disabled = !!lista.length && !+tiempo.value && !+cantidad.value;
+    return !lista.length;
+  };
+  tiempo.oninput = cantidad.oninput = pintar; pintar();
+  guardarBtn.onclick = () => {
+    if (!tiempo.reportValidity() || !cantidad.reportValidity()) return;
+    if (estRuta(r.id)!==r || b.preparada!==p || r.hechos[id] || spAvance(r,b).min!==a.min || spAvance(r,b).n!==a.n) {
+      toast('El avance cambió. Vuelve a abrir la sesión.'); return;
+    }
+    const final = pintar(), m = +tiempo.value, nuevos = +cantidad.value, n = a.n+nuevos;
+    if (!m && !nuevos && !final) return;
+    const prev = (r.sesiones||[]).filter(x=>x.preparadaId===id);
+    const guiaMarcada = p.guia && p.claves.slice(0,p.guia).every(k=>ES.revisionEstudio?.[p.curso]?.hechos?.[k]?.d);
+    const datos = { min:m, cantidad:n-a.aMano, ej:p.guia ? +(n>=p.guia && !guiaMarcada && !prev.some(x=>x.ej)) : nuevos };
+    if (final) {
+      if (!estMarcar(id,true,datos)) { toast('Comprueba los dos objetivos de la sesión.'); return; }
+    } else {
+      const ahora = Date.now(), x = { id:crypto.randomUUID(), preparadaId:id, d:today(), tema:b.tema, ...datos, en:ahora, mod:ahora };
+      estSesL(r).push(x); estSesC?.delete(r); spSincronizarPlan(r,r.cambiado=Math.max(ahora,r.cambiado+1));
+      guardar(); estAvisar('sesion',{...x,ruta:r.id},{nueva:true});
+    }
+    closeSheet(); alGuardar?.(); renderAll(); volver?.();
+    toast(final ? 'Sesión completada.' : 'Avance guardado. La sesión sigue pendiente.');
+  };
+}
+document.addEventListener('click', e=>{
+  const btn = e.composedPath().find(el=>el.matches?.('[data-sp-lista],[data-sp-editar],[data-sp-registrar],[data-sp-ver],[data-sp-cerrar]'));
+  if (!btn) return;
+  const x = btn.dataset;
+  if (x.spLista) spLista(x.spLista);
+  else if (x.spEditar) spEditor(x.spEditar);
+  else if (x.spRegistrar) exRegistrarPreparada(x.spRegistrar);
+  else if (x.spVer) {
+    const r = estRutaDeBloque(x.spVer,true), b = r?.plan.find(t=>t.id===x.spVer);
+    if (b?.preparada) { closeSheet(); riAbrir(b.preparada.curso,false,b.id); }
+  } else closeSheet();
+});
+
+
+function riAcceso(ruta,bloqueId='') {
   return Object.entries(ES.revisionEstudio || {}).filter(([,c]) => !ruta || c.ruta === ruta).map(([id,c]) => {
     const n = Object.values(c.hechos || {}).filter(x=>x.d && !x.extra).length;
     const resumen = c.guias ? riGuiasCompletas(c).length+' de '+Object.keys(c.guias).length+' guías completas' : n+' de '+c.total+' hechos';
-    return `<button type="button" class="ri-acceso" data-revisar="${esc(id)}">
+    return `<button type="button" class="ri-acceso" data-revisar="${esc(id)}" data-ri-bloque="${esc(bloqueId)}">
       <span class="ri-icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/></svg></span>
       <span><b>${ruta ? 'Ver ejercicios' : 'Revisión de contenidos'}</b><small>${esc(c.nombre)} · ${esc(resumen)}</small></span><span aria-hidden="true">›</span></button>`;
   }).join('');
 }
-async function riAbrir(id, directo) {
+async function riAbrir(id, directo, bloqueId='') {
   const curso = ES.revisionEstudio?.[id], uid = auth?.uid;
   if (!curso || !uid || !comprobarPerfil()) { toast('Entra en tu cuenta para consultar el material.'); return; }
   const vigente = () => auth?.uid === uid && !saliendoPerfil && comprobarPerfil() && ES.revisionEstudio?.[id]?.ruta === curso.ruta;
@@ -28442,7 +28860,10 @@ async function riAbrir(id, directo) {
   try {
     const {abrirRevision} = await import('./revision-estudio.mjs');
     if (!vigente()) return;
+    const sesion = estRuta(curso.ruta)?.plan.find(b=>b.id===bloqueId)?.preparada;
+    const seleccion = sesion?.curso === id ? spClaves(sesion) : [];
     abrirRevision({nombre:curso.nombre, directo, pedir, vigente,
+      ...(seleccion.length ? {seleccion,tituloSesion:sesion.titulo} : {}),
       marcas:()=> ES.revisionEstudio?.[id]?.hechos || {},
       marcar(k,extra) {
         if (!vigente()) throw Error();
@@ -28459,7 +28880,7 @@ async function riAbrir(id, directo) {
 }
 for (const el of [agW,euW]) el?.addEventListener('click', e => {
   const b = e.target.closest('[data-revisar]');
-  if (b) riAbrir(b.dataset.revisar, el === agW);
+  if (b) riAbrir(b.dataset.revisar, el === agW, b.dataset.riBloque);
 });
 
 function renderEstudio() {
@@ -28895,6 +29316,7 @@ function rcWire(box, ctx) {
 }
 // La hoja del calendario de una ruta guardada.
 function euRutaCal(id) {
+  if (spRuta(estRuta(id))) return spLista(id);
   const E = EU(), r0 = E?.ruta(id); if (!r0) { toast('No encuentro esa ruta.'); return; }
   const m = E.materia(r0.materia);
   showSheet(`<p class="paso"><strong>${esc(m ? m.nombre : 'Estudio')}</strong> · ${esc(r0.nombre)}</p><h2>Calendario de la ruta</h2><div id="rc-box"></div>
@@ -29063,6 +29485,7 @@ function euRutaSheet(id, sec = '') {
   showSheet(`<p class="paso"><strong>${esc(m ? m.nombre : 'Estudio')}</strong> · ${!euF(r.fecha) ? 'sin fecha' : pasado ? 'examen pasado' : euDiasT(s.diasRestantes)}${r.terminada ? ' · terminada' : r.archivada ? ' · archivada' : ''}</p><h2>${esc(r.nombre)}</h2>
     <p class="meta">Examen ${esc(euFL(r.fecha))}${r.hora ? ` a las ${esc(fmtHora(r.hora))}` : ''}${r.lugar ? ` · ${esc(r.lugar)}` : ''}</p>${euIniFut(r) && !r.archivada ? `<p class="meta eu-ini-t" id="eu-f-ini"><b>${esc(euEmpiezaT(euIniFut(r)))}</b></p>` : ''}
     ${medallaDe(r) ? medallaHtml(r, true) : ''}
+    ${spBoton(r)}
     ${medallaDe(r) || (medallaInfo(r) && !r.terminada) ? `<button type="button" class="outline" id="eu-medalla">${medallaDe(r) ? 'Ver medalla' : 'Crear medalla de estudio'}</button>` : ''}
     ${euMetaDiariaHtml(r)}${euSesLinea(r, true)}<p class="meta" id="eu-f-res">${s.bloquesTotal ? euProgBl(s) : 'sin bloques'}${r.metaTipo === 'ej' ? '' : ' · ' + s.minHechos + ' de ' + s.minPlan + ' min'}${(s.ejPlan || s.ejHechos) && !euEjOnR(r) ? ` · ${s.ejHechos} de ${esc(euEjT(s.ejPlan, r))}` : ''}</p>${euMetaProgHtml(r, true)}${euRealHtml(r, true, !!euMetaProgHtml(r, true))}${euBalCard(r)}${euEjLinea(r, true)}
     ${s.diasRestantes > 0 && !r.archivada ? `<p class="meta">${euSinFuturo(r) ? `Sin bloques por delante: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>` : s.alDia ? (euBalOn(r) || estSesMalR(r) || euEjOnR(r) ? '' : '<span class="green">Al día</span>') : `${euBlT(s.sinHacer)} sin hacer: <button class="link" data-replan="${esc(r.id)}">Replanificar</button>`}</p>` : ''}
@@ -29192,7 +29615,7 @@ function euReactivar(id) {
 // ---------- Hoja del bloque (est.ui.bloqueSheet) y hoja del día (est.ui.diaSheet, la usa el Calendario).
 function euQuitarBloque(id) {
   const E = EU(), r = E?.rutas(true).find(x => x.plan.some(b => b.id === id)); if (!r) return false;
-  const i = r.plan.findIndex(b => b.id === id); if (i < 0 || r.hechos[r.plan[i].id]) return false;
+  const i = r.plan.findIndex(b => b.id === id); if (i < 0 || r.plan[i].preparada || r.hechos[r.plan[i].id]) return false;
   const t = euUltimoDelTema(r, r.plan[i]); if (t) t.hecho = true;   // 2.14.1 · su último bloque: el tema queda visto y replanificar no lo repone
   r.plan.splice(i, 1); r.cambiado = Date.now();   // el bloque sale; replanificar guarda, avisa y reparte lo que queda
   E.replanificar(r.id); return t ? { tema: t.t } : true;
@@ -29214,12 +29637,14 @@ function euBloqueSheet(id) {
   const progreso = euProgresoEjHtml(r, null);
   showSheet(`<p class="paso">${esc(E.etiqueta(b))} · ${esc(EU_TIPO[b.tipo] || 'Estudio')}</p><h2>${esc(E.textoBloque(b))}</h2>
     <p class="meta">${esc(r?.nombre || b.rutaNombre || '')} · ${esc(euCuando(b.d))}${b.h ? ` · ${esc(fmtHora(b.h))}` : ' · sin hora'} · ${b.min} min${b.ej ? ` · ${esc(euEjT(b.ej, r))}` : ''} · ${b.hecho ? `<span class="green">hecho${euHechoEl(b.hechoInfo?.en)}</span>` : pasado ? '<span class="amber">quedó sin hacer: se reparte al replanificar</span>' : 'pendiente'}</p>
+    ${spControles(r,b,true)}
     ${progreso ? `<p class="meta">${progreso}</p>` : ''}
-    ${!b.hecho ? `<div class="actions stack" style="margin-top:6px"><button class="primary" id="eu-b-go" aria-label="Empezar acción: ${b.min} min de enfoque">Empezar acción</button>${b.ej ? euEjChips('eu-b-ej', b.ej, r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) : ''}<button class="outline" id="eu-b-ok" data-guarda>Marcar hecho</button>${r && r.terminada ? '' : `<button class="link" data-comp="${esc(b.id)}" style="min-height:44px">Completar</button>`}</div>`
+    ${!b.hecho ? `<div class="actions stack" style="margin-top:6px"><button class="primary" id="eu-b-go" aria-label="Empezar acción: ${b.min} min de enfoque">Empezar acción</button>${b.preparada ? ''
+      : `${b.ej ? euEjChips('eu-b-ej', b.ej, r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) : ''}<button class="outline" id="eu-b-ok" data-guarda>Marcar hecho</button>${r && r.terminada ? '' : `<button class="link" data-comp="${esc(b.id)}" style="min-height:44px">Completar</button>`}`}</div>`
       : `<p class="meta">${b.hechoInfo ? `${b.hechoInfo.min} min${b.hechoInfo.ej ? ` · ${esc(euEjT(b.hechoInfo.ej, r))}` : ''}${b.hechoInfo.nota ? ` · ${esc(b.hechoInfo.nota)}` : ''}` : ''}</p><div class="actions" style="margin-top:0"><button class="link" data-exq-abrir="${esc(b.id)}" style="min-height:44px">Cambiar lo estudiado</button><button class="link" id="eu-b-undo">Desmarcar</button></div>`}
-    ${viva && !b.hecho ? `<details class="eu-sec" id="eu-b-mover"><summary>Mover a otro día</summary><div class="field" style="margin-top:8px"><label>Día</label><input type="date" id="eu-b-f" min="${hoy}" max="${esc(euDia(r.fecha, -1))}" value="${esc(b.d >= hoy ? b.d : hoy)}"></div><div class="field"><label>Hora <span class="meta">(vacía = la reparte la Agenda)</span></label><input type="time" id="eu-b-fh" value="${esc(euHoraLibre(b, b.d >= hoy ? b.d : hoy))}">${campoFin('eu-b-ffin')}</div><div class="actions" style="margin-top:4px"><button class="primary" id="eu-b-mv">Mover</button></div></details>
+    ${viva && !b.hecho && !b.preparada ? `<details class="eu-sec" id="eu-b-mover"><summary>Mover a otro día</summary><div class="field" style="margin-top:8px"><label>Día</label><input type="date" id="eu-b-f" min="${hoy}" max="${esc(euDia(r.fecha, -1))}" value="${esc(b.d >= hoy ? b.d : hoy)}"></div><div class="field"><label>Hora <span class="meta">(vacía = la reparte la Agenda)</span></label><input type="time" id="eu-b-fh" value="${esc(euHoraLibre(b, b.d >= hoy ? b.d : hoy))}">${campoFin('eu-b-ffin')}</div><div class="actions" style="margin-top:4px"><button class="primary" id="eu-b-mv">Mover</button></div></details>
       <details class="eu-sec" id="eu-b-hora"><summary>Cambiar hora</summary><div class="field" style="margin-top:8px"><label>Hora</label>${franjaChips('eu-b-h', b.h)}${horaInput('eu-b-h', b.h)}${campoFin('eu-b-fin')}</div><div class="actions" style="margin-top:4px"><button class="primary" id="eu-b-ch">Cambiar hora</button></div></details>` : ''}
-    <div class="actions" id="eu-b-acc"><button class="link" id="eu-b-ruta">Ver la ruta</button>${b.hecho ? '' : btcAccion('est', id)}${viva && !b.hecho ? '<button class="link" id="eu-b-quitar">Quitar del plan</button>' : ''}<button class="primary" id="eu-b-cerrar">Cerrar</button></div>
+    <div class="actions" id="eu-b-acc"><button class="link" id="eu-b-ruta">Ver la ruta</button>${b.hecho ? '' : btcAccion('est', id)}${viva && !b.hecho && !b.preparada ? '<button class="link" id="eu-b-quitar">Quitar del plan</button>' : ''}<button class="primary" id="eu-b-cerrar">Cerrar</button></div>
     <div class="actions" id="eu-b-qconf" hidden><span class="meta" style="margin:0">${ult ? `Es el último bloque de «${esc(ult.t)}»: el tema queda como visto y lo demás se vuelve a repartir. Puedes cambiarlo en Temas.` : 'Sale del plan y lo demás se vuelve a repartir.'}</span><button class="link" id="eu-b-qno">Cancelar</button><button class="primary" id="eu-b-qsi">Quitar</button></div>`);
   const body = euBody(); euWire(body); activarFranjas(body); body.scrollTop = 0;
   const pintar = () => { renderEstudio(); if (euBloqueDe(id)) euBloqueSheet(id); else closeSheet(); };
@@ -29285,8 +29710,8 @@ function euHistSesiones() {
     const nombre = [...new Set([estMatNombre(r), r.nombre].filter(Boolean))].join(' · ');
     const agregar = (x, id, manual) => {
       const b = plan.get(id), d = estDiaRegistro(r, x, id);
-      const tipo = manual ? 'Anotación manual' : b?.sn ? `Sesión ${b.sn}` : 'Sesión de ruta';
-      const detalle = [tipo, temas.get(manual ? x.tema : b?.tema), r.terminada ? 'Terminada' : r.archivada ? 'Archivada' : ''].filter(Boolean).join(' · ');
+      const tipo = x.preparadaId ? 'Avance parcial' : manual ? 'Anotación manual' : b?.sn ? `Sesión ${b.sn}` : 'Sesión de ruta';
+      const detalle = [tipo, (manual ? plan.get(x.preparadaId) : b)?.preparada?.titulo || temas.get(manual ? x.tema : b?.tema), r.terminada ? 'Terminada' : r.archivada ? 'Archivada' : ''].filter(Boolean).join(' · ');
       filtros.set(r.id, nombre);
       filas.push({ d, en: +x.en || 0, filtro: r.id, nombre, detalle, nota: x.nota, cantidad: euRealTxt(x, r),
         abrir: volver => manual ? euAnotarSheet(r.id, id, volver) : exCompletar(id, { historial: r.id, volver }) });
@@ -29361,7 +29786,7 @@ function euSesHtml(r) {
 // «Anotar estudio»: ruta (si hay varias), minutos, ejercicios, tema opcional y día (hoy). Con sesId, cambiarla o borrarla.
 function euProgresoEjHtml(r, cantidad, registro = {}) {
   if (!r || (!r.minEjSesion && !EU().ejOn(r))) return '';
-  const texto = [], min = r.minEjSesion || 0;
+  const texto = [], min = spRuta(r) ? 0 : r.minEjSesion || 0;
   if (min) texto.push(cantidad == null ? `Mínimo por sesión: <strong>${esc(euEjT(min, r))}</strong>` : `Sesión: <strong>${esc(cantidad)} de ${esc(min)}</strong> ${esc(euUnidad(r, min))} · ${cantidad >= min ? 'mínimo cumplido' : `faltan <strong>${esc(min - cantidad)}</strong>`}`);
   if (EU().ejOn(r)) {
     const meta = estMetaEjN(r);
@@ -29568,6 +29993,7 @@ function exAgMarcar(it, hecho, extra = {}) {
 // 2.21 (C) · Marcar un bloque con ejercicios lo deja hecho al momento; el aviso pregunta, opcional, «¿Cuántos ejercicios?». Devuelve true
 // si se ocupó del bloque (los que llaman ya no marcan). La hoja de siempre (exPedirEjHoja) queda para «Otro».
 function exPedirEj(it) {
+  if (exRegistrarPreparada(it.ref)) return true;
   if (agSoloEj(it) && !agHecho(it)) { exCompletar(it.ref, { marcar: exCompDeAg(it.ref, it.id) }); return true; }
   const b = exBloque(it.ref); if (!b || !(b.ej > 0)) return false;
   const x = agPorId(it.id) || it; if (agHecho(x)) return false;
@@ -29642,6 +30068,33 @@ function exTempMinPoner(T) {
 function exTempMinDe(ref) {
   const T = typeof tempAct === 'function' ? tempAct() : null; if (!T || T.tipo !== 'estudio' || T.ref !== ref) return 0;
   exTempMinPoner(T); const m = exTempMin && exTempMin.ref === ref ? exTempMin.min : 0; exTempMin = null; return m;
+}
+// Una sesión preparada se confirma con los datos reales. Congela solo su reloj
+// y consúmelo al guardar, también si se anotó un parcial. Al cancelar se puede reanudar.
+function exRegistrarPreparada(id, o = {}) {
+  const b = exBloque(id);
+  if (!b?.preparada || b.hecho) return false;
+  if (!window.est.jornadaPermitida(id)) return true;
+  const t = tempAct(), run = erRun();
+  const T = t?.tipo === 'estudio' && t.ref === id ? t : null;
+  const R = run?.id === id ? run : null;
+  if (T && !T.pausa && tempLeft(T) > 0) tempAlternar(T);
+  if (R && !R.pausa) erPausaCallada();
+  const min = o.min ?? (T ? tempTrabajoMin(T, 0) : R ? Math.round(erLlevaMin(R)) : undefined);
+  spRegistrar(id, { ...o, ...(min == null ? {} : { min }), alGuardar() {
+    if (T && tempAct() === T) {
+      if (cadDe(T) && exBloque(id)?.hecho) {
+        cadRes(T, 'hecho');
+        if (!cadSigue(T, 'registro')) cadFin(T);
+      } else { ES.temp = null; guardar(); tempParo(); tempRepintar(); }
+    }
+    const actual = R && erRun();
+    if (actual && actual.ini === R.ini && actual.id === id) {
+      erRunPoner(null); erNatQuitar(R); erTickOn(); erPintar();
+    }
+    o.alGuardar?.();
+  } });
+  return true;
 }
 const EXQ_CSS = `
   #ex-cuanto:not(.exq-in) { position: fixed; z-index: 41; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top, 0px)); width: min(440px, calc(100vw - 32px)); box-sizing: border-box;
@@ -29725,7 +30178,7 @@ function exModoExamen(id, opciones = {}) {
   if (!b || b.hecho || E.ruta(b.ruta)?.terminada || !E.jornadaPermitida(id)) return;
   const uid = auth?.uid || '', clave = 'est-examen:' + uid + ':' + id;
   const titulo = esc(E.textoBloque(b));
-  const ruta = E.ruta(b.ruta), unidad = euUnidad(ruta, 1);
+  const ruta = E.ruta(b.ruta), unidad = b.preparada ? 'ejercicio' : euUnidad(ruta, 1);
   const leer = () => { try { return JSON.parse(localStorage.getItem(clave)); } catch { return null; } };
   const guardarIntento = intento => {
     try { localStorage.setItem(clave, JSON.stringify(intento)); return true; }
@@ -29734,9 +30187,10 @@ function exModoExamen(id, opciones = {}) {
   const volver = () => { if (opciones.volver) opciones.volver(); else closeSheet(); };
   const intento = leer();
   if (!intento) {
-    const cantidad = Math.max(1, b.ej || E.ruta(b.ruta)?.minEjSesion || 1);
+    // En una guía se cronometra cada ejercicio por separado.
+    const cantidad = Math.max(1, b.preparada ? b.preparada.cantidad - spAvance(ruta, b).n : b.ej || ruta?.minEjSesion || 1);
     showSheet(`<form id="ex-config" data-sin-hecho><h2>Modo examen</h2><p class="meta">${titulo}</p>
-      <div class="field"><label for="ex-total">Cantidad de ${esc(euUnidad(ruta))}</label><input id="ex-total" type="number" inputmode="numeric" min="1" max="10000" required value="${cantidad}"></div>
+      <div class="field"><label for="ex-total">Cantidad de ${b.preparada ? 'ejercicios' : esc(euUnidad(ruta))}</label><input id="ex-total" type="number" inputmode="numeric" min="1" max="10000" required value="${cantidad}"></div>
       <div class="field"><label for="ex-limite">Minutos máximos por ${esc(unidad)}</label><input id="ex-limite" type="number" inputmode="numeric" min="1" max="240" required></div>
       <div class="actions"><button type="button" class="link" id="ex-salir">Cancelar</button><button type="submit" class="primary">Empezar examen</button></div></form>`);
     const form = $('#ex-config');
@@ -29760,7 +30214,7 @@ function exModoExamen(id, opciones = {}) {
     ${intento.fin || intento.agotado ? '<output id="ex-reloj" role="timer" aria-label="Tiempo restante" style="font-size:2rem;font-variant-numeric:tabular-nums">0:00</output>' : ''}
     <p class="meta" role="status" id="ex-estado"></p>
     <p>${intento.resueltos} de ${intento.total} resueltos</p>
-    <div class="actions">${intento.terminado ? `<button class="primary" id="ex-guardar">${intento.resueltos ? 'Guardar y completar sesión' : 'Cerrar examen'}</button>`
+    <div class="actions">${intento.terminado ? `<button class="primary" id="ex-guardar">${b.preparada && (intento.resueltos || intento.usado >= 60000) ? 'Registrar avance' : intento.resueltos ? 'Guardar y completar sesión' : 'Cerrar examen'}</button>`
       : intento.fin ? '<button class="primary" id="ex-resuelto">Resuelto</button><button class="link" id="ex-pasar">Pasar</button>'
       : '<button class="primary" id="ex-siguiente">Empezar siguiente</button><button class="link" id="ex-terminar">Terminar examen</button>'}</div></section>`);
   const panel = $('#ex-intento');
@@ -29794,6 +30248,13 @@ function exModoExamen(id, opciones = {}) {
     $('#ex-guardar').onclick = () => {
       if (!vigente()) return;
       const actual = euBloqueDe(id), ruta = actual && E.ruta(actual.ruta);
+      if (actual?.preparada && !actual.hecho && ruta && !ruta.terminada && (intento.resueltos || intento.usado >= 60000)) {
+        exRegistrarPreparada(id, {
+          min: Math.floor(intento.usado / 60000), ej: intento.resueltos, volver,
+          alGuardar: () => { if (JSON.stringify(leer()) === JSON.stringify(intento)) localStorage.removeItem(clave); }
+        });
+        return;
+      }
       if (intento.resueltos && actual && !actual.hecho && ruta && !ruta.terminada) {
         if (!E.jornadaPermitida(id)) return;
         const min = ruta.metaTipo === 'ej' ? 0 : Math.floor(intento.usado / 60000);
@@ -29826,9 +30287,10 @@ function exCompletar(id, o = {}) {
   const b = buscar();
   if (!E || !b) { toast('Ese bloque ya no está en el plan.'); if (o.historial) o.volver(); return; }
   const r = E.ruta(b.ruta); if (r && r.terminada && !o.historial) { toast('La ruta está terminada: queda como registro.'); return; }
+  if (!b.hecho && exRegistrarPreparada(id, { volver: o.volver })) return;
   if (!b.hecho && !E.jornadaPermitida(id)) return;
   let ejOn = false; try { ejOn = !!(r && (r.metaTipo === 'ej' || r.minEjSesion || E.ejOn(r) || +r.config.ejDia > 0)) || +b.ej > 0 || !!(b.hechoInfo && +b.hechoInfo.ej > 0); } catch {}
-  const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null, min = Math.max(1, Math.round(+(hi ? hi.min : 0) || +b.min || 25)), ej = Math.max(0, Math.round(+(hi ? hi.ej : r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) || 0)), nota = hi ? String(hi.nota || '') : '';
+  const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null, min = hi && b.preparada ? hi.min : Math.max(1, Math.round(+(hi ? hi.min : 0) || +b.min || 25)), ej = Math.max(0, Math.round(+(hi ? hi.ej : r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) || 0)), nota = hi ? String(hi.nota || '') : '';
   let ses = ''; try { ses = E.sesTexto(b) || ''; } catch {}
   const cuando = o.historial ? euHistFecha(estDiaRegistro(r, hi, id)) : euCuando(b.d);
   const soloEj = hi ? !o.historial && hi.min === 0 : r?.metaTipo === 'ej';
@@ -29901,12 +30363,18 @@ function exAnotadoBump(b, extra) {
 // Lo anotado aparte: 10 XP una vez por día y ruta, solo si es de hoy; se quitan al borrar la última de ese día.
 function exSesionOyente(x, extra) {
   if (!x || typeof x.ruta !== 'string') return;
-  const ref = `sa:${x.ruta}:${x.d}`;
-  try {
-    // Borrada o cambiada de día: cada día que se quedó sin ninguna pierde su XP (la de hoy incluida).
-    if (x.borrada || (extra && extra.antes)) { const r = window.est.ruta(x.ruta), L = r && Array.isArray(r.sesiones) ? r.sesiones : []; for (const d of new Set([x.d, extra && extra.antes && extra.antes.d].filter(Boolean))) if (!L.some(y => y.d === d)) xpQuitar(`sa:${x.ruta}:${d}`, { cualquierDia: true, m: 'Estudio anotado' }); }
-    if (!x.borrada && extra && extra.nueva && x.d === today()) xpGanar(10, 'Estudio anotado', ref, { cat: 'estudio', unica: true });
-  } catch (e) { console.warn('Estudio: XP de lo anotado', e); }
+  // Los parciales de un bloque no conceden ni mantienen el bono de las anotaciones libres.
+  if (!x.preparadaId && !extra?.antes?.preparadaId) {
+    try {
+      if (x.borrada || extra?.antes) {
+        const sesiones = window.est.ruta(x.ruta)?.sesiones || [];
+        for (const d of new Set([x.d, extra?.antes?.d].filter(Boolean))) {
+          if (!sesiones.some(y => !y.preparadaId && y.d === d)) xpQuitar(`sa:${x.ruta}:${d}`, { cualquierDia: true, m: 'Estudio anotado' });
+        }
+      }
+      if (!x.borrada && extra?.nueva && x.d === today()) xpGanar(10, 'Estudio anotado', `sa:${x.ruta}:${x.d}`, { cat: 'estudio', unica: true });
+    } catch (e) { console.warn('Estudio: XP de lo anotado', e); }
+  }
   guardar(); renderE(); renderAg();
 }
 // Los bloques hechos por día según la ruta (hechos[id], que se combina bloque a bloque con mod): { estudioBloques, estudioMin, estudioEj }.
@@ -29962,13 +30430,13 @@ function exOrgInit(base, organizado) {
   if (!exOk()) return;
   const M = org.manana, oc = new Set((M ? planDia(org.dest)?.ocultos : agenda().ocultos) || []);
   for (const b of exHoy(org.dest)) {
-    if (estSesTipo(b)) continue;
+    if (estSesTipo(b) && !spRuta(window.est.ruta(b.ruta))) continue;
     const it = (base || []).find(i => i.tipo === 'estudio' && i.ref === b.id);
-    org.est.set(b.id, { on: !!it || !oc.has(b.id), h: it?.h || b.h || '' });
+    org.est.set(b.id, { on: !!it || !oc.has(b.id), h: (b.preparada ? b.h : it?.h || b.h) || '' });
   }
   org.turnos = new Map();
   for (const r of estRutas()) {
-    if (r.terminada || r.fecha < org.dest || estIni(r) > org.dest) continue;
+    if (r.terminada || r.fecha < org.dest || estIni(r) > org.dest || spRuta(r)) continue;
     const sesiones = estJornadas(r), pendientes = sesiones.filter(b => !r.hechos[b.id]);
     const dia = estTurnoDia(r, org.dest, sesiones);
     if (!pendientes.length && !dia.hechas.length) continue;
@@ -30062,6 +30530,12 @@ function exOrgGuardar(mk, items) {
   }
   for (const [id, o] of org.est) {
     if (!o.on) continue; const b = exBloque(id); if (!b) continue;
+    if (b.preparada) {
+      if (b.d !== D) continue;
+      mk('estudio', id, exTexto(b), b.h, b.min, { iden: b.iden || '' });
+      agEditarPreparada(items[items.length - 1], D, o.h || '', org.duraciones?.['est:' + id]);
+      continue;
+    }
     mk('estudio', id, exTexto(b), o.h, b.min, { iden: b.iden || '' });
     const h = /^\d\d:\d\d$/.test(o.h || '') ? o.h : '';
     if (!o.turno && h !== (b.h || '')) { try { window.est.moverBloque(id, D, h); } catch {} }
@@ -30093,10 +30567,10 @@ function exIniDeBloque(b) {
   if (x.est === b.id || x.t === `Estudiar ${exTexto(b)}`) iniMarcar(i, true);
 }
 // Desde iniMarcar: la iniciativa de estudio hecha con un bloque de hoy no hecho → el bloque queda hecho.
-function exIniHecha(x) {
-  if (!exOk() || !x || !x.hecho) return;
+function exIniBloque(x) {
+  if (!exOk() || !x) return null;
   const b = (typeof x.est === 'string' && x.est ? exBloque(x.est) : null) || (x.t ? exHoy().find(y => `Estudiar ${exTexto(y)}` === x.t) : null);
-  if (b && !b.hecho && exHoy().some(x => x.id === b.id)) { try { window.est.marcar(b.id, true); } catch {} }
+  return b && !b.hecho && exHoy().some(x => x.id === b.id) ? b : null;
 }
 
 // ---------- 4. Ahora: un bloque de hoy pendiente y sin hora (los que tienen hora ya salen por agendaAhora) o con el examen a 3 días o menos.
@@ -30111,7 +30585,9 @@ function exAhora() {
 // ---------- 5. Enfoque: al terminar una sesión de tipo estudio, el bloque queda hecho si fue completa (o casi); si no, se ofrece marcarlo igual.
 function exFocoFin(s, mins, completa) {
   if (!s || s.tipo !== 'estudio' || typeof s.est !== 'string' || !s.est || !exOk()) return null;
-  const b = exBloque(s.est) || exSucesor(s); if (!b || b.hecho) return null;   // 2.14.1 (X) · replanificado durante la sesión: su sucesor
+  const b = exBloque(s.est) || exSucesor(s);   // 2.14.1 (X) · replanificado durante la sesión: su sucesor
+  if (b?.preparada) return { b, marcado: b.hecho, mins };
+  if (!b || b.hecho) return null;
   if (completa || mins >= b.min * 0.8) { const marcado = !!window.est.marcar(b.id, true, { min: Math.max(1, Math.round(mins)) }); return { b, marcado, mins }; }
   return { b, marcado: false, mins };
 }
@@ -30130,7 +30606,7 @@ function exFocoFinHtml(f) {
 function exFocoFinWire(f) {
   if (!f || f.marcado) return;
   const quitar = txt => { const p = $('#fr-est'); if (p) p.textContent = txt; $('#fr-est-si')?.remove(); $('#fr-est-no')?.remove(); };
-  $('#fr-est-si')?.addEventListener('click', () => { const b = exBloque(f.b.id); if (b && !b.hecho) { try { window.est.marcar(b.id, true, { min: Math.max(1, Math.round(f.mins)) }); } catch {} } quitar(`Bloque hecho: ${exTexto(f.b)}.`); });
+  $('#fr-est-si')?.addEventListener('click', () => { const b = exBloque(f.b.id); if (b && !b.hecho) { if (exRegistrarPreparada(b.id, { min: f.mins })) return; try { window.est.marcar(b.id, true, { min: Math.max(1, Math.round(f.mins)) }); } catch {} } quitar(`Bloque hecho: ${exTexto(f.b)}.`); });
   $('#fr-est-no')?.addEventListener('click', () => quitar('Sigue pendiente: si queda sin hacer, se reparte.'));
 }
 
@@ -30145,7 +30621,7 @@ function exHabito(b) {
 function exOyente(ev, b, extra) {
   if (ev === 'anotado') { exAnotadoBump(b, extra); return; }   // 2.21.7 (E)
   if (ev === 'sesion') { exSesionOyente(b, extra); return; }
-  if (ev === 'bloque' && extra === true && b && typeof b.id === 'string' && !window.exCuantoNo) { const id = b.id; setTimeout(() => exCuantoMostrar(id), 30); }   // 2.21.7 (E) · después de repintar
+  if (ev === 'bloque' && extra === true && b && !b.preparada && typeof b.id === 'string' && !window.exCuantoNo) { const id = b.id; setTimeout(() => exCuantoMostrar(id), 30); }   // 2.21.7 (E) · después de repintar
   if (ev === 'bloque' && extra === false && b && typeof b.id === 'string') exCuantoQuitar(b.id);
   if (ev === 'ruta') { if (!org) { renderE(); renderAg(); } return; }   // creada, editada, replanificada o archivada: lo de hoy en la Agenda cambia
   if (ev !== 'bloque' || !b || typeof b !== 'object') return;
@@ -30718,6 +31194,7 @@ function esToolBloque(a) {
   const id = String(a.bloque || '').trim(), b = id ? E.bloque(id) : null;
   if (!b) throw new Error('No encontré ese bloque. Los ids de los bloques de hoy salen en estudio_ver.');
   if (a.accion === 'hecho') {
+    if (exRegistrarPreparada(id)) return { bloque: esTexto(b), hecho: false, nota: 'Pendiente de confirmar el avance en Estudio.' };
     const ej = Number.isFinite(+a.ejercicios) && +a.ejercicios >= 0 ? Math.round(+a.ejercicios) : undefined, mn = Number.isFinite(+a.minutos) && +a.minutos > 0 ? Math.min(1440, Math.round(+a.minutos)) : undefined, nt = typeof a.nota === 'string' && a.nota.trim() ? a.nota.trim().slice(0, 200) : undefined;   // 2.22.6 (E)
     if (b.hecho) { if (ej === undefined && mn === undefined && nt === undefined) return { bloque: esTexto(b), hecho: true, nota: 'Ya estaba hecho.' }; const y = E.anotar(id, { ...(mn ? { min: mn } : {}), ...(ej !== undefined ? { ej } : {}), ...(nt !== undefined ? { nota: nt } : {}) }); return { bloque: esTexto(y || b), hecho: true, cambiado: true, minutos: y?.hechoInfo?.min, ejercicios: y?.hechoInfo?.ej }; }
     window.exCuantoNo = true; let x; try { x = E.marcar(id, true, { ...(ej === undefined ? {} : { ej }), ...(mn ? { min: mn } : {}), ...(nt !== undefined ? { nota: nt } : {}) }); } finally { window.exCuantoNo = false; } return { bloque: esTexto(x), hecho: true, minutos: x.hechoInfo?.min ?? x.min, ejercicios: x.hechoInfo?.ej ?? x.ej };
@@ -34952,6 +35429,7 @@ function btMarcarDentro(id, tipo, ref, hecho) {
   const f = btFuente(i, b.fecha); if (!f.existe) { toast('Eso ya no está en la app.'); return false; }
   hecho = hecho === undefined ? !f.hecho : !!hecho;
   if (f.hecho === hecho) return true;
+  if (hecho && tipo === 'est' && exRegistrarPreparada(ref, { volver: () => btFicha(id) })) return false;
   if (['habito', 'ini', 'prio', 'norma'].includes(tipo) && b.fecha !== today()) { toast('Esto se marca el día del bloque.'); return false; }
   if (hecho && tipo === 'habito' && hbRopaPedir(HT().habits.find(h => h.id === ref), today(), () => {
     btMarcarDentro(id, tipo, ref, true); btRefrescarFicha();
@@ -42181,9 +42659,9 @@ function tempDescansado(T) {
   return tempPomTramos(T).reduce((ms,f) => f.tipo === 'accion' ? ms :
     ms + Math.max(0, Math.min(ref, f.fin) - f.inicio), +T.descansos || 0);
 }
-function tempTrabajoMin(T) {
+function tempTrabajoMin(T, minimo = 1) {
   const transcurrido = Math.min(+T.fin,+T.pausa || Date.now()) - tempInicio(T);
-  return Math.max(1, Math.round((transcurrido - tempDescansado(T)) / 60000));
+  return Math.max(minimo, Math.round((transcurrido - tempDescansado(T)) / 60000));
 }
 function tempPomAlternar(T) {
   if (!T || T !== tempAct() || tempLeft(T) <= 0) return;
@@ -42252,10 +42730,14 @@ function agMinPoner(it0, m, hoja = false, callado = false) {
     }
     return true;
   }
-  x.min = m; x.minMan = 1;
-  const f = agFuente(x);
-  if (x.tipo === 'tarea' && f) { f.min = m; f.mod = Date.now(); save(); }
-  else if (x.tipo === 'ini' && f && f !== x) f.min = m;
+  const preparada = agEditarPreparada(x, today(), undefined, m);
+  if (preparada === null) return false;
+  if (!preparada) {
+    x.min = m; x.minMan = 1;
+    const f = agFuente(x);
+    if (x.tipo === 'tarea' && f) { f.min = m; f.mod = Date.now(); save(); }
+    else if (x.tipo === 'ini' && f && f !== x) f.min = m;
+  }
   guardar(); if (callado) return;
   renderAg(); try { iniRepintar(); } catch {}
   if (hoja && sheet.open) agItemSheet(agPorId(x.id) || x);
@@ -42308,6 +42790,7 @@ function tempHecho() {
   const T = tempAct(); if (!T) return;
   const it = tempItem(T);
   if (it?.soloReloj) { tempDejar(); return; }
+  if (T.tipo === 'estudio' && exRegistrarPreparada(T.ref)) return;
   if (agRopaPedir(it, () => {
     if (tempAct()?.id === T.id) tempHecho();
     else agFocoHecho(it);   // El reloj pudo avanzar de paso mientras se escribía.
@@ -42404,13 +42887,15 @@ function tempTick() {
     if (it && !it.v && !String(T.id).startsWith('cdx:')) tempConciliar(T, it);
     const l = tempLeft(T), txt = tempTxt(T);
     if (T.pomo && l > 0) tempPomTick(T);
-    if (T.tipo === 'estudio' && !T.cad && !T.pausa && l <= 0 && agJornada(T) && !agSoloEj(T)) {
+    if (T.tipo === 'estudio' && !T.cad && !T.pausa && l <= 0 && (exBloque(T.ref)?.preparada || (agJornada(T) && !agSoloEj(T)))) {
       tempFinAviso(T, { tarde: Date.now() - T.fin > 60000 });
-      exTempMinPoner(T);
       ES.temp = null;
       tempParo('fin');
-      if (it) agMarcarAviso(it, true);
-      else if (exBloque(T.ref) && !exBloque(T.ref).hecho) window.est.marcar(T.ref, true, { en: +T.fin, min: tempTrabajoMin(T) });
+      if (!exRegistrarPreparada(T.ref, { min: tempTrabajoMin(T, 0) })) {
+        exTempMinPoner(T);
+        if (it) agMarcarAviso(it, true);
+        else if (exBloque(T.ref) && !exBloque(T.ref).hecho) window.est.marcar(T.ref, true, { en: +T.fin, min: tempTrabajoMin(T) });
+      }
       guardar();
       if (sheet.open && $('#sheet-body')?.querySelector('.tm-big')) closeSheet();
       tempRepintar();
@@ -43121,6 +43606,7 @@ function cadPerdHtml(C) {
 function cadPerdWire(b, C, despues) {
   b.querySelectorAll('[data-cad-perd]').forEach(x => x.addEventListener('click', () => {
     const e = cadPerdPend(C)[+x.dataset.cadPerd]; if (!e) return;
+    if (e.it.tipo === 'estudio' && exRegistrarPreparada(e.it.ref, { volver: despues })) return;
     agMarcarAviso(e.it, true); despues();
   }));
 }
@@ -43835,7 +44321,8 @@ const agcCfgAg = {
       return;
     }
     const antes = it.min, man = it.minMan, ref = agMinDe(it);
-    agMinPoner(it, m, false, true); try { iniRepintar(); } catch {}
+    if (agMinPoner(it, m, false, true) === false) return;
+    try { iniRepintar(); } catch {}
     agAviso(`Tiempo máximo: ${fmtMin(m)}.`, () => {
       const x = agPorId(id); if (!x) return;
       agMinPoner(x, ref, false, true); if (antes === undefined) delete x.min; if (!man) delete x.minMan;
@@ -44471,6 +44958,8 @@ function rutinaDiaGuardar(rid, d, inicio, fin, filas, general = false) {
 function cdAgOtroE(d) {
   const t = today(); let L = [];
   try { if (d < t) L = ES.agendaHist?.[d] || []; else { const P = planDia(d); L = P && Array.isArray(P.items) ? P.items : []; } } catch {}
+  // cdExtras pinta las preparadas con la hora de la ruta y permite arrastrarlas.
+  if (d > t) L = L.filter(it => it && !agPreparadaFutura(it,d));
   return agVisibles(L,d).filter(it => it && it.t && it.tipo !== 'habito').map((it, i) => ({ id: 'cdo:' + i, jornada: agJornada(it), t: String(it.t), h: /^\d\d:\d\d$/.test(it.h || '') ? it.h : '', min: agMinDe(it), tk: agcTipoDe(it), color: agColorTipo(it), ok: !!it.hecho, lock: true, rs: false, meta: false, open: false, chk: false, pill: '', cad: '', etq: agCategoriaTexto(it), rut: '' }));
 }
 // El día entero: E y hijo para agcHtml. Los hábitos llevan id 'cdh:ID'; el primero de una cadena lleva la hora (la de ese día o la suya).
@@ -45121,6 +45610,7 @@ function cdExtras(d, its) {
   try { if (hoy) { A = agenda(); L = its && its.length ? its : agItems(); } else if (pasado) L = agVisibles(ES.agendaHist?.[d] || []); else { const P = planDia(d); L = agVisibles(P && Array.isArray(P.items) ? P.items : []); } } catch {}
   const clave = it => it.tipo === 'libre' ? (typeof it.esp === 'string' && it.esp ? 'esp:' + it.esp : '') : it.tipo === 'examen' ? 'examen:' + it.ref : it.ref !== undefined && it.ref !== null && it.ref !== '' ? it.tipo + ':' + it.ref : '';
   for (const it of L) if (it) {
+    if (!hoy && !pasado && agPreparadaFutura(it,d)) continue;
     const k = clave(it); if (k) ya.add(k);
     if (!hoy && !pasado && it.tipo === 'tarea') {
       const f = tareaViva(it.ref,d); if (f) ya.add('tarea:'+f.id);
@@ -45143,7 +45633,7 @@ function cdExtras(d, its) {
     if (ya.has(k)) return; ya.add(k);
     const fijo = own === 'fijo' || pasado;
     let h = cxHm(e.h), min = Math.max(5, Math.min(720, Math.round(+e.min) || 15));
-    const pos = cxPos(d, k);
+    const pos = own === 'est' && e.rs ? null : cxPos(d, k);
     if (own === '' && pos?.h) h = pos.h;
     if (pos?.min) min = pos.min;
     const chk = !!e.chk && hoy;
@@ -45171,7 +45661,7 @@ function cdExtras(d, its) {
       for (const r of (Es.examenes?.(d, d) || [])) if (r && r.fecha === d && !conEsp.has(r.ruta)) pon('examen:' + r.ruta, 'examen', r.ruta, 'fijo', { t: `Examen: ${r.nombre || r.materia || 'Estudio'}`, h: r.hora, min: r.min || 60, tk: 'estudio', etq: 'Examen' });
       for (const b of (Es.bloquesDe?.(d) || [])) { if (!b || !b.id) continue; const k = 'estudio:' + b.id; if (fuera(k)) continue;
         let tt = ''; try { tt = Es.textoBloque?.(b) || ''; } catch {}
-        pon(k, 'est', b.id, 'est', { t: tt || b.rutaNombre || 'Estudio', h: b.h, min: b.min, tk: 'estudio', ok: !!b.hecho, rs: false, etq: 'Estudio' }); }
+        pon(k, 'est', b.id, b.preparada && b.hecho ? 'fijo' : 'est', { t: tt || b.rutaNombre || 'Estudio', h: b.h, min: b.min, tk: 'estudio', ok: !!b.hecho, rs: !!b.preparada, etq: 'Estudio' }); }
       const tids = new Set((s.tareas?.items || []).map(x => x && x.id));
       let PD = null; try { PD = []; for (const r of estRutas()) for (const p of r.pendientes || []) if (p) PD.push(p); } catch { PD = null; }   // con las hechas (estPendientes solo da las de por hacer)
       for (const p of (PD || Es.pendientes?.() || [])) if (p && p.fecha === d && !(p.tareaId && tids.has(p.tareaId))) pon('pend:' + p.id, 'pend', p.id, 'fijo', { t: p.t, h: p.hora, min: p.min || 30, tk: 'estudio', ok: !!p.hecha, etq: 'Entrega de estudio' });
@@ -45309,8 +45799,17 @@ function cdXMover(id, hh) {
       agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = HT().tareas.items.find(z => z.id === ref); if (y) { y.hora = antes; y.mod = Date.now(); save(); } cdXRefrescar(); }); return; }
     if (own === 'ini') { const x = ini4Semana().items[iniIdx(ref)]; if (!x) return; const antes = x.hora || ''; x.hora = hh; guardar();
       agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = ini4Semana().items[iniIdx(ref)]; if (y) { y.hora = antes; guardar(); } cdXRefrescar(); }); return; }
-    if (own === 'est') { const Es = window.est, b = Es?.bloque?.(ref); if (!b) return; const antes = b.h || ''; Es.moverBloque(ref, d, hh);
-      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { try { Es.moverBloque(ref, d, antes); } catch {} cdXRefrescar(); }); return; }
+    if (own === 'est') {
+      const Es = window.est, b = Es?.bloque?.(ref);
+      if (!b || (b.preparada && (b.hecho || b.d !== d))) return;
+      if (!Es.moverBloque(ref, d, hh)) return toast('Revisa el horario de la sesión de estudio.');
+      agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => {
+        if (b.preparada) agRestaurarPreparada(b,d);
+        else Es.moverBloque(ref, d, b.h || '');
+        cdXRefrescar();
+      });
+      return;
+    }
     if (own === 'proy') { const p = (ES.proyectos || []).find(y => y.id === ref); if (!p || p.cuando !== d) return; const antes = p.hora || ''; p.hora = hh; guardar();
       agAviso(`«${nom}» pasa a las ${fmtHora(hh)}.`, () => { const y = (ES.proyectos || []).find(z => z.id === ref); if (y) { y.hora = antes; guardar(); } cdXRefrescar(); }); return; }
     if (own === 'bt') { const b = btGet(ref); if (!b) return; const antes = b.h; btEditar(ref, { h: hh }); guardar();
@@ -45324,6 +45823,15 @@ function cdXDurar(id, m) {
   const e = cdXE(id); if (!e || !e.cx || e.lock || e.cx.own === 'fijo') return;
   const { k, ref, own } = e.cx, mm = Math.max(5, Math.min(720, Math.round(m))), nom = e.t;
   try {
+    if (own === 'est') {
+      const b = window.est?.bloque(ref);
+      if (b?.preparada) {
+        if (b.hecho || b.d !== d) return;
+        if (!window.est.moverBloque(ref, d, undefined, mm)) return toast('Revisa el horario de la sesión de estudio.');
+        agAviso(`«${nom}»: ${fmtMin(mm)}.`, () => { agRestaurarPreparada(b,d); cdXRefrescar(); });
+        return;
+      }
+    }
     if (own && cxPos(d, k)?.min) {
       const antes = cxPosRaw(d, k);
       cxPosPoner(d, k, { min: mm });
@@ -48361,6 +48869,9 @@ function erCambiarSheet(cur, b, net) {
   // Terminar el que corre (con sus minutos reales) y empezar el otro: un solo aviso con «Deshacer» que lo devuelve todo como estaba.
   body.querySelector('#er-sw-fin').onclick = () => {
     const x = erRun(); closeSheet();
+    if (x && exRegistrarPreparada(x.id, { alGuardar: () => {
+      const d = destino(); if (d && !erRun()) erArrancar(d.r, d.y, erEtqDe(d.r, d.y.id));
+    } })) return;
     const c = x ? erCompletar(x, Math.max(1, Math.round(erLlevaMin(x))), { callado: true }) : null;
     const d = destino(); const n = d ? erArrancar(d.r, d.y, erEtqDe(d.r, d.y.id), { callado: true }) : null; if (!n) erPintar();
     if (c) toast(`${erMay(c.et)} hecho · ${fmtMin(c.mins)}.${n ? ` ${erMay(n.et)} en marcha.` : ''}`, { deshacer: () => { const y = erRun(); if (n && y && y.ini === n.ini) { erRunPoner(null); erNatQuitar(y); erTickOn(); } erDeshacer(c); } });
@@ -48401,6 +48912,12 @@ function erCompletar(run, mins, o = {}) {
     if (!E || !b) { toast('Ese bloque ya no está en el plan. No se contó.'); erPintar(); return null; }
     const r = E.ruta(b.ruta), et = (r && erEtqDe(r, b.id) !== 'bloque') ? erEtqDe(r, b.id) : erRunEt(run);
     if (b.hecho) { toast(`El ${et} ya estaba hecho.`); erPintar(); return null; }
+    if (b.preparada) {
+      if (o.tiempo && !o.tarde && !yaAviso && !ES.sesion && vacAdmiteEntrega(+run.fin)) erSonar();
+      erPintar();
+      exRegistrarPreparada(b.id, { min: Math.round(erLlevaMin(run)) });
+      return null;
+    }
     mins = Math.max(1, Math.min(1440, Math.round(+mins || +run.min || 25)));
     // Con meta de ejercicios, la pregunta de siempre («¿Cuánto estudiaste?») sale para anotar los ejercicios reales; sin ella, no hace falta.
     let preg = false; try { preg = !!E.ejOn?.(r); } catch {}
@@ -50641,12 +51158,16 @@ function raEstudioIndice(desde, hasta) {
     const cierre = r.archivada || r.terminada ? raDk(r.terminada?.en || r.cambiado) : '';
     if (r.archivada && !cierre) continue;
     const plan = new Map();
+    if (spRuta(r)) {
+      for (const [d,min] of Object.entries(spPlanMin(r))) if (enRango(d)) plan.set(d,min);
+    } else {
     for (const b of r.plan || []) if (enRango(b.d)) plan.set(b.d, (plan.get(b.d) || 0) + b.min);
     for (const [d, min] of Object.entries(r.meta?.base || {})) if (enRango(d)) plan.set(d, min);
     for (const [d, x] of Object.entries(r.fechas || {})) if (enRango(d) && x.min >= 0) plan.set(d, x.min);
+    }
     for (const [d, min] of plan) {
       if (!(min > 0) || d < r.inicio?.d || (r.fecha && d >= r.fecha) || (cierre && (d > cierre || (d === cierre && !dias.get(d)?.get(id)?.real)))) continue;
-      if (r.turnos?.[d]?.horas?.length === 0) continue;
+      if (!spRuta(r) && r.turnos?.[d]?.horas?.length === 0) continue;
       fila(d).plan += +min;
     }
   }
@@ -51283,13 +51804,22 @@ function eaPoner(id, D = today(), h = '', minutos) {
   if (!hh) { if (pb.d === D && eaHora(pb.h) && (D > hoy || toMin(pb.h) > nowMin())) { hh = pb.h; hArg = undefined; } else hArg = ''; }
   const d0 = pb.d, h0 = pb.h || '', hf0 = !!pb.hFija, Aa = agenda(), oc0 = D === hoy && (Aa.ocultos || []).includes(id), q0 = D === hoy ? (Aa.quit || {})['estudio:' + id] : undefined;
   let ocD0 = false; if (D !== hoy) { try { const P0 = planDia(D); ocD0 = !!(P0 && Array.isArray(P0.ocultos) && P0.ocultos.includes(id)); } catch {} }
-  const minAntes = pb.min; if (minutos) pb.min = minutos;
-  E.moverBloque(id, D, hArg);
+  const minAntes = pb.min;
+  if (pb.preparada) {
+    if (!eaHora(h)) { hArg = undefined; hh = h0; }
+    if (E.moverBloque(id,D,hArg,minutos)?.d !== D) return null;
+  } else {
+    if (minutos) pb.min = minutos;
+    E.moverBloque(id, D, hArg);
+  }
   const und = () => {   // «Deshacer»: el bloque vuelve a su día y su hora (si no lo marcaste ya), con el plan en orden y sus números
     const r2 = E.ruta(r.id), b2 = r2 && Array.isArray(r2.plan) ? r2.plan.find(p => p && p.id === id) : null; if (!b2 || (r2.hechos || {})[id]) return;
-    if (minutos) b2.min = minAntes;
-    b2.d = d0; b2.h = h0; if (hf0) b2.hFija = true; else delete b2.hFija;
-    try { estOrdenarPlan(r2); } catch {} try { estSesRenum(r2); } catch {} r2.cambiado = Date.now();
+    if (b2.preparada) agRestaurarPreparada(b0,D);
+    else {
+      if (minutos) b2.min = minAntes;
+      b2.d = d0; b2.h = h0; if (hf0) b2.hFija = true; else delete b2.hFija;
+      try { estOrdenarPlan(r2); } catch {} try { estSesRenum(r2); } catch {} r2.cambiado = Date.now();
+    }
     if (D === hoy) { const A2 = agenda(); if (d0 !== hoy) { const y = A2.items.find(i => i && i.tipo === 'estudio' && i.ref === id); if (y) { A2.items = A2.items.filter(i => i !== y); forget(y.id); } } if (oc0) { A2.ocultos = [...new Set([...(A2.ocultos || []), id])]; if (q0 !== undefined) { A2.quit = agQuitNorm(A2.quit); A2.quit['estudio:' + id] = q0; } } }
     else if (ocD0) { try { const P2 = planDia(D); if (P2) P2.ocultos = [...new Set([...(Array.isArray(P2.ocultos) ? P2.ocultos : []), id])]; } catch {} }
     guardar(); try { estAvisar('bloque', estEnriquecer(r2, b2), null); } catch {} try { renderE(); renderAg(); } catch {} try { cdRender(true); } catch {}
