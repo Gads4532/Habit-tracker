@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -37,6 +38,7 @@ import java.util.concurrent.Executors;
 
 /** Selector nativo independiente. Ni el catálogo ni la selección pasan por el WebView. */
 public final class PausaActivity extends Activity {
+    static final String MEDITAR = "io.github.gads4532.organizacion.MEDITAR";
     private static final int FONDO = 0xff101819, PANEL = 0xff1c292a, TEXTO = 0xfff3f4ef,
             MENTA = 0xffb9e2d0, SUAVE = 0xffbecac7;
     private static final int LLENO = ViewGroup.LayoutParams.MATCH_PARENT, AUTO = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -48,7 +50,8 @@ public final class PausaActivity extends Activity {
     private boolean editar, cargando = true;
     private int revision;
     private EditText buscar;
-    private TextView accion, espera, ayuda, vacio, widget;
+    private TextView accion, espera, ayuda, vacio, widget, dia;
+    private LinearLayout enlaces;
     private ListView lista;
     private final Filas filas = new Filas();
 
@@ -87,6 +90,23 @@ public final class PausaActivity extends Activity {
         espera.setOnClickListener(v -> elegirTiempo());
         cab.addView(espera);
         cuerpo.addView(cab);
+
+        // El segundo icono del teléfono también da acceso a Organización Personal.
+        // La pantalla previa de cada app se mantiene separada de estos controles.
+        enlaces = columna();
+        enlaces.setPadding(0, dp(10), 0, dp(4));
+        dia = enlace("", AgendaTelefono.ABRIR);
+        dia.setTextColor(TEXTO);
+        enlaces.addView(dia, new LinearLayout.LayoutParams(LLENO,AUTO));
+        LinearLayout opciones = fila();
+        LinearLayout.LayoutParams izquierda = new LinearLayout.LayoutParams(0,AUTO,1.15f);
+        izquierda.rightMargin = dp(8);
+        opciones.addView(enlace("Avisos y widgets", AbrirAgendaActivity.ABRIR), izquierda);
+        opciones.addView(enlace("Meditación", MEDITAR), new LinearLayout.LayoutParams(0,AUTO,1));
+        LinearLayout.LayoutParams acciones = new LinearLayout.LayoutParams(LLENO,AUTO);
+        acciones.topMargin = dp(8);
+        enlaces.addView(opciones,acciones);
+        cuerpo.addView(enlaces,new LinearLayout.LayoutParams(LLENO,AUTO));
         ayuda = texto("",15,SUAVE,false);
         ayuda.setPadding(0,dp(16),0,dp(14));
         cuerpo.addView(ayuda);
@@ -118,7 +138,7 @@ public final class PausaActivity extends Activity {
         centro.addView(vacio, new FrameLayout.LayoutParams(LLENO,LLENO));
         lista.setEmptyView(vacio);
 
-        widget = boton("Añadir widget",false);
+        widget = boton("Añadir widget de Pausa",false);
         widget.setOnClickListener(v -> pedirWidget());
         cuerpo.addView(widget, new LinearLayout.LayoutParams(LLENO,AUTO));
         accion = boton("",true);
@@ -141,6 +161,7 @@ public final class PausaActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        pintar();
         permiteFijar = PausaAccesos.admite(this);
         fijados = PausaAccesos.fijados(this);
         if (!editar) marcadas = PausaConfig.seleccion(this);
@@ -198,7 +219,18 @@ public final class PausaActivity extends Activity {
         return getResources().getConfiguration().screenHeightDp < 450;
     }
 
+    private TextView enlace(String titulo, String destino) {
+        TextView b = boton(titulo,false);
+        b.setPadding(dp(6),dp(6),dp(6),dp(6));
+        b.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class).setAction(destino)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
+        return b;
+    }
+
     private void pintar() {
+        enlaces.setVisibility(editar ? View.GONE : View.VISIBLE);
+        String fecha = new java.text.SimpleDateFormat("EEEE d 'de' MMMM",ES).format(new java.util.Date());
+        dia.setText("Agenda · " + fecha + "  ›");
         int s = PausaConfig.segundos(this);
         espera.setText(s + " s  ▾");
         espera.setContentDescription("Duración de la pausa, " + s + " segundos");
@@ -222,7 +254,7 @@ public final class PausaActivity extends Activity {
                 visibles.add(app);
         }
         vacio.setText(cargando ? "Buscando aplicaciones…" : editar ? "Sin resultados" :
-                "La aplicación solo se abrirá cuando pulses «Continuar».");
+                "Desde estos accesos, la app solo se abre al pulsar «Continuar».");
         filas.notifyDataSetChanged();
     }
 

@@ -16,6 +16,9 @@ import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -51,6 +54,7 @@ public class AvisoReceptor extends BroadcastReceiver {
     static final String K_ACTIVAS = "activas";   // claves con alarma pendiente
     static final String K_DADOS = "dados";       // «hora\nclave» de los avisos ya publicados (los últimos 12)
     static final int MAX_ACTIVAS = 80;
+    private static final String PENDIENTE = "pendiente:";
 
     // La app está a la vista (MainActivity entre onResume y onPause).
     static volatile boolean appVisible = false;
@@ -66,6 +70,15 @@ public class AvisoReceptor extends BroadcastReceiver {
         long desde = p.getLong("vac_desde", 0), fin = p.getLong("vac_fin", 0);
         return ms < p.getLong("vac_vuelta", 0) || (desde > 0 && ms >= desde && ms < fin)
                 || (fin > 0 && System.currentTimeMillis() >= fin && ms < fin);
+    }
+
+    static void fijar(Context c, AlarmManager am, long cuando, PendingIntent pi) {
+        try {
+            if (exacto(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
+        }
     }
 
     // ---------- Programar y quitar
@@ -89,16 +102,57 @@ public class AvisoReceptor extends BroadcastReceiver {
         long pedido = cuando;   // la hora de la página (la clave de avisoDado), aunque la alarma se adelante a «ya»
         if (cuando < System.currentTimeMillis()) cuando = System.currentTimeMillis() + 500;
         PendingIntent pi = alarmaIntent(c, id, pedido, titulo, texto, sonido);
-        try {
-            if (exacto(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
-        } catch (SecurityException e) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
-        }
+        fijar(c, am, cuando, pi);
         act.add(id);
         SharedPreferences.Editor editar = p.edit().putStringSet(K_ACTIVAS, act);
+        editar.putString(PENDIENTE + id, new JSONArray().put(pedido).put(titulo).put(texto).put(sonido).toString());
         if ("su|bajar".equals(id)) editar.putLong("sueno_prevista", pedido);
         editar.apply();
+    }
+
+    static int personalesPendientes(Context c) {
+        SharedPreferences p = prefs(c);
+        long ahora = System.currentTimeMillis();
+        int n = 0;
+        for (String id : p.getStringSet(K_ACTIVAS, Collections.emptySet())) {
+            if (!id.startsWith("agenda|personal-")) continue;
+            try {
+                long cuando = new JSONArray(p.getString(PENDIENTE + id, "[]")).getLong(0);
+                if (cuando > ahora && !enSilencio(c, cuando)) n++;
+            } catch (JSONException ignored) { }
+        }
+        return n;
+    }
+
+    // Tras un reinicio Android vacía AlarmManager, pero la web conserva las claves de los
+    // avisos y no los vuelve a pedir. Restaurar los futuros desde la copia privada del teléfono.
+    static synchronized void restaurar(Context c, boolean reinicio) {
+        SharedPreferences p = prefs(c);
+        long ahora = System.currentTimeMillis();
+        for (String id : p.getStringSet(K_ACTIVAS, Collections.emptySet())) {
+            String json = p.getString(PENDIENTE + id, null);
+            if (json == null) {
+                if (reinicio) quitarActiva(c, id); // Clave de una versión anterior, sin datos recuperables.
+                continue;
+            }
+            try {
+                JSONArray datos = new JSONArray(json);
+                long cuando = datos.getLong(0);
+                if (cuando <= ahora && "su|bajar".equals(id)) {
+                    Calendar proximo = Calendar.getInstance();
+                    proximo.setTimeInMillis(cuando);
+                    do { proximo.add(Calendar.DAY_OF_MONTH, 1); } while (proximo.getTimeInMillis() <= ahora);
+                    cuando = proximo.getTimeInMillis();
+                }
+                if (cuando <= ahora) {
+                    if (reinicio || ahora - cuando > 15 * 60_000L) quitarActiva(c, id);
+                    continue;
+                }
+                programar(c, id, cuando, datos.getString(1), datos.getString(2), datos.getBoolean(3));
+            } catch (JSONException e) {
+                quitarActiva(c, id);
+            }
+        }
     }
 
     // id vacío: todas las alarmas pendientes y sus avisos.
@@ -107,15 +161,25 @@ public class AvisoReceptor extends BroadcastReceiver {
         SharedPreferences p = prefs(c);
         Set<String> act = new HashSet<>(p.getStringSet(K_ACTIVAS, new HashSet<>()));
         List<String> ids = new ArrayList<>();
-        if (id == null || id.isEmpty()) ids.addAll(act); else ids.add(id);
+        SharedPreferences.Editor editar = p.edit();
+        if (id == null || id.isEmpty()) {
+            AvisosAgenda.borrar(c);
+            ids.addAll(act);
+            for (String dado : p.getStringSet(K_DADOS, Collections.emptySet())) {
+                int salto = dado.indexOf('\n');
+                if (salto >= 0) ids.add(dado.substring(salto + 1));
+            }
+            editar.remove(K_DADOS);
+        } else ids.add(id);
         NotificationManagerCompat nm = NotificationManagerCompat.from(c);
         for (String k : ids) {
             if (am != null) am.cancel(alarmaIntent(c, k, 0, "", "", true));
             nm.cancel(k, ID_AVISO);
             act.remove(k);
+            editar.remove(PENDIENTE + k);
         }
         if (id == null || id.isEmpty()) { act.clear(); nm.cancel(ID_AVISO); }
-        p.edit().putStringSet(K_ACTIVAS, act).apply();
+        editar.putStringSet(K_ACTIVAS, act).apply();
     }
 
     // ¿Ya salió el aviso de esta clave para esta hora? (margen de 2 s por el redondeo)
@@ -135,12 +199,12 @@ public class AvisoReceptor extends BroadcastReceiver {
         Collections.sort(l, (a, b) -> Long.compare(hora(b), hora(a)));
         Set<String> act = new HashSet<>(p.getStringSet(K_ACTIVAS, new HashSet<>()));
         act.remove(id);
-        p.edit().putStringSet(K_DADOS, new HashSet<>(l.subList(0, Math.min(12, l.size())))).putStringSet(K_ACTIVAS, act).apply();
+        p.edit().remove(PENDIENTE + id).putStringSet(K_DADOS, new HashSet<>(l.subList(0, Math.min(12, l.size())))).putStringSet(K_ACTIVAS, act).apply();
     }
 
     private static synchronized void quitarActiva(Context c, String id) {
         Set<String> act = new HashSet<>(prefs(c).getStringSet(K_ACTIVAS, new HashSet<>()));
-        if (act.remove(id)) prefs(c).edit().putStringSet(K_ACTIVAS, act).apply();
+        if (act.remove(id)) prefs(c).edit().remove(PENDIENTE + id).putStringSet(K_ACTIVAS, act).apply();
     }
 
     private static long hora(String x) {
@@ -173,15 +237,33 @@ public class AvisoReceptor extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent in) {
         String id = in.getStringExtra(EXTRA_ID);
-        if (id == null) id = "";
+        if (id == null) return;
         long cuando = in.getLongExtra(EXTRA_CUANDO, 0);
+        synchronized (AvisoReceptor.class) {
+            SharedPreferences p = prefs(c);
+            if (!p.getStringSet(K_ACTIVAS, Collections.emptySet()).contains(id)) return;
+            String json = p.getString(PENDIENTE + id, null);
+            try {
+                if (json != null && new JSONArray(json).getLong(0) != cuando) return;
+            } catch (JSONException e) { return; }
+            entregar(c, id, cuando, in.getStringExtra(EXTRA_TITULO), in.getStringExtra(EXTRA_TEXTO),
+                    in.getBooleanExtra(EXTRA_SONIDO, true));
+        }
+    }
+
+    static synchronized void entregar(Context c, String id, long cuando, String titulo, String texto, boolean sonido) {
         boolean dormir = "su|bajar".equals(id);
         boolean agenda = id.startsWith("agenda|");
         if ((!dormir && !agenda && appVisible) || !permitidos(c) || enSilencio(c, cuando) || enSilencio(c, System.currentTimeMillis())) { quitarActiva(c, id); return; }
-        String titulo = in.getStringExtra(EXTRA_TITULO);
-        String texto = in.getStringExtra(EXTRA_TEXTO);
-        boolean sonido = in.getBooleanExtra(EXTRA_SONIDO, true);
         canales(c);
+        if (agenda && Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            NotificationChannel canal = nm == null ? null : nm.getNotificationChannel("agenda");
+            if (canal != null && canal.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                quitarActiva(c, id);
+                return;
+            }
+        }
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, agenda ? "agenda" : sonido ? CANAL : CANAL_SILENCIO)
                 .setSmallIcon(R.drawable.ic_aviso)
                 .setContentTitle(titulo == null || titulo.isEmpty() ? c.getString(R.string.aviso_titulo) : titulo)
@@ -208,7 +290,7 @@ public class AvisoReceptor extends BroadcastReceiver {
                 do { proximo.add(Calendar.DAY_OF_MONTH, 1); } while (proximo.getTimeInMillis() <= System.currentTimeMillis());
                 programar(c, id, proximo.getTimeInMillis(), titulo, texto, sonido);
             }
-        } catch (SecurityException ignored) { }
+        } catch (SecurityException e) { quitarActiva(c, id); }
     }
 
     // Tocar el aviso o sus botones abre la app (la actividad ya abierta, si la hay) y le pide la acción a la página.
@@ -239,7 +321,7 @@ public class AvisoReceptor extends BroadcastReceiver {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        nm.createNotificationChannel(new NotificationChannel("agenda", "Agenda", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel("agenda", "Agenda", NotificationManager.IMPORTANCE_HIGH));
         NotificationChannel a = new NotificationChannel(CANAL, c.getString(R.string.canal_temporizador), NotificationManager.IMPORTANCE_HIGH);
         a.setDescription(c.getString(R.string.canal_temporizador_desc));
         a.enableVibration(true);

@@ -269,6 +269,17 @@ public final class AgendaTelefono extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context c, Intent i) {
+        String accion = i.getAction();
+        if (AvisosAgenda.ACCION.equals(accion)) {
+            AvisosAgenda.actualizar(c, System.currentTimeMillis());
+            return;
+        }
+        // El cambio de actividad o de fecha solo actualiza el panel y el widget.
+        // Después de reiniciar o cambiar los permisos hay que recuperar también las alarmas.
+        if (accion != null) {
+            AvisoReceptor.restaurar(c, Intent.ACTION_BOOT_COMPLETED.equals(accion));
+            AvisosAgenda.actualizar(c, System.currentTimeMillis());
+        }
         actualizar(c);
     }
 }

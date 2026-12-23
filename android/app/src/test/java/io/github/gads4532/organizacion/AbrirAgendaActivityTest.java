@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.WebView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -27,6 +29,30 @@ public class AbrirAgendaActivityTest {
         AbrirAgendaActivity entrada = Robolectric.buildActivity(AbrirAgendaActivity.class, enlace).create().get();
         assertTrue(entrada.isFinishing());
         return shadowOf(entrada).getNextStartedActivity();
+    }
+
+    @Test public void pausaPermiteIrAlDiaLosAvisosYLaMeditacion() {
+        var ctl = Robolectric.buildActivity(PausaActivity.class).setup();
+        PausaActivity pausa = ctl.get();
+        LinearLayout enlaces = ReflectionHelpers.getField(pausa, "enlaces");
+        LinearLayout fila = (LinearLayout) enlaces.getChildAt(1);
+        assertTrue(enlaces.isShown());
+        TextView dia = (TextView) enlaces.getChildAt(0);
+        assertTrue(dia.getText().toString().startsWith("Agenda · "));
+        dia.performClick();
+        Intent hoy = shadowOf(pausa).getNextStartedActivity();
+        assertEquals(AgendaTelefono.ABRIR, hoy.getAction());
+        fila.getChildAt(0).performClick();
+        assertEquals(AbrirAgendaActivity.ABRIR, shadowOf(pausa).getNextStartedActivity().getAction());
+        fila.getChildAt(1).performClick();
+        Intent meditar = shadowOf(pausa).getNextStartedActivity();
+        assertEquals(PausaActivity.MEDITAR, meditar.getAction());
+        assertEquals(MainActivity.class.getName(), meditar.getComponent().getClassName());
+        MainActivity app = Robolectric.buildActivity(MainActivity.class, meditar).create().get();
+        WebView web = ReflectionHelpers.getField(app, "web");
+        shadowOf(web).getWebViewClient().onPageFinished(web, MainActivity.HOME);
+        assertEquals("window.abrirMeditacion?.()", shadowOf(web).getLastEvaluatedJavascript());
+        ctl.pause().stop().destroy();
     }
 
     @Test public void soloAdmiteElEnlaceExacto() {
