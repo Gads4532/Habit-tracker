@@ -2,6 +2,10 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Sesiones de estudio en la Agenda de Android · 2.48.1
+
+Abre la app para actualizar la Agenda del teléfono. Las sesiones con medalla muestran la cantidad de trabajo, los minutos y el progreso. Si hay un descanso entre dos sesiones, aparece junto a la primera sin sumar una tarea pendiente ni generar otro aviso.
+
 ## Agenda en Android y avisos para dormir · 2.48.0
 
 [Actualiza Organización Personal para Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). Abre la aplicación instalada y entra en **Agenda → Avisos y widgets**.
