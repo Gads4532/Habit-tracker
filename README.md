@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Historial de sesiones · 2.54.0
+
+En **Estudio → Historial de sesiones**, filtra por ruta y pulsa **Editar** en la sesión que quieras corregir. La lista empieza por las más recientes e incluye rutas terminadas y archivadas. Pulsa **Ver más sesiones** para consultar registros anteriores.
+
+- En una sesión de ruta puedes corregir los minutos, la cantidad y la nota. Se mantiene la fecha de finalización para conservar el registro del plan.
+- En una anotación manual puedes cambiar los minutos, la cantidad, el día y el tema, o borrar la anotación.
+- En **Estudio libre** puedes ajustar el inicio y los minutos. En los días anteriores solo aparecen actividades que Agenda conservó como estudio.
+
 ## Material de estudio · 2.53.0
 
 En **Estudio → Revisión de contenidos → Material** puedes buscar por tema, nombre o tipo de archivo. El visor abre las páginas originales, conserva la numeración de los ejercicios y permite saltar a otra página de un libro. Desde una guía puedes pasar a sus ejercicios y volver a la actividad pendiente desde Agenda. La biblioteca y las marcas de progreso pertenecen a cada cuenta.
@@ -14,9 +22,11 @@ En Android, abre la campana y permite las notificaciones de **Sesiones con medal
 
 ## Actualizar la app
 
-Si aún tienes el APK anterior, [descarga la actualización de Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk) e instálala sobre la versión anterior. Conserva la instalación y tus datos.
+En Android, **Actualizar app** aparece primero en **Ajustes**, con las versiones de la interfaz y del APK. Una versión de Android pendiente también se anuncia arriba al abrir la app. Si cierras ese aviso, podrás actualizar desde Ajustes.
 
-Para las actualizaciones siguientes, abre **Ajustes → Actualizar app → Buscar actualización**. La app consulta la publicación oficial en GitHub. Si hay una versión más reciente de la misma app y con la misma firma, verás **Instalar actualización**. Si Android te pide autorizar esta fuente, vuelve después a la app y confirma en el instalador. Puedes cancelar. **Buscar actualización web** actualiza únicamente la interfaz web.
+Pulsa **Actualizar app → Buscar actualización**. Si hay una versión más reciente de la misma app y con la misma firma, verás **Instalar actualización**. Android te pedirá confirmación. Si tu APK es anterior al actualizador integrado, el botón abre la [descarga oficial](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). Abre el archivo y acepta **Actualizar** sin desinstalar la app.
+
+**Actualizar web** comprueba los cambios de la interfaz. Si ves **Aplicar actualización web**, púlsalo para recargar. Si tenías una versión antigua abierta, cierra la app desde recientes y ábrela con conexión. En el navegador y en el acceso web solo se actualiza la interfaz.
 
 ## Bloqueo de apps en Android
 

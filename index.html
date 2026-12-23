@@ -137,7 +137,21 @@
   .field { margin-top: 14px; }
   .upd { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; margin: 0 0 20px;
     border: 1.5px solid var(--text); border-radius: 12px; font-size: .9rem; }
-  .upd .primary { padding: 7px 14px; }
+  .upd .primary { padding: 7px 14px; min-height:44px; }
+  #op-android-upd { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
+    gap:0 6px; border:1px solid var(--line); background:color-mix(in srgb,var(--green) 8%,var(--bg)); padding:8px 4px 8px 14px; }
+  #op-android-upd strong, #op-android-upd small { display:block; line-height:1.35; }
+  #op-android-upd small { margin-top:3px; font-size:.8rem; }
+  #op-android-ocultar { width:44px; height:44px; font-size:1.45rem; }
+  #op-android-nota { grid-column:1/-1; }
+  #op-android-nota:not(:empty) { padding:8px 10px 4px 0; }
+  .op-actualizar { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; min-height:44px; font-weight:650; }
+  @media(max-width:420px) {
+    #op-android-upd { grid-template-columns:minmax(0,1fr) auto; padding:10px 12px; }
+    #op-android-ocultar { grid-area:1/2; }
+    #op-android-accion { grid-column:1/-1; margin-top:9px; }
+    #op-android-accion .op-actualizar { width:100%; }
+  }
   /* Modo, días y horas en el formulario */
   .seg { position: relative; display: flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; margin-top: 6px; }
   .seg label { flex: 1; margin: 0; text-align: center; padding: 8px 4px; font-size: .88rem; color: var(--muted); cursor: pointer; }
@@ -1083,7 +1097,13 @@
 </aside>
 <div id="pantalla-app"><div id="contenido-app">
 <main>
-  <div class="upd" id="upd" hidden><span>Hay una versión nueva lista.</span><button class="primary" id="upd-go">Actualizar</button></div>
+  <section class="upd" id="op-android-upd" hidden aria-labelledby="op-android-titulo">
+    <div><strong id="op-android-titulo"></strong><small id="op-android-desde"></small></div>
+    <div id="op-android-accion"></div>
+    <button id="op-android-ocultar" type="button" aria-label="Ocultar este aviso de actualización">×</button>
+    <div id="op-android-nota" role="status"></div>
+  </section>
+  <div class="upd" id="upd" hidden><span>Nueva versión web lista</span><button class="primary" id="upd-go">Actualizar web</button></div>
   <header class="top">
     <div>
       <button class="link" id="ir-inicio" hidden>‹ Inicio</button>
@@ -1517,7 +1537,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.53.0';
+const APP_VERSION = '2.54.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -2495,7 +2515,7 @@ function unirAgendaHist(eN, eO, out) {
       : it.tipo === 'tarea' ? out.tareas.items.some(x => x.id === it.ref && x.hecha && !(+x.hechaEn && dayKey(new Date(+x.hechaEn)) > k))
       : it.tipo === 'ini' ? [eN, eO].some(e => lista(e.iniHist?.[k]).includes(it.ref) || (e.iniciativas4?.dia === k && lista(e.iniciativas4.items).some(x => x?.k === it.ref && x.hecho)))
       : it.tipo === 'plan' ? pl.some(x => x?.id === it.ref && x.hecho) : false);
-    if (lista(v.items).length) H[k] = unir(lista(v.items).filter(it => it && typeof it === 'object').map(it => ({ tipo: it.tipo, ref: it.ref, t: it.t, h: it.h, min: it.min, hecho: hecho(it), ...(it.iden ? { iden: it.iden } : {}), ...(it.foco ? { foco: true } : {}), ...(it.esp ? { esp: it.esp } : {}), ...(it.tipo === 'prio' ? { pv: 1 } : {}), ...(it.oc ? { oc: 1 } : {}) })), H[k]);   // 2.13 · con su iden (voto)
+    if (lista(v.items).length) H[k] = unir(lista(v.items).filter(it => it && typeof it === 'object').map(it => ({ tipo: it.tipo, ref: it.ref, t: it.t, h: it.h, min: it.min, hecho: hecho(it), ...(it.tipo === 'libre' && (it.estL || it.cat === 'estudio') ? { id: it.id, estL: 1, cat: 'estudio' } : {}), ...(it.iden ? { iden: it.iden } : {}), ...(it.foco ? { foco: true } : {}), ...(it.esp ? { esp: it.esp } : {}), ...(it.tipo === 'prio' ? { pv: 1 } : {}), ...(it.oc ? { oc: 1 } : {}) })), H[k]);   // 2.13 · con su iden (voto)
   }
   return H;
 }
@@ -8653,8 +8673,30 @@ $('#backup-file').onchange = async e => {
 
 // Sin internet: el service worker guarda la app en el teléfono tras la primera apertura.
 // Actualizar nunca toca tus datos: viven aparte, en el almacenamiento del teléfono.
-let swReg = null;
-const showUpdate = () => { $('#upd').hidden = false; };
+// La interfaz y el APK tienen versiones independientes. El aviso web nunca descarga un APK.
+let swReg = null, opAplicando = false, opWebExterna = false, opUltimaWeb = Date.now();
+const showUpdate = () => {
+  $('#upd').hidden = false;
+  opPintarVersiones();
+};
+function opAplicarWeb() {
+  if (opAplicando) return;
+  if (opWebExterna && !swReg?.waiting) { location.reload(); return; }
+  if (!swReg?.waiting) return;
+  opAplicando = true;
+  $('#upd-go').disabled = true;
+  $('#upd-go').textContent = 'Actualizando…';
+  swReg.waiting.postMessage('SKIP_WAITING');
+  // Algunos WebView no entregan controllerchange al volver del segundo plano.
+  setTimeout(() => {
+    if (!swReg?.waiting) location.reload();
+    else {
+      opAplicando = false;
+      $('#upd-go').disabled = false;
+      $('#upd-go').textContent = 'Reintentar';
+    }
+  }, 4000);
+}
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').then(r => {
     swReg = r;
@@ -8664,40 +8706,144 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(); });
     });
   }).catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+  // En otra pestaña la activación ya terminó. Dejar que la persona elija cuándo recargar.
+  let opControlada = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (opAplicando) { location.reload(); return; }
+    if (opControlada && navigator.serviceWorker.controller) {
+      opWebExterna = true;
+      showUpdate();
+    }
+    opControlada = !!navigator.serviceWorker.controller;
+  });
 }
-$('#upd-go').onclick = () => { swReg?.waiting?.postMessage('SKIP_WAITING'); setTimeout(() => location.reload(), 600); };
-// El service worker solo comprueba la web. La aplicación de Android se actualiza aparte.
-function opVersionApp(fila) {
-  const titulo = fila.querySelector('[data-version]'), boton = fila.querySelector('button'), estado = fila.querySelector('[role="status"]');
-  const android = OP_ANDROID || opPuenteAndroid();
+$('#upd-go').onclick = opAplicarWeb;
+
+// Último APK verificado al publicar esta interfaz. La información pública de la versión
+// puede subir este mínimo. La URL de descarga y la comprobación de la firma son fijas.
+const OP_APK_BASE = 42;
+let opUltimaAPK = OP_APK_BASE, opConsultaAPK = 0;
+const opVersionCodigo = v => /^1\.0\.\d{1,8}$/.test(v) ? Number(v.slice(4)) : 0;
+function opAndroidActual() {
+  const p = window.OrgAndroid;
+  const nativo = OP_ANDROID || opPuenteAndroid() || (opSistemaAndroid && typeof p?.actualizarApp === 'function');
   let version = '';
-  if (android) {
-    try { version = window.OrgAndroid?.versionInstalada?.(); } catch {}
-  }
-  titulo.textContent = (opSistemaAndroid && !android ? 'Acceso web v' : 'Web v') + APP_VERSION;
-  if (android) titulo.textContent += version ? ' · App Android v' + version : ' · App Android sin versión identificada';
-  if (android && typeof window.OrgAndroid?.actualizarApp === 'function') {
-    const actualizar = document.createElement('button');
-    actualizar.type = 'button';
-    actualizar.className = 'link op-actualizar';
-    actualizar.textContent = 'Actualizar app';
-    actualizar.onclick = () => {
+  try { if (nativo) version = p?.versionInstalada?.() || ''; } catch {}
+  const codigo = opVersionCodigo(version);
+  const puente = typeof p?.actualizarApp === 'function';
+  const anterior = nativo && !puente && (codigo > 0 && codigo < 40 || !version && opPuenteAndroid());
+  return {nativo, version, puente, anterior, pendiente: nativo && codigo > 0 && codigo < opUltimaAPK};
+}
+
+async function opConsultarAPK() {
+  const ahora = Date.now();
+  if (!opAndroidActual().nativo || !navigator.onLine || ahora - opConsultaAPK < 15 * 60000) return;
+  opConsultaAPK = ahora;
+  try {
+    const cache = JSON.parse(localStorage.getItem('op-android-publicado') || 'null');
+    if (Number.isSafeInteger(cache?.codigo) && cache.codigo >= OP_APK_BASE && cache.codigo < 1e8
+        && cache.fecha <= ahora && ahora - cache.fecha < 6 * 3600000) {
+      opUltimaAPK = cache.codigo;
+      opPintarVersiones();
+      return;
+    }
+  } catch {}
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6500);
+  try {
+    const r = await fetch('https://api.github.com/repos/Gads4532/Habit-tracker/releases/tags/android', {
+      credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store', signal:ctl.signal
+    });
+    if (!r.ok) return;
+    const datos = await r.json();
+    if (datos?.tag_name !== 'android' || datos.draft || datos.prerelease ||
+        !Array.isArray(datos.assets) || !datos.assets.some(a => a.browser_download_url === OP_APK && a.state === 'uploaded')) return;
+    const codigo = Number(/Compilación\s+(\d{1,8})\b/.exec(datos.body)?.[1]);
+    if (!(codigo >= opUltimaAPK)) return;
+    opUltimaAPK = codigo;
+    opPintarVersiones();
+    localStorage.setItem('op-android-publicado',JSON.stringify({codigo, fecha:ahora}));
+  } catch {} finally { clearTimeout(timer); }
+}
+
+function opAccionAndroid(info, estado) {
+  const b = document.createElement(info.anterior ? 'a' : 'button');
+  b.className = 'primary op-actualizar';
+  b.textContent = 'Actualizar app';
+  if (info.anterior) {
+    b.href = OP_APK;
+    b.target = '_blank';
+    b.rel = 'noopener noreferrer';
+  } else b.type = 'button';
+  b.onclick = e => {
+    const actual = opAndroidActual();
+    if (actual.puente) {
+      e.preventDefault();
       try { window.OrgAndroid.actualizarApp(); }
       catch { estado.textContent = 'No se pudo abrir el actualizador. Vuelve a intentarlo.'; }
-    };
-    fila.prepend(actualizar);
-  } else if (android && window.OrgAndroid) {
-    titulo.insertAdjacentHTML('beforeend', `<br><a class="link" href="${OP_APK}" target="_blank" rel="noopener">Actualizar app de Android (APK)</a><small>Instala esta versión sobre la anterior una vez para activar el actualizador.</small>`);
-  } else boton.textContent = 'Actualizar app';
+    } else if (actual.anterior) {
+      estado.textContent = 'Abre el APK descargado y pulsa Actualizar. Conserva la instalación anterior.';
+      if (!b.href) window.open(OP_APK, '_blank', 'noopener,noreferrer');
+    } else {
+      e.preventDefault();
+      estado.textContent = 'Esperando a Android. Vuelve a intentarlo en unos segundos.';
+    }
+    opPintarVersiones();
+  };
+  return b;
+}
+
+function opPintarVersiones() {
+  const info = opAndroidActual(), anuncio = $('#op-android-upd');
+  const clave = [info.nativo,info.version,info.puente,info.anterior,opUltimaAPK].join('|');
+  let oculto = false;
+  try { oculto = localStorage.getItem('op-apk-pospuesto') === String(opUltimaAPK); } catch {}
+  anuncio.hidden = oculto || !info.pendiente || (!info.puente && !info.anterior);
+  if (!anuncio.hidden && anuncio.dataset.clave !== clave) {
+    anuncio.dataset.clave = clave;
+    $('#op-android-titulo').textContent = 'Android 1.0.' + opUltimaAPK + ' disponible';
+    $('#op-android-desde').textContent = 'Tienes la versión ' + info.version;
+    const nota = $('#op-android-nota');
+    nota.textContent = '';
+    $('#op-android-accion').replaceChildren(opAccionAndroid(info, nota));
+  }
+  for (const fila of [$('#check-upd').parentElement, $('#view-overlays')?.shadowRoot?.getElementById('s-version')]) {
+    if (!fila?.isConnected) continue;
+    const web = fila.querySelector('[data-actualizar-web]');
+    if (!web) continue;
+    web.textContent = swReg?.waiting || opWebExterna ? 'Aplicar actualización web' : info.nativo ? 'Actualizar web' : 'Actualizar versión web';
+    if (fila.dataset.clave === clave) continue;
+    fila.dataset.clave = clave;
+    const titulo = fila.querySelector('[data-version]'), estado = fila.querySelector('[role="status"]');
+    estado.textContent = '';
+    fila.querySelector('.op-actualizar')?.remove();
+    fila.querySelector('.op-ayuda-version')?.remove();
+    titulo.textContent = (opSistemaAndroid && !info.nativo ? 'Acceso web v' : 'Web v') + APP_VERSION;
+    if (!info.nativo) continue;
+    titulo.textContent += info.version ? ' · App Android v' + info.version : ' · App Android sin versión identificada';
+    const ayuda = document.createElement('span');
+    ayuda.className = 'op-ayuda-version';
+    ayuda.textContent = info.pendiente ? 'Disponible · Android 1.0.' + opUltimaAPK : '';
+    if (info.anterior) ayuda.textContent += (ayuda.textContent ? '. ' : '') + 'Abre la descarga y acepta Actualizar en Android. Solo hace falta una vez.';
+    else if (!info.puente) ayuda.textContent = 'Conectando con la app de Android…';
+    if (ayuda.textContent) titulo.after(ayuda);
+    const b = opAccionAndroid(info, estado);
+    if (titulo.id === 'ver' && info.anterior) titulo.append(document.createElement('br'), b);
+    else fila.prepend(b);
+  }
+}
+
+function opVersionApp(fila) {
+  const boton = fila.querySelector('button:not(.op-actualizar)'), estado = fila.querySelector('[role="status"]');
+  boton.dataset.actualizarWeb = '';
+  opPintarVersiones();
   boton.onclick = async () => {
-    if (swReg?.waiting) { $('#upd-go').click(); return; }
+    if (swReg?.waiting || opWebExterna) { opAplicarWeb(); return; }
     if (!navigator.onLine) { estado.textContent = 'Sin conexión. No se pudo comprobar la web.'; return; }
     boton.disabled = true;
     estado.textContent = 'Buscando actualización web…';
     try {
       if (!swReg) throw new Error();
-      if (!swReg.waiting) await swReg.update();
+      await swReg.update();
       const instalando = swReg.installing;
       if (instalando?.state === 'installing') {
         estado.textContent = 'Preparando la actualización web…';
@@ -8707,7 +8853,6 @@ function opVersionApp(fila) {
       if (swReg.waiting) {
         showUpdate();
         estado.textContent = 'Actualización web lista.';
-        boton.textContent = 'Actualizar ahora';
       } else if (swReg.active) estado.textContent = 'Sin actualizaciones web pendientes.';
       else throw new Error();
     } catch {
@@ -8715,7 +8860,22 @@ function opVersionApp(fila) {
     } finally { boton.disabled = false; }
   };
 }
+function opVolverVersiones() {
+  if (document.hidden) return;
+  opPintarVersiones();
+  opConsultarAPK();
+  if (!navigator.onLine || typeof swReg?.update !== 'function' || swReg.waiting || opWebExterna || Date.now() - opUltimaWeb < 5 * 60000) return;
+  opUltimaWeb = Date.now();
+  swReg.update().catch(() => {});
+}
+$('#op-android-ocultar').onclick = () => {
+  try { localStorage.setItem('op-apk-pospuesto',String(opUltimaAPK)); } catch {}
+  $('#op-android-upd').hidden = true;
+};
 opVersionApp($('#check-upd').parentElement);
+window.addEventListener('pageshow', opVolverVersiones);
+window.addEventListener('online', opVolverVersiones);
+document.addEventListener('visibilitychange', opVolverVersiones);
 
 
 // ====================================================================
@@ -9784,6 +9944,7 @@ function hechoSucios(body) { return hechoControles(body).filter(el => hechoBase.
 // Un chip es una elección o una pista («Usar estas», «Crear la mía»), no el guardado; tampoco lo que abre otra hoja.
 function hechoEsGuarda(b, dentro = null) {
   if (!b || b.disabled || b.closest('.hecho-bar') || !hechoVis(b, dentro)) return false;
+  if (b.closest('#s-version')) return false;
   if (b.matches('[data-guarda]')) return true;
   if (b.matches('.chip, [data-crear], [data-cat], [data-notion], [data-bw]') || b.closest('.hb-pista')) return false;
   return (b.type === 'submit' && !!b.form) || HECHO_GUARDA.test(hechoTxt(b));
@@ -11552,17 +11713,29 @@ function settings() {
   const filaApp = a => `<div class="app-row"><span class="t">${esc(a.nombre)}<small>${esc(a.url)}</small></span><button class="x" data-del="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">×</button></div>`;
   showSheet(`<h2>Ajustes</h2>
     <style>
+      #s-panel > .set-row { padding-block: 6px; min-height: 46px; }
       #s-panel > details { border-top: 1px solid var(--line); }
-      #s-panel > details > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; cursor: pointer; list-style: none; font-size: 1rem; font-weight: 500; color: var(--text); }
+      #s-panel > details > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; cursor: pointer; list-style: none; font-size: 1rem; font-weight: 500; color: var(--text); }
       #s-panel > details > summary::-webkit-details-marker { display: none; }
       #s-panel > details > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 6px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
       #s-panel > details[open] > summary { font-weight: 700; }
       #s-panel > details[open] > summary::after { transform: rotate(225deg); }
       #s-panel > details[open] { padding-bottom: 12px; }
       #s-panel #s-cx, #s-panel #s-vac-t { display: none; }
-      #s-panel #s-version { flex-wrap:wrap; gap:6px 12px; font-size:.9rem; }
-      #s-panel #s-version > span { flex:1 1 152px; color:var(--muted); }
-      #s-panel #s-version .op-actualizar { font-weight:650; }
+      #s-panel #s-version { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
+        margin:8px 0; background:var(--soft); border:0; border-radius:16px; padding:8px 12px; }
+      #s-panel #s-version .op-actualizar { grid-column:1/-1; display:flex; text-decoration:none;
+        justify-content:center; align-items:center; min-height:46px; font-size:1.02rem; font-weight:650; }
+      #s-panel #s-version [data-version], #s-panel #s-version .op-ayuda-version,
+      #s-panel #s-version [role=status] { font-size:.84rem; line-height:1.4; overflow-wrap:anywhere; }
+      #s-panel #s-version .op-ayuda-version { grid-column:1/-1; grid-row:2; margin:4px 0; font-weight:550; }
+      #s-panel #s-version [role=status] { grid-column:1/-1; }
+      #s-panel #s-version [role=status]:empty { display:none; }
+      #s-panel #s-version button[data-actualizar-web] { font-size:.88rem; max-width:110px; color:var(--text); font-weight:550; }
+      #s-panel #s-version:not(:has(.op-actualizar)) button[data-actualizar-web] {
+        max-width:none; grid-column:1/-1; grid-row:1; padding:8px 12px; font-size:1rem;
+        border-radius:999px; background:var(--accent); color:var(--on-accent); }
+      #s-panel #s-version:not(:has(.op-actualizar)) [data-version] { grid-column:1/-1; text-align:center; }
       #s-panel #s-av, #s-panel #s-bloqueos, #s-panel #s-pausa { width: 100%; text-align: left; font-weight: 600; }
       #s-panel #s-av small, #s-panel #s-bloqueos small, #s-panel #s-pausa small { font-weight: 400; }
       #s-panel .s-editar { padding: 8px 12px; border-radius: 999px; background: var(--soft); font-size: .88rem; }
@@ -11580,10 +11753,10 @@ function settings() {
       #s-panel .app-row .x { min-height: 44px; min-width: 44px; }
     </style>
     <div id="s-panel">
+    <div class="set-row" id="s-version"><span data-version></span><button type="button" class="link">Actualizar web</button><span role="status"></span></div>
     ${typeof window.OrgAndroid?.abrirBloqueos === 'function' ? '<button type="button" class="set-row" id="s-bloqueos"><span>Bloqueo de apps<small>Agenda, horarios y límites por aplicación</small></span><span class="s-editar">Elegir</span></button>' : ''}
     ${typeof window.OrgAndroid?.abrirPausa === 'function' ? '<button type="button" class="set-row" id="s-pausa"><span>Pausa<small>Accesos de inicio para abrir apps con una pausa previa</small></span><span class="s-editar">Abrir</span></button>' : ''}
     <button type="button" class="set-row" id="s-av"><span>Notificaciones<small id="s-av-estado">${avResumen()}</small></span><span class="s-editar">Configurar</span></button>
-    <div class="set-row" id="s-version"><span><span data-version></span><small role="status"></small></span><button type="button" class="link">Buscar actualización web</button></div>
     <div class="set-row"><label for="s-inicio">Al abrir la app</label>
       <select id="s-inicio">${vistasDeEntrada.map(([v, n]) => `<option value="${v}" ${vistaDeEntrada() === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <details id="s-conexiones"><summary>Conexiones</summary>
@@ -11639,7 +11812,7 @@ function settings() {
   // Guardar también al pasar a otra hoja desde estos ajustes.
   const guardarAlSalir = () => { if (hechoSucios(body).length) aplicarAjustes(); };
   $('#s-panel').addEventListener('click', e => {
-    if (e.target.closest('#s-help, #s-conf, #s-av, #s-pausa, #s-bloqueos, #s-vac-b, #s-vac-cambiar, #s-g-duradero, #s-cal-duradero')) guardarAlSalir();
+    if (e.target.closest('#s-version button, #s-version a, #s-help, #s-conf, #s-av, #s-pausa, #s-bloqueos, #s-vac-b, #s-vac-cambiar, #s-g-duradero, #s-cal-duradero')) guardarAlSalir();
   }, true);
   $('#s-apps').onclick = e => {
     const b = e.target.closest('[data-del]'); if (!b) return;
@@ -16437,7 +16610,7 @@ function agenda() {
     const A = ES.agendaHoy;
     const ocA = new Set(A.fecha ? (A.items || []).filter(it => agdOcultoEn(it, A.fecha)) : []);   // 2.24.0 (H) · antes de vaciar las iniciativas
     ini4Semana();   // primero se archivan las iniciativas de ayer (para el historial)
-    if (A.fecha && A.items.length) { const H = { ...(ES.agendaHist || {}) }; H[A.fecha] = A.items.map(it => ({ tipo: it.tipo, ref: it.ref, t: it.t, h: it.h, min: it.min, hecho: agHecho(it, A.fecha), ...(it.iden ? { iden: it.iden } : {}), ...(it.foco ? { foco: true } : {}), ...(it.esp ? { esp: it.esp } : {}), ...(it.tipo === 'prio' ? { pv: 1 } : {}), ...(ocA.has(it) ? { oc: 1 } : {}) })); ES.agendaHist = H; }   // 2.24.0 (H) · oc
+    if (A.fecha && A.items.length) { const H = { ...(ES.agendaHist || {}) }; H[A.fecha] = A.items.map(it => ({ tipo: it.tipo, ref: it.ref, t: it.t, h: it.h, min: it.min, hecho: agHecho(it, A.fecha), ...(it.tipo === 'libre' && (it.estL || it.cat === 'estudio') ? { id: it.id, estL: 1, cat: 'estudio' } : {}), ...(it.iden ? { iden: it.iden } : {}), ...(it.foco ? { foco: true } : {}), ...(it.esp ? { esp: it.esp } : {}), ...(it.tipo === 'prio' ? { pv: 1 } : {}), ...(ocA.has(it) ? { oc: 1 } : {}) })); ES.agendaHist = H; }   // 2.24.0 (H) · oc
     if (A.fecha && A.quit) ES.agQuitHist = agQuitHistUnir({ agQuitHist: ES.agQuitHist, agendaHoy: A }, null);   // 2.21 (N6) · lo quitado ese día queda para el XP
     ES.agendaHoy = { fecha: today(), items: [], organizado: 0, completa: false, ocultos: [] };
   }
@@ -27739,13 +27912,15 @@ function estReal(rutaId) {
   return { min: min + minSes, ej: estEjHechos(r), bloques, sesiones: L.length, minSes, ejSes, porTema };
 }
 function estAnotar(id, c = {}) {
-  const r = estRutaDeBloque(id, true); if (!r) return null;
+  const r = c.ruta ? estRuta(c.ruta) : estRutaDeBloque(id, true);
+  if (!r || id === 'aviso' || !Object.hasOwn(r.hechos, id)) return null;
   const h = r.hechos[id]; if (!h || typeof h !== 'object') return null;
   const antes = { ...h }, m = estSesMin(c.min), e = c.ej === undefined || c.ej === null || c.ej === '' || !Number.isFinite(+c.ej) ? null : Math.max(0, Math.min(10000, Math.round(+c.ej)));
   if (m || c.min === 0) h.min = m; if (e !== null) h.ej = e; if (c.nota !== undefined && c.nota !== null) h.nota = String(c.nota).replace(/\r/g, '').trim().slice(0, 200);   // 2.22.6 (E) · y la nota
-  const b = r.plan.find(x => x.id === id);
+  const b = r.plan.find(x => x.id === id) || { id, d: estDiaRegistro(r, h, id) };
   if (h.min === antes.min && h.ej === antes.ej && (h.nota || '') === (antes.nota || '')) return estEnriquecer(r, b);
   h.mod = Math.max(Date.now(), (+h.mod || 0) + 1, (+h.en || 0) + 1);
+  estSesC?.delete(r);
   guardar(); const eb = estEnriquecer(r, b); estAvisar('anotado', eb, { antes }); return eb;
 }
 function estSesiones(rutaId = '') {
@@ -27764,12 +27939,14 @@ function estSesionCrear(rutaId, d = {}) {
 function estSesionEditar(id, c = {}) {
   const r = estSesRuta(id); if (!r) return null;
   const x = r.sesiones.find(y => y.id === id), antes = { ...x };
+  if (!estSesMin(c.min ?? x.min) && !estSesEj(c.ej ?? x.ej)) return null;
   if (c.d !== undefined) { const f = estF(c.d); if (f && f <= today()) x.d = f; }
   if (c.min !== undefined) { const m = estSesMin(c.min); if (m || (c.min === 0 && estSesEj(c.ej ?? x.ej))) x.min = m; }
   if (c.ej !== undefined) x.ej = estSesEj(c.ej);
   if (c.tema !== undefined) x.tema = typeof c.tema === 'string' && r.temas.some(t => t.id === c.tema) ? c.tema : '';
   if (x.d === antes.d && x.min === antes.min && x.ej === antes.ej && x.tema === antes.tema) return x;
   x.mod = Math.max(Date.now(), (+x.mod || 0) + 1);
+  estSesC?.delete(r);
   guardar(); estAvisar('sesion', { ...x, ruta: r.id }, { antes }); return x;
 }
 function estSesionBorrar(id) {
@@ -27808,6 +27985,13 @@ const EU_CSS = `
   #sheet-body:has(> div.eu-editor) { padding-bottom: 0; }
   .eu-editor .eu-acciones { margin: 0; padding: 12px 0; border-top: 1px solid var(--line); }
   div.eu-editor > .eu-acciones { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  #eu-historial { padding-block: 8px; }
+  .eu-hist-filtro { width: 100%; min-width: 0; min-height: 44px; margin: 0 0 6px; }
+  .eu-hist-fila { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; padding: 14px 0; border-top: 1px solid var(--line); border-radius: 0; font-size: 1rem; line-height: 1.4; background: none; color: var(--text); white-space: normal; }
+  .eu-hist-fila > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .eu-hist-fila small { display: block; font-size: .88rem; font-weight: normal; margin-top: 3px; color: var(--text); opacity: .8; }
+  .eu-hist-fila .eu-hist-nota { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .eu-hist-fila > strong { font-size: .9rem; }
   .eu-inicio-acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
   .eu-inicio-acciones > button { min-height: 44px; flex: 1 1 auto; padding: 0 12px; }
   .eu-inicio-acciones .link { flex: 1 0 100%; }
@@ -28297,7 +28481,10 @@ function renderEstudio() {
 }
 function euWireTab() {
   const W = euW, pintar = () => renderEstudio();
-  W.insertAdjacentHTML('afterbegin',riAcceso());
+  W.insertAdjacentHTML('afterbegin', `<button type="button" class="ri-acceso" id="eu-historial">
+    <span class="ri-icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg></span>
+    <b>Historial de sesiones</b><span aria-hidden="true">›</span></button>${riAcceso()}`);
+  W.querySelector('#eu-historial').onclick = () => euHistorial();
   W.querySelectorAll('#eu-nueva, #eu-nueva2').forEach(b => b.onclick = () => euNuevaRuta());
   euWireBloques(W, pintar); euWirePend(W, pintar);
   W.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => euRutaSheet(b.dataset.ver));
@@ -29083,18 +29270,112 @@ function euTemaReal(r, temaId) {
   const E = EU(), x = E && typeof E.real === 'function' ? E.real(r.id) : null, t = x && x.porTema[temaId];
   return t && (t.min || t.ej) ? ` <span class="meta" style="white-space:nowrap">· ${esc(euRealTxt(t, r))}</span>` : '';
 }
+// Historial de Estudio. Se lee cada registro en su origen, sin duplicar en la Agenda
+// los bloques de ruta ni sumar otra vez los ejercicios de la revisión de contenidos.
+function euHistFecha(d) {
+  if (!estF(d)) return 'Sin fecha';
+  const hoy = today();
+  if (d === hoy || d === euDia(hoy, -1)) return euCuando(d);
+  return new Date(d + 'T12:00').toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+function euHistSesiones() {
+  const filas = [], filtros = new Map(), hoy = ES.agendaHoy;
+  for (const r of EU().rutas(true)) {
+    const plan = new Map(r.plan.map(b => [b.id, b])), temas = new Map(r.temas.map(t => [t.id, t.t]));
+    const nombre = [...new Set([estMatNombre(r), r.nombre].filter(Boolean))].join(' · ');
+    const agregar = (x, id, manual) => {
+      const b = plan.get(id), d = estDiaRegistro(r, x, id);
+      const tipo = manual ? 'Anotación manual' : b?.sn ? `Sesión ${b.sn}` : 'Sesión de ruta';
+      const detalle = [tipo, temas.get(manual ? x.tema : b?.tema), r.terminada ? 'Terminada' : r.archivada ? 'Archivada' : ''].filter(Boolean).join(' · ');
+      filtros.set(r.id, nombre);
+      filas.push({ d, en: +x.en || 0, filtro: r.id, nombre, detalle, nota: x.nota, cantidad: euRealTxt(x, r),
+        abrir: volver => manual ? euAnotarSheet(r.id, id, volver) : exCompletar(id, { historial: r.id, volver }) });
+    };
+    for (const [id, h] of Object.entries(r.hechos || {})) if (id !== 'aviso' && h && typeof h === 'object') agregar(h, id, false);
+    for (const x of r.sesiones || []) agregar(x, x.id, true);
+  }
+  for (const [d, items] of Object.entries({ ...ES.agendaHist, ...(hoy?.fecha ? { [hoy.fecha]: hoy.items } : {}) })) {
+    if (!Array.isArray(items)) continue;
+    for (const it of items) {
+      if (!it || it.tipo !== 'libre' || !(it.estL || it.cat === 'estudio') || !it.hecho) continue;
+      filtros.set('libre', 'Estudio libre');
+      filas.push({ d, en: +it.alta || 0, filtro: 'libre', nombre: it.t || 'Estudio libre', detalle: 'Estudio libre · Agenda', cantidad: [it.h && fmtHora(it.h), fmtMin(it.min)].filter(Boolean).join(' · '),
+        abrir: volver => euHistLibre(d, it.id, volver) });
+    }
+  }
+  filas.sort((a, b) => estCmp(b.d, a.d) || b.en - a.en);
+  return { filas, filtros };
+}
+function euHistorial(filtro = '', limite = 30, scroll = 0) {
+  const { filas, filtros } = euHistSesiones(), uid = uidLocal;
+  if (!filtros.has(filtro)) filtro = '';
+  const lista = filtro ? filas.filter(x => x.filtro === filtro) : filas;
+  let ultimo = null;
+  const html = lista.slice(0, limite).map((x, i) => {
+    const titulo = ultimo !== x.d ? `<h3>${esc(euHistFecha(x.d))}</h3>` : '';
+    ultimo = x.d;
+    return `${titulo}<button type="button" class="eu-hist-fila" data-eu-hist="${i}">
+      <span><b>${esc(x.nombre)}</b><small>${esc(x.detalle)}</small>${x.nota ? `<small class="eu-hist-nota">${esc(x.nota)}</small>` : ''}
+      ${x.cantidad ? `<span>${esc(x.cantidad)}</span>` : ''}</span><strong>Editar</strong></button>`;
+  }).join('');
+  showSheet(`<h2>Historial de sesiones</h2>
+    ${filtros.size > 1 ? `<select class="eu-hist-filtro" aria-label="Filtrar por ruta"><option value="">Todas las sesiones</option>${[...filtros].map(([k, t]) => `<option value="${esc(k)}" ${k === filtro ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
+    ${html || '<p class="empty">Aquí aparecerán las sesiones que completes o anotes.</p>'}
+    ${lista.length > limite ? '<button class="outline" id="eu-hist-mas">Ver más sesiones</button>' : ''}`);
+  const body = euBody();
+  body.scrollTop = scroll;
+  body.querySelector('.eu-hist-filtro')?.addEventListener('change', e => euHistorial(e.target.value));
+  body.querySelector('#eu-hist-mas')?.addEventListener('click', () => euHistorial(filtro, limite + 30, body.scrollTop));
+  body.querySelectorAll('[data-eu-hist]').forEach(btn => btn.onclick = () => {
+    if (uid !== uidLocal || saliendoPerfil || !comprobarPerfil()) { closeSheet(); return; }
+    const pos = body.scrollTop;
+    lista[btn.dataset.euHist].abrir(() => euHistorial(filtro, limite, pos));
+  });
+}
+// La duración de una sesión libre vive en su fila de Agenda, sin ruta ni contadores de ejercicios.
+function euHistLibre(d, id, volver) {
+  const uid = uidLocal, actual = () => (ES.agendaHoy?.fecha === d ? ES.agendaHoy.items : ES.agendaHist?.[d])?.find(it => it?.id === id && it.tipo === 'libre' && (it.estL || it.cat === 'estudio') && it.hecho);
+  const x = actual();
+  if (!x || !id) { toast('Ya no encuentro esa sesión.'); volver(); return; }
+  const min = x.min, h = x.h;
+  showSheet(`<p class="paso">Estudio libre · ${esc(euHistFecha(d))}</p><h2>${esc(x.t || 'Estudio libre')}</h2>
+    <div class="field"><label for="eh-min">Minutos</label><input id="eh-min" type="number" inputmode="numeric" min="1" max="1440" required value="${esc(min)}"></div>
+    <div class="field"><label for="eh-hora-h">Inicio</label>${hora12Html('eh-hora', h, 'Inicio', true)}</div>
+    <div class="actions"><button class="link" id="eh-x">Cancelar</button><button class="primary" id="eh-ok">Guardar</button></div>`);
+  const body = euBody();
+  hora12Wire(body);
+  body.querySelector('#eh-x').onclick = volver;
+  body.querySelector('#eh-ok').onclick = () => {
+    if (uid !== uidLocal || saliendoPerfil || !comprobarPerfil()) { closeSheet(); return; }
+    const it = actual(), m = body.querySelector('#eh-min'), hora = body.querySelector('#eh-hora');
+    if (!it || it.min !== min || it.h !== h) { toast('La sesión cambió. Vuelve a abrirla.'); volver(); return; }
+    if (!m.reportValidity()) return;
+    it.min = +m.value; it.h = hora.value;
+    guardar(); renderE(); renderAg(); renderEstudio(); volver(); toast('Sesión actualizada.');
+  };
+}
 function euSesHtml(r) {
   const E = EU(), L = E && typeof E.sesiones === 'function' ? E.sesiones(r.id).slice(0, 30) : []; if (!L.length) return '';
   return `<h3 id="eu-ses-h">Anotado aparte</h3><div class="rows" id="eu-f-ses">${L.map(x => `<div class="row eu-ses" data-ses="${esc(x.id)}" role="button" tabindex="0" aria-label="Cambiar lo anotado del ${esc(euCuando(x.d).toLowerCase())}"><span class="dot" style="--c:var(--muted)"></span><span class="t"><div>${esc(euCuando(x.d))} · ${esc(euRealTxt(x, r))}</div>${x.temaT ? `<small>${esc(x.temaT)}</small>` : ''}</span><span class="meta" style="margin:0">Cambiar</span></div>`).join('')}</div>`;
 }
 // «Anotar estudio»: ruta (si hay varias), minutos, ejercicios, tema opcional y día (hoy). Con sesId, cambiarla o borrarla.
-function euProgresoEjHtml(r, cantidad, previo = 0) {
+function euProgresoEjHtml(r, cantidad, registro = {}) {
   if (!r || (!r.minEjSesion && !EU().ejOn(r))) return '';
   const texto = [], min = r.minEjSesion || 0;
   if (min) texto.push(cantidad == null ? `Mínimo por sesión: <strong>${esc(euEjT(min, r))}</strong>` : `Sesión: <strong>${esc(cantidad)} de ${esc(min)}</strong> ${esc(euUnidad(r, min))} · ${cantidad >= min ? 'mínimo cumplido' : `faltan <strong>${esc(min - cantidad)}</strong>`}`);
   if (EU().ejOn(r)) {
-    const i = EU().ejInfo(r), total = i.hechos + (cantidad == null ? 0 : cantidad - previo);
-    texto.push(`${cantidad == null ? 'Total registrado' : 'Total al guardar'}: <strong>${esc(total)} de ${esc(i.meta)}</strong> ${esc(euUnidad(r, i.meta))}`);
+    const meta = estMetaEjN(r);
+    let previsto = r;
+    if (cantidad != null) {
+      const { bloque, sesion, d } = registro;
+      const sesiones = (r.sesiones || []).filter(x => x.id !== sesion);
+      const hechos = { ...r.hechos };
+      if (bloque) delete hechos[bloque];
+      sesiones.push({ d: d || today(), ej: cantidad });
+      previsto = { ...r, sesiones, hechos };
+    }
+    const total = estEjHechos(previsto);
+    texto.push(`${cantidad == null ? 'Total registrado' : 'Total al guardar'}: <strong>${esc(total)} de ${esc(meta)}</strong> ${esc(euUnidad(r, meta))}`);
   }
   return texto.join(' · ');
 }
@@ -29102,19 +29383,20 @@ function euMinimosFoco(id) {
   const el = $('#f-minimos'), b = EU()?.bloque(id);
   if (el && b) { el.innerHTML = euProgresoEjHtml(EU().ruta(b.ruta), null); el.hidden = !el.textContent; }
 }
-function euProgresoEjWire(body, ruta, previo = 0) {
+function euProgresoEjWire(body, ruta, registro = {}) {
   const out = body.querySelector('[data-ej-progreso]'), q = body.querySelector('.exq');
   const pintar = () => {
-    out.innerHTML = euProgresoEjHtml(ruta(), exqLeer(q).ej, previo);
+    out.innerHTML = euProgresoEjHtml(ruta(), exqLeer(q).ej, { ...registro, d: body.querySelector('#ea-d')?.value || registro.d });
     out.hidden = !out.textContent;
   };
   q.addEventListener('input', pintar);
+  body.querySelector('#ea-d')?.addEventListener('input', pintar);
   pintar();
   return pintar;
 }
 function euAnotarSheet(rutaId = '', sesId = '', volver = null, soloEj = false) {
   const E = EU(); if (!E || typeof E.sesionCrear !== 'function') return;
-  const x0 = sesId ? E.sesiones().find(x => x.id === sesId) || null : null;
+  const uid = uidLocal, x0 = sesId ? E.sesiones().find(x => x.id === sesId) || null : null;
   if (sesId && !x0) { toast('Eso ya no está anotado.'); return; }
   const rutas = E.rutas().filter(r => !r.archivada);
   if (!x0 && !rutas.length) { toast('Primero crea una ruta.'); return; }
@@ -29123,18 +29405,27 @@ function euAnotarSheet(rutaId = '', sesId = '', volver = null, soloEj = false) {
   const temasHtml = (r, sel) => `<option value="">Sin tema</option>${(r?.temas || []).map(t => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.t)}</option>`).join('')}`;
   showSheet(`<p class="paso">Estudio</p><h2>${x0 ? 'Lo anotado' : soloEj ? 'Registrar cantidad' : 'Anotar estudio'}</h2>
     ${!x0 && rutas.length > 1 ? `<div class="field"><label>Ruta</label>${euPickChips('ea-ruta', rutas.map(r => [r.id, matDe(r) ? `${r.nombre} · ${matDe(r)}` : r.nombre]), rid)}</div>` : `<p class="meta">${esc(r0?.nombre || '')}${r0 && matDe(r0) ? ` · <strong>${esc(matDe(r0))}</strong>` : ''}</p>`}
-    <div class="exq exq-in exq-hoja" data-exq-ref="" data-sin-hecho>${exqCampos(x0 ? x0.min : 30, x0 ? x0.ej : 0, x0 ? x0.min === 0 : soloEj || r0?.metaTipo === 'ej', r0)}</div>
+    <div class="exq exq-in exq-hoja" data-exq-ref="" data-sin-hecho>${exqCampos(x0 ? x0.min : 30, x0 ? x0.ej : 0, x0 ? false : soloEj || r0?.metaTipo === 'ej', r0, !!x0)}</div>
     <p class="meta" role="status" data-ej-progreso hidden></p>
     <details class="eu-sec" id="ea-tema-op" ${r0?.temas.length ? '' : 'hidden'} ${x0?.tema ? 'open' : ''}><summary>Tema (opcional)</summary><select id="ea-tema" aria-label="Tema">${temasHtml(r0, x0 ? x0.tema : '')}</select></details>
     <div class="field"><label for="ea-d">Día</label><input type="date" id="ea-d" max="${hoy}" value="${esc(x0 ? x0.d : hoy)}"></div>
     <div class="actions">${x0 ? '<button class="link" id="ea-del">Borrar</button>' : ''}<button class="link" id="ea-x">Cancelar</button><button class="primary" id="ea-ok">Guardar</button></div>`);
   const body = euBody(); euWire(body);
-  const progreso = euProgresoEjWire(body, () => E.ruta(rid), x0?.ej || 0);
+  const progreso = euProgresoEjWire(body, () => E.ruta(rid), { sesion: sesId });
   body.querySelector('[data-pick="ea-ruta"]')?.addEventListener('pick', e => { const q = body.querySelector('.exq'), v = exqLeer(q); rid = e.detail; q.innerHTML = exqCampos(v.min || 30, v.ej, soloEj || E.ruta(rid)?.metaTipo === 'ej', E.ruta(rid)); progreso(); const s = body.querySelector('#ea-tema'); if (s) { const ruta = E.ruta(rid); s.innerHTML = temasHtml(ruta, ''); s.closest('details').hidden = !ruta?.temas.length; } });
   const fin = () => { if (volver) volver(); else closeSheet(); renderEstudio(); };
   body.querySelector('#ea-x').onclick = () => { if (volver) volver(); else closeSheet(); };
+  const vigente = () => {
+    if (uid !== uidLocal || saliendoPerfil || !comprobarPerfil()) { closeSheet(); return false; }
+    const x = x0 && E.ruta(rid)?.sesiones?.find(s => s.id === sesId);
+    if (x0 && (!x || x.mod !== x0.mod || x.en !== x0.en)) { toast('La sesión cambió. Vuelve a abrirla.'); fin(); return false; }
+    return true;
+  };
   body.querySelector('#ea-ok').onclick = () => {
-    const v = exqLeer(body.querySelector('.exq')), d = euF(body.querySelector('#ea-d').value) || hoy, tema = body.querySelector('#ea-tema').value;
+    if (!vigente()) return;
+    if (x0 && !euHistValoresValidos(body)) return;
+    const v = exqLeer(body.querySelector('.exq')), d = euF(body.querySelector('#ea-d').value), tema = body.querySelector('#ea-tema').value;
+    if (!d) { toast('Elige el día de estudio.'); return; }
     if (d > hoy) { toast('El día va hasta hoy.'); return; }
     if (!v.min && !v.ej) { toast('Indica cuánto completaste.'); return; }
     try {
@@ -29144,6 +29435,7 @@ function euAnotarSheet(rutaId = '', sesId = '', volver = null, soloEj = false) {
   };
   body.querySelector('#ea-del')?.addEventListener('click', e => {
     const b = e.currentTarget; if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = '¿Borrar?'; return; }
+    if (!vigente()) return;
     E.sesionBorrar(x0.id); toast('Borrado.'); fin();
   });
 }
@@ -29373,13 +29665,16 @@ const EXQ_CSS = `
   [data-pick="ea-ruta"] .chip, #ea-tema, #ea-d { min-height: 44px; box-sizing: border-box; }`;
 for (const R of [document.head, ov, typeof euR !== 'undefined' ? euR : null]) { if (!R) continue; const st = document.createElement('style'); st.className = 'exq-css'; st.textContent = EXQ_CSS; R.appendChild(st); }
 const exqNum = (v, lo, hi, def) => { const n = Math.round(+v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
-function exqCampos(min, ej, soloEj = false, ruta = null) {
-  const f = (k, l, v, d, max) => `<div class="exq-f"><span class="exq-l">${l}</span><span class="exq-st"><button type="button" class="exq-b" data-exq-k="${k}" data-exq-d="${-d}" aria-label="${l}: ${d === 1 ? 'uno menos' : `${d} menos`}">−${d === 1 ? '' : d}</button><input type="number" inputmode="numeric" min="${k === 'min' ? 1 : 0}" max="${max}" step="1" data-exq="${k}" data-exq-ini="${v}" value="${v}" aria-label="${l}"><button type="button" class="exq-b" data-exq-k="${k}" data-exq-d="${d}" aria-label="${l}: ${d === 1 ? 'uno más' : `${d} más`}">+${d === 1 ? '' : d}</button></span></div>`;
+function exqCampos(min, ej, soloEj = false, ruta = null, permiteCero = false) {
+  const f = (k, l, v, d, max) => `<div class="exq-f"><span class="exq-l">${l}</span><span class="exq-st"><button type="button" class="exq-b" data-exq-k="${k}" data-exq-d="${-d}" aria-label="${l}: ${d === 1 ? 'uno menos' : `${d} menos`}">−${d === 1 ? '' : d}</button><input type="number" inputmode="numeric" min="${k === 'min' && !permiteCero ? 1 : 0}" max="${max}" step="1" data-exq="${k}" data-exq-ini="${v}" value="${v}" aria-label="${l}"><button type="button" class="exq-b" data-exq-k="${k}" data-exq-d="${d}" aria-label="${l}: ${d === 1 ? 'uno más' : `${d} más`}">+${d === 1 ? '' : d}</button></span></div>`;
   return (soloEj ? '' : f('min', 'Minutos', min, 5, 1440)) + f('ej', esc(ruta?.config?.unidadEj || 'Ejercicios'), ej, 1, 10000);
 }
 // Un campo vacío (o con algo que no es número) no cambia nada: vale lo que traía.
 const exqVal = (q, k) => { const i = q.querySelector(`[data-exq="${k}"]`); if (!i) return NaN; const v = String(i.value).trim(); return v !== '' && Number.isFinite(+v) ? +v : +i.dataset.exqIni; };
-const exqLeer = q => ({ min: q.querySelector('[data-exq="min"]') ? exqNum(exqVal(q, 'min'), 1, 1440, 25) : 0, ej: exqNum(exqVal(q, 'ej'), 0, 10000, 0) });
+function exqLeer(q) {
+  const m = q.querySelector('[data-exq="min"]');
+  return { min: m ? exqNum(exqVal(q, 'min'), +m.min, +m.max, 25) : 0, ej: exqNum(exqVal(q, 'ej'), 0, 10000, 0) };
+}
 const exqValores = b => { const h = b && b.hechoInfo || {}; return { min: Math.max(1, Math.round(+h.min || +b?.min || 25)), ej: Math.max(0, Math.round(+h.ej || 0)) }; };
 function exCuantoQuitar(id) {
   const els = [document.getElementById('ex-cuanto'), ov.getElementById ? ov.getElementById('ex-cuanto') : ov.querySelector('#ex-cuanto')].filter(Boolean);
@@ -29513,26 +29808,41 @@ function exModoExamen(id, opciones = {}) {
   }
 }
 function exCompletarMarcar(id) { if (typeof euMarcar === 'function') euMarcar(id, undefined, null); else window.est.marcar(id, true); }
+function euHistValoresValidos(body) {
+  for (const campo of body.querySelectorAll('.exq input[data-exq]')) {
+    campo.required = true;
+    if (!campo.reportValidity()) return false;
+  }
+  return true;
+}
 function exCompletar(id, o = {}) {
-  const E = window.est, b = (typeof euBloqueDe === 'function' ? euBloqueDe(id) : null) || exBloque(id); if (!E || !b) { toast('Ese bloque ya no está en el plan.'); return; }
-  const r = (E.rutas(true) || []).find(x => x.id === b.ruta) || null; if (r && r.terminada) { toast('La ruta está terminada: queda como registro.'); return; }
+  const E = window.est, uid = uidLocal;
+  const buscar = () => {
+    if (!o.historial) return (typeof euBloqueDe === 'function' ? euBloqueDe(id) : null) || exBloque(id);
+    const ruta = E.ruta(o.historial), h = ruta?.hechos?.[id];
+    if (!h || typeof h !== 'object') return null;
+    return estEnriquecer(ruta, ruta.plan.find(x => x.id === id) || { id, d: estDiaRegistro(ruta, h, id) });
+  };
+  const b = buscar();
+  if (!E || !b) { toast('Ese bloque ya no está en el plan.'); if (o.historial) o.volver(); return; }
+  const r = E.ruta(b.ruta); if (r && r.terminada && !o.historial) { toast('La ruta está terminada: queda como registro.'); return; }
   if (!b.hecho && !E.jornadaPermitida(id)) return;
   let ejOn = false; try { ejOn = !!(r && (r.metaTipo === 'ej' || r.minEjSesion || E.ejOn(r) || +r.config.ejDia > 0)) || +b.ej > 0 || !!(b.hechoInfo && +b.hechoInfo.ej > 0); } catch {}
   const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null, min = Math.max(1, Math.round(+(hi ? hi.min : 0) || +b.min || 25)), ej = Math.max(0, Math.round(+(hi ? hi.ej : r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) || 0)), nota = hi ? String(hi.nota || '') : '';
   let ses = ''; try { ses = E.sesTexto(b) || ''; } catch {}
-  const cuando = typeof euCuando === 'function' ? euCuando(b.d) : b.d;
-  const soloEj = hi ? hi.min === 0 : r?.metaTipo === 'ej';
-  const cs = exqCampos(min, ej, false, r), cut = cs.indexOf('<div class="exq-f">', 1), cMin = cs.slice(0, cut), cEj = cs.slice(cut);
+  const cuando = o.historial ? euHistFecha(estDiaRegistro(r, hi, id)) : euCuando(b.d);
+  const soloEj = hi ? !o.historial && hi.min === 0 : r?.metaTipo === 'ej';
+  const cs = exqCampos(o.historial ? hi.min || 0 : min, ej, false, r, !!o.historial), cut = cs.indexOf('<div class="exq-f">', 1), cMin = cs.slice(0, cut), cEj = cs.slice(cut);
   const volver = () => { if (typeof o.volver === 'function') { try { o.volver(); } catch (e) { console.warn('Completar', e); closeSheet(); } } else closeSheet(); try { renderAg(); } catch {} try { if (view === 'estudio') window.renderEstudio?.(); } catch {} try { if (view === 'inicio') iniRepintar(); } catch {} };
-  showSheet(`<p class="paso">${esc([ses, cuando].filter(Boolean).join(' · '))}</p><h2>${b.hecho ? '¿Cuánto estudiaste?' : 'Completar'}</h2>
-    <p class="note">${esc(E.textoBloque(b))} ${soloEj ? (b.ej ? ' · ' + esc(euEjT(b.ej, r)) : '') : ' · ' + fmtMin(b.min) + (b.ej ? ' · ' + esc(euEjT(b.ej, r)) : '')}.</p>
+  showSheet(`<p class="paso">${esc([ses, cuando].filter(Boolean).join(' · '))}</p><h2>${o.historial ? 'Editar sesión' : b.hecho ? '¿Cuánto estudiaste?' : 'Completar'}</h2>
+    ${o.historial ? `<p class="note">${esc(r.nombre)}</p>` : `<p class="note">${esc(E.textoBloque(b))} ${soloEj ? (b.ej ? ' · ' + esc(euEjT(b.ej, r)) : '') : ' · ' + fmtMin(b.min) + (b.ej ? ' · ' + esc(euEjT(b.ej, r)) : '')}.</p>`}
     ${!b.hecho && (soloEj || ejOn || b.tipo === 'simulacro' || b.tipo === 'practica') ? '<button type="button" class="outline" id="exc-examen">Modo examen</button>' : ''}
-    <div class="exq exq-in exq-hoja exc" data-exq-ref="" data-sin-hecho>${soloEj ? '' : cMin}${ejOn || soloEj ? cEj : `<details class="eu-sec exc-ej"><summary>Ejercicios (opcional)</summary>${cEj}</details>`}</div>
+    <div class="exq exq-in exq-hoja exc" data-exq-ref="" data-sin-hecho>${soloEj ? '' : cMin}${o.historial || ejOn || soloEj ? cEj : `<details class="eu-sec exc-ej"><summary>Ejercicios (opcional)</summary>${cEj}</details>`}</div>
     <p class="meta" role="status" data-ej-progreso hidden></p>
     <div class="field" style="margin-top:12px"><label for="exc-nota">Nota <span class="meta">(opcional)</span></label><textarea id="exc-nota" class="eu-res exc-nota" rows="2" maxlength="200" placeholder="Qué hiciste o qué quedó pendiente">${esc(nota)}</textarea></div>
-    <div class="actions">${b.hecho ? '<button class="link" id="exc-undo" style="min-height:44px">Desmarcar</button>' : ''}<button class="link" id="exc-x" style="min-height:44px">Cancelar</button><button class="primary" id="exc-ok" style="min-height:44px">Guardar</button></div>`);
+    <div class="actions">${b.hecho && !o.historial ? '<button class="link" id="exc-undo" style="min-height:44px">Desmarcar</button>' : ''}<button class="link" id="exc-x" style="min-height:44px">Cancelar</button><button class="primary" id="exc-ok" style="min-height:44px">Guardar</button></div>`);
   const body = $('#sheet-body'); body.scrollTop = 0;
-  euProgresoEjWire(body, () => r, hi?.ej || 0);
+  euProgresoEjWire(body, () => r, { bloque: id, d: hi ? estDiaRegistro(r, hi, id) : today() });
   body.querySelector('#exc-examen')?.addEventListener('click', () => exModoExamen(id, o));
   body.querySelector('#exc-x').onclick = () => volver();
   body.querySelector('#exc-undo')?.addEventListener('click', () => {
@@ -29540,10 +29850,13 @@ function exCompletar(id, o = {}) {
     toast('Vuelve a pendiente.'); volver();
   });
   body.querySelector('#exc-ok').onclick = () => {
-    const v = exqLeer(body.querySelector('.exq')), nt = String(body.querySelector('#exc-nota').value || '').replace(/\r/g, '').trim().slice(0, 200), y = euBloqueDe ? euBloqueDe(id) : exBloque(id);
-    if (!y) { toast('Ese bloque ya no está en el plan.'); closeSheet(); return; }
-    if (soloEj && !v.ej) { toast('Indica cuánto completaste.'); return; }
-    if (y.hecho) { let z = null; try { z = E.anotar(id, { min: v.min, ej: v.ej, nota: nt }); } catch (e) { console.warn('Completar', e); } toast(z ? `Anotado: ${window.est.realTxt(v, r)}.` : 'Ese bloque ya no está hecho.'); volver(); return; }
+    if (uid !== uidLocal || saliendoPerfil || !comprobarPerfil()) { closeSheet(); return; }
+    const y = buscar();
+    if (!y || y.hecho !== b.hecho || (hi && (y.hechoInfo.mod !== hi.mod || y.hechoInfo.en !== hi.en))) { toast('La sesión cambió. Vuelve a abrirla.'); volver(); return; }
+    if (o.historial && !euHistValoresValidos(body)) return;
+    const v = exqLeer(body.querySelector('.exq')), nt = String(body.querySelector('#exc-nota').value || '').replace(/\r/g, '').trim().slice(0, 200);
+    if (!v.min && !v.ej) { toast('Indica cuánto completaste.'); return; }
+    if (y.hecho) { let z = null; try { z = E.anotar(id, { min: v.min, ej: v.ej, nota: nt, ruta: o.historial }); } catch (e) { console.warn('Completar', e); } toast(z ? `Anotado: ${window.est.realTxt(v, r)}.` : 'Ese bloque ya no está hecho.'); volver(); return; }
     E.completarCon({ id, min: v.min, ej: v.ej, nota: nt }); window.exCuantoNo = true;
     try { if (typeof o.marcar === 'function') o.marcar(); else exCompletarMarcar(id); } catch (e) { console.warn('Completar', e); } finally { window.exCuantoNo = false; E.completarCon(null); }
     volver();
@@ -29570,7 +29883,7 @@ function exqClick(e) {
   const q = t.closest('.exq'); if (!q) return;
   if (q.id === 'ex-cuanto') clearTimeout(exCuantoT);   // tocado: ya no se va solo
   const d = t.closest('[data-exq-d]');
-  if (d) { const k = d.dataset.exqK, i = q.querySelector(`[data-exq="${k}"]`); if (i) { i.value = String(exqNum((exqVal(q, k) || 0) + (+d.dataset.exqD || 0), k === 'min' ? 1 : 0, k === 'min' ? 1440 : 10000, 0)); i.dispatchEvent(new Event('input', { bubbles: true })); } return; }
+  if (d) { const k = d.dataset.exqK, i = q.querySelector(`[data-exq="${k}"]`); if (i) { i.value = String(exqNum((exqVal(q, k) || 0) + (+d.dataset.exqD || 0), +i.min, +i.max, 0)); i.dispatchEvent(new Event('input', { bubbles: true })); } return; }
   if (t.closest('[data-exq-x]')) { exCuantoQuitar(q.dataset.exqRef); return; }
   if (t.closest('[data-exq-ok]') && q.dataset.exqRef) { const id = q.dataset.exqRef, v = exqLeer(q); exCuantoQuitar(id); exCuantoGuardar(id, v); }
 }
@@ -40930,6 +41243,7 @@ if (atAndroid) {
 }
 window.opActualizarAvisos = () => {
   atAcceso();
+  opVolverVersiones();
   avTrasPermiso?.();
   atEstado();
   avIndicador();
