@@ -130,7 +130,7 @@ const b64json = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s)
 const seg = (n,t) => `<progress max="${t || 1}" value="${n}" aria-label="${n} de ${t} hechos"></progress>`;
 
 export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,seleccion,tituloSesion,
-  auditoria=false,intentos,anotarIntento,hoy=fechaLocal()}) {
+  auditoria=false,intentos,anotarIntento,hoy=fechaLocal(),ejercicioInicial,indiceInicial,buscar}) {
   if (document.querySelector('revision-privada')) return;
   const host=document.createElement('revision-privada'), raiz=host.attachShadow({mode:'open'});
   document.body.append(host);
@@ -141,7 +141,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   let abiertos = new Set([0]), posicion=0, lector, buscarMaterial='', posicionMaterial=0, origen='';
   let moduloMaterial=-1;
   let sesion=[], enSesion=false, posicionSesion=0;
-  let historial=null, ultimaCorreccion=null;
+  let historial=null, ultimaCorreccion=null, abrirBuscador=false;
   const recorrido=()=>historial?.orden || (enSesion?sesion:lista);
   const pendienteSesion=()=>sesion.find(x=>!hecho(x));
   const temporal=new Map();
@@ -161,12 +161,13 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   const scrollPrevio=document.body.style.overflow;
   document.body.style.overflow='hidden';
   dlg.showModal();
-  dlg.onclose=()=>{ ++revision; lector?.cerrar(); temporal.clear(); host.remove(); document.body.style.overflow=scrollPrevio; salir(); };
+  dlg.onclose=()=>{ ++revision; lector?.cerrar(); temporal.clear(); host.remove(); document.body.style.overflow=scrollPrevio; salir(); if(abrirBuscador && vigente()) buscar?.(vista==='tema'?tema?.id:''); };
   dlg.oncancel=e=>{e.preventDefault(); atras()};
   function cabecera(t,sub,volver=true){
     $('header').innerHTML=`${volver?'<button class="icono" data-a="atras" aria-label="Volver">‹</button>':''}
        <div class="izq"><b>${esc(t)}</b><small>${esc(sub)}</small></div>
-       <button class="icono" data-a="cerrar" aria-label="Cerrar">×</button>`;
+       ${buscar?'<button class="icono" data-a="buscar" aria-label="Buscar ejercicios"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg></button>':''}
+       <button class="icono" data-a="cerrar"  aria-label="Cerrar">×</button>`;
     main.className=''; main.scrollTop=0; pie.innerHTML='';pie.hidden=true;
     pie.style.display='none';
   }
@@ -176,7 +177,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     cabecera('Revisión de contenidos',nombre,false);
     main.innerHTML='<div class="aviso" role="status">Abriendo el material…</div>';
     try{
-      libro=b64json(await pedir('indice'));
+      libro=indiceInicial || b64json(await pedir('indice'));
       const porId=new Map(libro.secciones.map(s=>[s.id,s]));
       grupos=libro.grupos.map(g=>({...g,temas:g.ids.map(id=>{
         const s=porId.get(id);
@@ -192,6 +193,10 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
         const porClave=new Map(lista.map(x=>[clave(x),x]));
         sesion=[...new Set(seleccion)].map(k=>porClave.get(k)).filter(Boolean);
         enSesion=!!sesion.length;
+      }
+      if(ejercicioInicial){
+        const ejercicio=lista.find(x=>clave(x)===ejercicioInicial);
+        if(ejercicio){abrir(ejercicio);return}
       }
       if(auditoria){auditar();return}
       if(enSesion){
@@ -442,6 +447,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     else if(vista==='inicio'||vista==='sesion') cerrar();
     else if(vista!=='visor') inicio();
     else if(historial) revisarHechos();
+    else if(ejercicioInicial && modo==='ejercicio') cerrar();
     else if(enSesion) irSesion();
     else if(modo==='archivo') origen==='evaluacion'?evaluacion():biblioteca();
     else if(modo==='ejercicio'||modo==='tema') irTema(tema);
@@ -589,6 +595,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     if(f){filtro=f;irTema(tema);return}
     if(n){abrir(tema.ex.find(x=>x.n===+n));return}
     switch(a){
+      case 'buscar':abrirBuscador=true;cerrar();break;
       case 'cargar':iniciar();break;
       case 'atras':atras();break;
       case 'cerrar':cerrar();break;
