@@ -2,6 +2,16 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda en Android y avisos para dormir · 2.48.0
+
+[Actualiza Organización Personal para Android](https://github.com/Gads4532/Habit-tracker/releases/download/android/organizacion-personal.apk). Abre la aplicación instalada y entra en **Agenda → Avisos y widgets**.
+
+- **Añadir Agenda al inicio** crea un acceso directo. Tócalo para consultar siete días con las secciones Mañana, Tarde y Noche. También puedes añadir Meditación y Pausa. [minimalist phone admite accesos directos](https://faq.minimalistphone.com/en/article/can-i-create-app-shortcuts-with-minimalist-phone-4whqhm/). Las opciones de fijar accesos y widgets dependen de la pantalla de inicio.
+- **Agenda flotante → Activar** muestra arriba la actividad actual o la siguiente y una cuenta atrás cuando se acerca la hora de acostarte. En Android 8 o posterior, permite **Mostrar sobre otras apps** y vuelve a la aplicación. Arrastra la barra para moverla. Tócala para ver la agenda, mostrar solo la fecha o quitarla. Se oculta al bloquear el teléfono y Android puede ocultarla en pantallas protegidas. Si reinicias el teléfono o detienes la barra, vuelve a activarla.
+- **Ajustes rápidos → Añadir** da acceso a la agenda al deslizar desde arriba. Si Android no presenta la solicitud, desliza dos veces, toca el lápiz y añade **Agenda**. **Mostrar la agenda en notificaciones** ofrece un resumen silencioso.
+- **Avisos progresivos para dormir** usa la hora de **Acostarse** de Sueño. Elige el primer aviso 15, 30, 45 o 60 minutos antes. Los otros dos aparecen 10 minutos antes y al acostarte. El último reemplaza al anterior. Al desactivar la secuencia se recupera el aviso habitual de Sueño. Para silenciarlos todos, apaga **Aviso para bajar el ritmo** en los ajustes de Sueño.
+- Permite las notificaciones de Organización Personal en Android y en el filtro de minimalist phone. Si los avisos se retrasan, revisa el permiso de alarmas exactas. Abre la app después de cambiar horarios desde otro dispositivo para actualizar la copia del teléfono.
+
 ## Racha y medallas de estudio · 2.47.0
 
 - En **Agenda** verás las sesiones de las rutas con medalla, su horario, la cantidad prevista y el avance acumulado. Si hay un descanso de hasta una hora entre dos sesiones, verás cuánto dura. Toca una sesión del resumen para abrir su ruta.

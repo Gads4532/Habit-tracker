@@ -55,6 +55,20 @@ public class AvisoReceptor extends BroadcastReceiver {
     static final String K_DADOS = "dados";       // «hora\nclave» de los avisos ya publicados (los últimos 12)
     static final int MAX_ACTIVAS = 80;
     private static final String PENDIENTE = "pendiente:";
+    // Solo estas claves se repiten cada noche. Despertar y los demás su| son independientes.
+    private static final List<String> SUENO = java.util.Arrays.asList("su|bajar", "su|previo", "su|cama");
+
+    private static long prevista(SharedPreferences p, String id) {
+        try { return new JSONArray(p.getString(PENDIENTE + id, "[]")).optLong(0); }
+        catch (JSONException e) { return 0; }
+    }
+
+    private static long siguienteDia(long cuando, long ahora) {
+        Calendar proximo = Calendar.getInstance();
+        proximo.setTimeInMillis(cuando);
+        do { proximo.add(Calendar.DAY_OF_MONTH, 1); } while (proximo.getTimeInMillis() <= ahora);
+        return proximo.getTimeInMillis();
+    }
 
     // La app está a la vista (MainActivity entre onResume y onPause).
     static volatile boolean appVisible = false;
@@ -89,15 +103,11 @@ public class AvisoReceptor extends BroadcastReceiver {
         SharedPreferences p = prefs(c);
         Set<String> act = new HashSet<>(p.getStringSet(K_ACTIVAS, new HashSet<>()));
         if (!act.contains(id) && act.size() >= MAX_ACTIVAS) return;
-        if ("su|bajar".equals(id) && act.contains(id)) {
-            long prevista = p.getLong("sueno_prevista", 0), ahora = System.currentTimeMillis();
-            if (prevista > 0 && prevista <= ahora && ahora - prevista < 15 * 60000L) {
-                Calendar siguiente = Calendar.getInstance();
-                siguiente.setTimeInMillis(prevista);
-                siguiente.add(Calendar.DAY_OF_MONTH, 1);
-                // Una alarma inexacta de hoy aún espera entrega; el refresco de la web no debe sustituirla por la de mañana.
-                if (siguiente.getTimeInMillis() == cuando) return;
-            }
+        if (SUENO.contains(id) && act.contains(id)) {
+            long previa = prevista(p, id), ahora = System.currentTimeMillis();
+            // Una alarma inexacta de hoy aún espera entrega. El refresco de la web pide la de mañana.
+            if (previa > 0 && previa <= ahora && ahora - previa < 15 * 60_000L
+                    && siguienteDia(previa, ahora) == cuando) return;
         }
         long pedido = cuando;   // la hora de la página (la clave de avisoDado), aunque la alarma se adelante a «ya»
         if (cuando < System.currentTimeMillis()) cuando = System.currentTimeMillis() + 500;
@@ -106,7 +116,6 @@ public class AvisoReceptor extends BroadcastReceiver {
         act.add(id);
         SharedPreferences.Editor editar = p.edit().putStringSet(K_ACTIVAS, act);
         editar.putString(PENDIENTE + id, new JSONArray().put(pedido).put(titulo).put(texto).put(sonido).toString());
-        if ("su|bajar".equals(id)) editar.putLong("sueno_prevista", pedido);
         editar.apply();
     }
 
@@ -138,11 +147,10 @@ public class AvisoReceptor extends BroadcastReceiver {
             try {
                 JSONArray datos = new JSONArray(json);
                 long cuando = datos.getLong(0);
-                if (cuando <= ahora && "su|bajar".equals(id)) {
-                    Calendar proximo = Calendar.getInstance();
-                    proximo.setTimeInMillis(cuando);
-                    do { proximo.add(Calendar.DAY_OF_MONTH, 1); } while (proximo.getTimeInMillis() <= ahora);
-                    cuando = proximo.getTimeInMillis();
+                if (cuando <= ahora && SUENO.contains(id)) {
+                    // Tras reiniciar ya no hay alarma inexacta pendiente que proteger.
+                    if (reinicio) quitarActiva(c, id);
+                    cuando = siguienteDia(cuando, ahora);
                 }
                 if (cuando <= ahora) {
                     if (reinicio || ahora - cuando > 15 * 60_000L) quitarActiva(c, id);
@@ -251,20 +259,42 @@ public class AvisoReceptor extends BroadcastReceiver {
         }
     }
 
+    // Android puede agrupar alarmas al despertar y entregarlas en cualquier orden.
+    // Comparamos instantes, también si alguna etapa cae después de medianoche.
+    private static boolean etapaSuperada(Context c, long cuando, long ahora) {
+        SharedPreferences p = prefs(c);
+        for (String id : SUENO) {
+            long siguiente = prevista(p, id);
+            if (siguiente > cuando && siguiente <= ahora) return true;
+        }
+        for (String x : p.getStringSet(K_DADOS, Collections.emptySet())) {
+            long enviada = hora(x);
+            if (enviada > cuando && enviada <= ahora && SUENO.contains(x.substring(x.indexOf('\n') + 1))) return true;
+        }
+        return false;
+    }
+
     static synchronized void entregar(Context c, String id, long cuando, String titulo, String texto, boolean sonido) {
-        boolean dormir = "su|bajar".equals(id);
+        boolean dormir = SUENO.contains(id);
         boolean agenda = id.startsWith("agenda|");
         if ((!dormir && !agenda && appVisible) || !permitidos(c) || enSilencio(c, cuando) || enSilencio(c, System.currentTimeMillis())) { quitarActiva(c, id); return; }
+        long ahora = System.currentTimeMillis();
+        if (dormir && etapaSuperada(c, cuando, ahora)) {
+            quitarActiva(c, id);
+            programar(c, id, siguienteDia(cuando, ahora), titulo, texto, sonido);
+            return;
+        }
         canales(c);
-        if (agenda && Build.VERSION.SDK_INT >= 26) {
+        String canalId = agenda ? "agenda" : sonido ? CANAL : CANAL_SILENCIO;
+        if ((agenda || dormir) && Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = c.getSystemService(NotificationManager.class);
-            NotificationChannel canal = nm == null ? null : nm.getNotificationChannel("agenda");
+            NotificationChannel canal = nm == null ? null : nm.getNotificationChannel(canalId);
             if (canal != null && canal.getImportance() == NotificationManager.IMPORTANCE_NONE) {
                 quitarActiva(c, id);
                 return;
             }
         }
-        NotificationCompat.Builder b = new NotificationCompat.Builder(c, agenda ? "agenda" : sonido ? CANAL : CANAL_SILENCIO)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(c, canalId)
                 .setSmallIcon(R.drawable.ic_aviso)
                 .setContentTitle(titulo == null || titulo.isEmpty() ? c.getString(R.string.aviso_titulo) : titulo)
                 .setContentText(texto == null ? "" : texto)
@@ -282,13 +312,12 @@ public class AvisoReceptor extends BroadcastReceiver {
         if (sonido) b.setDefaults(NotificationCompat.DEFAULT_SOUND).setVibrate(VIBRACION);
         else b.setSound((Uri) null).setVibrate(VIBRACION);
         try {
-            NotificationManagerCompat.from(c).notify(id, ID_AVISO, b.build());
+            NotificationManagerCompat avisos = NotificationManagerCompat.from(c);
+            avisos.notify(id, ID_AVISO, b.build());
             anotarDado(c, id, cuando);
             if (dormir) {
-                Calendar proximo = Calendar.getInstance();
-                proximo.setTimeInMillis(cuando);
-                do { proximo.add(Calendar.DAY_OF_MONTH, 1); } while (proximo.getTimeInMillis() <= System.currentTimeMillis());
-                programar(c, id, proximo.getTimeInMillis(), titulo, texto, sonido);
+                for (String otra : SUENO) if (!otra.equals(id)) avisos.cancel(otra, ID_AVISO);
+                programar(c, id, siguienteDia(cuando, ahora), titulo, texto, sonido);
             }
         } catch (SecurityException e) { quitarActiva(c, id); }
     }

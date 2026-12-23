@@ -105,7 +105,13 @@ public final class AgendaTelefono extends BroadcastReceiver {
 
     // Solo se leen las filas de la fecha local. Al acabar la semana nunca reaparece la de ayer.
     static Dia hoy(Context c) {
+        return dia(c, 0);
+    }
+
+    static Dia dia(Context c, int offset) {
+        if (offset < 0 || offset > 6) return null;
         Calendar dia = Calendar.getInstance();
+        dia.add(Calendar.DAY_OF_MONTH, offset);
         String fecha = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(dia.getTime());
         String json = copia(c).getString(fecha, null);
         if (json == null) return null;
@@ -120,7 +126,11 @@ public final class AgendaTelefono extends BroadcastReceiver {
         if (json == null || json.length() > 1024 * 1024) return false;
         if (json.equals(ultimaCopia)) return true;
         SharedPreferences p = copia(c);
-        SharedPreferences.Editor editor = p.edit().clear();
+        SharedPreferences.Editor editor = p.edit();
+        // Android 7–10 no avisa del cierre de sesión si solo se usa clear().
+        if (json.isEmpty()) {
+            for (String clave : p.getAll().keySet()) editor.remove(clave);
+        } else editor.clear();
         // La cadena vacía es el cierre de sesión. El reemplazo de toda la semana es atómico.
         if (!json.isEmpty()) {
             try {
@@ -129,6 +139,12 @@ public final class AgendaTelefono extends BroadcastReceiver {
                 JSONArray dias = datos.getJSONArray("dias");
                 if (dias.length() == 0 || dias.length() > 7) return false;
                 editor.putBoolean("panel", datos.getBoolean("panel"));
+                // La barra usa el horario real de acostarse, incluso si es después de medianoche.
+                String cama = datos.optString("acostarse","");
+                int antes = datos.optInt("anticipo",0);
+                if (HORA.matcher(cama).matches() && antes > 0 && antes <= 60) {
+                    editor.putString("acostarse",cama).putInt("anticipo",antes);
+                }
                 SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
                 // Solo validamos la fecha. En algunas zonas el cambio de hora omite la medianoche local.
                 fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
@@ -230,10 +246,11 @@ public final class AgendaTelefono extends BroadcastReceiver {
         String titulo, detalle;
         if (n == 0) {
             titulo = dia.filas.isEmpty() ? "Hoy sin actividades" : "Día completado";
-            detalle = "Abrir la agenda de hoy";
+            detalle = dia.filas.isEmpty() ? "Consulta los próximos días" :
+                    dia.filas.size() == 1 ? "1 actividad hecha" : dia.filas.size() + " actividades hechas";
         } else {
             Fila f = pendientes.get(0);
-            String momento = f.hora.isEmpty() || f.fin <= ahora ? "Pendiente" : f.inicio <= ahora ? "Ahora" : "Después";
+            String momento = f.hora.isEmpty() || f.fin <= ahora ? "Pendiente" : f.inicio <= ahora ? "Ahora" : "Siguiente";
             titulo = momento + " · " + f.titulo;
             detalle = f.horario() + " · " + total;
         }
@@ -246,8 +263,14 @@ public final class AgendaTelefono extends BroadcastReceiver {
         NotificationCompat.Builder publico = new NotificationCompat.Builder(c, CANAL)
                 .setSmallIcon(R.drawable.ic_aviso).setShowWhen(false).setContentTitle("Agenda de hoy")
                 .setContentText("Desbloquea el teléfono para ver las actividades.");
+        Intent guia = new Intent(c, MainActivity.class).setAction(PausaActivity.MEDITAR)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         NotificationCompat.Builder aviso = new NotificationCompat.Builder(c, CANAL)
-                .setSmallIcon(R.drawable.ic_aviso).setShowWhen(false).setContentTitle(titulo).setContentText(detalle)
+                .setSmallIcon(R.drawable.ic_agenda_rapida).setShowWhen(false).setContentTitle(titulo).setContentText(detalle)
+                .setSubText(AgendaTileService.fecha())
+                .addAction(R.drawable.ic_agenda_rapida, c.getString(R.string.agenda_tile_ver), AgendaTileService.acceso(c))
+                .addAction(R.drawable.ic_aviso, c.getString(R.string.agenda_tile_meditar),
+                        PendingIntent.getActivity(c, 2455, guia, PendingIntent.FLAG_IMMUTABLE))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publico.build())
                 .setOngoing(true).setOnlyAlertOnce(true).setPriority(NotificationCompat.PRIORITY_LOW)
                 .setSilent(true).setContentIntent(abrir(c));
@@ -256,9 +279,10 @@ public final class AgendaTelefono extends BroadcastReceiver {
                     .setBigContentTitle("Agenda de hoy · " + total);
             for (int i = 0; i < Math.min(n, 5); i++) {
                 Fila f = pendientes.get(i);
-                lista.addLine((f.inicio <= ahora && ahora < f.fin ? "Ahora · " : "") + f.horario() + " · " + f.titulo);
+                String momento = f.fin <= ahora ? "Pendiente · " : f.inicio <= ahora ? "Ahora · " : "";
+                lista.addLine(momento + f.horario() + " · " + f.titulo);
             }
-            if (n > 5) lista.setSummaryText("Ver las " + n + " actividades pendientes");
+            if (n > 5) lista.setSummaryText("5 de " + n + " pendientes");
             aviso.setStyle(lista);
         }
         try {
