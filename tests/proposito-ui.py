@@ -1,4 +1,4 @@
-"""Propósito, tres horizontes SMART, áreas, rangos y correcciones sin XP duplicado."""
+"""Propósito como apartado, acciones de hoy, metas SMART y correcciones de XP."""
 from pathlib import Path
 from shutil import which
 from playwright.sync_api import expect, sync_playwright
@@ -24,9 +24,11 @@ def comprobar(browser, ancho):
     p.goto(APP, timeout=30000)
     el = p.locator
     hoja = el('#sheet-body')
+    vista = el('#view-proposito')
 
     def cabe():
-        assert hoja.evaluate('b=>b.scrollWidth <= b.clientWidth+1'), ancho
+        panel = hoja if hoja.is_visible() else vista.locator('.enf')
+        assert panel.evaluate('b=>b.scrollWidth <= b.clientWidth+1'), ancho
         assert p.evaluate('document.documentElement.scrollWidth <= innerWidth+1'), ancho
 
     def tocar(selector):
@@ -38,10 +40,12 @@ def comprobar(browser, ancho):
 
     antes = xp()
     tocar('#mt-proposito')
-    expect(el('#pp-titulo')).to_have_text('Propósito')
+    expect(vista).to_be_visible()
+    expect(hoja).to_be_hidden()
+    expect(vista.locator('#pp-titulo')).to_have_text('Mi propósito')
     expect(el('[data-pp-area]')).to_have_count(15)
-    expect(hoja).to_contain_text('0 XP')
-    tocar('#sheet-body .pp details:has(.pp-ranks) > summary')
+    expect(vista).to_contain_text('0 XP')
+    tocar('#view-proposito .pp details:has(.pp-ranks) > summary')
     expect(el('.pp-ranks > span')).to_have_count(6)
     expect(el('.pp-ranks')).to_contain_text('Maestro')
     cabe()
@@ -55,7 +59,7 @@ def comprobar(browser, ancho):
     tocar('#pp-guardar')
     tocar('#pp-vision > summary')
     tocar('#pp-vision details:first-of-type > summary')
-    expect(hoja).to_contain_text('Mi visión a corto plazo')
+    expect(vista).to_contain_text('Mi visión a corto plazo')
     tocar('[data-pp-filtro="2"]')
     expect(el('[data-pp-area]:visible')).to_have_count(3)
     el('#pp-buscar').fill('2')
@@ -100,7 +104,7 @@ def comprobar(browser, ancho):
         tocar('#mt-f-1')
         expect(el('#mt-f-proposito')).to_contain_text('155 XP')
         tocar('#mt-f-proposito')
-        expect(hoja.locator('.pp-banner')).to_contain_text('Oro')
+        expect(vista.locator('.pp-banner')).to_contain_text('Oro')
         tocar('[data-pp-meta]')
         p.once('dialog', lambda d: d.accept())
         el('[data-mt-avx]').last.click()
@@ -108,7 +112,7 @@ def comprobar(browser, ancho):
         el('[data-mt-et-ok]').first.click()
         expect(el('#mt-f-proposito')).to_contain_text('35 XP')
         tocar('#mt-f-proposito')
-        expect(hoja.locator('.pp-banner')).to_contain_text('Plata')
+        expect(vista.locator('.pp-banner')).to_contain_text('Plata')
     cabe()
     p.reload(timeout=30000)
     expect(el('#mt-proposito')).to_contain_text('35 XP')
@@ -116,24 +120,27 @@ def comprobar(browser, ancho):
     tocar('#buscar-opciones')
     el('#buscar-opciones-campo').fill('proposito')
     el('#buscar-opciones-campo').press('Enter')
-    expect(el('#pp-titulo')).to_have_text('Propósito')
+    expect(vista.locator('#pp-titulo')).to_have_text('Mi propósito')
     el('#pp-buscar').fill('educacion')
     expect(el('[data-pp-area]:visible')).to_have_count(1)
     tocar('[data-pp-area="2"]')
-    expect(hoja).to_contain_text('Preparar una guía')
+    expect(vista).to_contain_text('Preparar una guía')
     antes = xp()
     tocar('[data-pp-meta]')
     tocar('#mt-f-edit')
     el('#pp-destino').select_option('')
     tocar('#mt-ed-ok')
     tocar('#mt-f-x')
+    tocar('#pp-atras')
+    tocar('#pp-metas')
+    expect(el('#view-metas')).to_be_visible()
     expect(el('#mt-proposito')).to_contain_text('0 XP')
     tocar('#mt-proposito')
     tocar('[data-pp-area="15"]')
     tocar('#pp-vincular')
     el('#pp-plazo').select_option('largo')
     tocar('#pp-unir')
-    expect(hoja.locator('.pp-banner')).to_contain_text('35 XP')
+    expect(vista.locator('.pp-banner')).to_contain_text('35 XP')
     assert xp() == antes
     assert p.evaluate("""() => {
         const [m] = state.enfoque.metas;
@@ -142,22 +149,68 @@ def comprobar(browser, ancho):
     }""")
     p.evaluate("document.documentElement.style.fontSize='21px'")
     cabe()
-    tocar('#pp-salir')
     tocar('#buscar-opciones')
     el('#buscar-opciones-campo').fill('educacion y formacion')
     el('#buscar-opciones-campo').press('Enter')
-    expect(el('#pp-titulo')).to_have_text('Educación y formación continua')
-    tocar('#pp-salir')
+    expect(vista.locator('#pp-titulo')).to_have_text('Educación y formación continua')
     p.locator('.tabs [data-view=apartados]').evaluate('b=>b.click()')
     el('#ap-buscar').fill('proposito')
-    tocar('#ap-lista [data-td=proposito]')
-    expect(el('#pp-titulo')).to_have_text('Propósito')
-    tocar('#pp-salir')
+    tocar('#ap-lista [data-ir=proposito]')
+    expect(vista.locator('#pp-titulo')).to_have_text('Mi propósito')
     p.locator('.tabs [data-view=identidad]').evaluate('b=>b.click()')
     tocar('[data-pp-identidad]')
-    expect(hoja).to_contain_text('Ayudar a mi comunidad')
+    expect(vista).to_contain_text('Ayudar a mi comunidad')
+
+    # Una meta futura figura primero en la colección para comprobar que la
+    # propuesta diaria respeta la fecha de inicio. El progreso usa la etapa real.
+    p.evaluate("""() => {
+        const crear = (id, inicio, paso) => ({
+            id, t:'Presentar un análisis '+id, modo:'etapas', inicio, fecha:'2026-03-10',
+            proposito:{area:4, horizonte:'corto'},
+            etapas:[{id:id+'-1', t:paso, fecha:inicio},
+                    {id:id+'-2', t:'Corregir la presentación', fecha:'2026-03-10'}]
+        });
+        state.enfoque.metas = mtNorm([
+            crear('futura', '2026-03-01', 'Preparar el próximo trimestre'),
+            crear('actual', today(), 'Grabar un ensayo de tres minutos')
+        ]);
+        save();
+    }""")
+    p.reload(timeout=30000)
+    tocar('#mt-proposito')
+    accion = vista.locator('#pp-accion')
+    expect(accion).to_contain_text('Grabar un ensayo de tres minutos')
+    expect(accion).not_to_contain_text('Preparar el próximo trimestre')
+    cabe()
+    estado = 'state.enfoque.metas.map(m=>m.etapas.map(e=>e.hecho))'
+    antes = xp()
+    tocar('#pp-hecho')
+    assert p.evaluate(estado) == [[False, False], [True, False]]
+    expect(vista.locator('.pp-banner')).to_contain_text('30 XP')
+    tocar('#toast button')
+    assert p.evaluate(estado) == [[False, False], [False, False]]
+    assert xp() == antes
+    expect(accion).to_contain_text('Grabar un ensayo de tres minutos')
+    tocar('#pp-hecho')
+    p.reload(timeout=30000)
+    assert p.evaluate(estado) == [[False, False], [True, False]]
+    tocar('#mt-proposito')
+    expect(accion).to_contain_text('Corregir la presentación')
+    expect(vista.locator('.pp-banner')).to_contain_text('30 XP')
+
+    # Durante las vacaciones el gesto es opcional, sin activar las metas.
+    p.evaluate("""() => {
+        state.enfoque.vacaciones = {act:{desde:today(), hasta:'2026-02-05', t:Date.now()}};
+        save();
+    }""")
+    p.reload(timeout=30000)
+    el('.tabs [data-view=proposito]').evaluate('b=>b.click()')
+    expect(vista).to_be_visible()
+    expect(accion).to_contain_text('Elegir un tema')
+    expect(vista.locator('#pp-hecho, #pp-metas')).to_have_count(0)
+    assert p.evaluate(estado) == [[False, False], [True, False]]
     assert not errores, errores
-    print(ancho, 'propósito, metas SMART, rangos y reasignación verificados', flush=True)
+    print(ancho, 'propósito, metas SMART, acción, rangos, deshacer y vacaciones verificados', flush=True)
     p.close()
 
 
