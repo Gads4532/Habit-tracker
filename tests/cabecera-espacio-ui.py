@@ -34,8 +34,8 @@ MEDIR = """h => {
         if (r.width < 44 || r.height < 44) fallos.push(nombre(el) + ' mide menos de 44 px');
         return r.y + r.height / 2;
     });
-    if (centros.length !== 4 || Math.max(...centros) - Math.min(...centros) > 1)
-        fallos.push('Revisar la alineación de racha, finanzas, avisos y ajustes');
+    if (centros.length !== 5 || Math.max(...centros) - Math.min(...centros) > 1)
+        fallos.push('Revisar la alineación de racha, búsqueda, finanzas, avisos y ajustes');
     return fallos;
 }"""
 
