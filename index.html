@@ -1598,7 +1598,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.61.0';
+const APP_VERSION = '2.62.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -3317,6 +3317,7 @@ const saveAuth = (a, recargar = false) => {
   errorGuardarLocal = false;
   window.cargarEnfoquePerfil?.();
   window.emoCambiarPerfil?.();
+  window.jgCambiarPerfil?.();
   renderPrev();
   window.ntCuentaSesion?.(); window.gCuentaSesion?.(); window.agVistaCuentaSesion?.(); window.avCuentaCambio?.();
   renderAll(); renderAccount();
@@ -14427,7 +14428,7 @@ const JR_TIPOS = [['diario', 'Diario', 'Diario'], ['trabajo', 'Trabajo', 'Diario
 const jrTipo = k => JR_TIPOS.find(t => t[0] === k) || JR_TIPOS[0];
 const jrFechaCorta = d => { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
 // Títulos como los de siempre: «Journaling dd/mm/aaaa» y «Journaling de trabajo dd/mm/aaaa»; el tipo va en su propiedad.
-const jrTitulo = x => `Journaling${x.tipo === 'trabajo' ? ' de trabajo' : ''} ${jrFechaCorta(x.d)}`;
+const jrTitulo = x => jgValida(x.guia) ? `Diario guiado · ${x.guia.tema} · ${jrFechaCorta(x.d)}` : `Journaling${x.tipo === 'trabajo' ? ' de trabajo' : ''} ${jrFechaCorta(x.d)}`;
 const ntDiarioOk = () => { const c = ntCfg(); return !!(auth && c.token && c.malo?.k !== 'secreto'); };
 // Estados de espera solo en memoria: si la app se cierra a medias, nada queda bloqueado.
 const jrEnviando = new Set(), jrOrdenando = new Set(), jrReenviar = new Set();
@@ -14536,6 +14537,12 @@ async function jrReemplazarEnNotion(x, bloques, silencioso, anotar) {
 }
 function jrBloques(x) {
   const out = [{ object: 'block', type: 'paragraph', paragraph: { rich_text: [{ type: 'text', text: { content: `(${jrFechaCorta(x.d)} — ${new Date(x.d + 'T12:00').toLocaleDateString('es', { weekday: 'long' })})` }, annotations: { italic: true } }] } }];
+  if (jgValida(x.guia)) {
+    out.push(...ntBloquesMd('heading_2', x.guia.area + ' · ' + x.guia.tema));
+    for (const [pregunta, respuesta] of jgRespuestas(x.guia))
+      out.push(...ntBloquesMd('heading_3', pregunta), ...ntBloquesPlano(respuesta));
+    return out;
+  }
   if (x.preg) out.push(...ntBloquesMd('quote', x.preg));
   out.push(...ntBloquesMd('heading_2', x.orden?.corregido && !jrOrdenVieja(x) ? '📝 Tal cual (corregido)' : '📝 Tal cual'));
   out.push(...ntBloquesPlano(x.orden?.corregido && !jrOrdenVieja(x) ? x.orden.corregido : x.txt));
@@ -14644,6 +14651,56 @@ async function jrOrdenar(x) {
 const jrHost = document.getElementById('view-journal');
 const jrR = jrHost.attachShadow({ mode: 'open' });
 const jrStyle = document.createElement('style'); jrStyle.textContent = ENFOQUE_CSS + `
+  .jg {color:var(--text);line-height:1.45;overflow-wrap:anywhere;margin-bottom:20px}
+  .jg [hidden] {display:none!important}
+  .jg button,.jg summary,.jg a.link {min-height:44px;white-space:normal;cursor:pointer}
+  .jg :is(button,summary,textarea,input,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+  .jg h2 {margin:4px 0 16px;outline:0;text-wrap:balance}
+  .jg small,.jg-info,.jg-cab span,.jg-pasos {display:block;color:var(--text);opacity:.78;font-size:.87rem;font-weight:450}
+  .jg-info {margin:8px 0;line-height:1.45}
+  .jg-hoy {border-radius:20px;background:var(--soft);padding:0 16px;margin-top:10px}
+  .jg button:is(.jg-abrir,.jg-linea,.jg-pend),.jg-modos button,.jg-cab button,.jg-fechas button {
+    background:transparent;color:var(--text);border:0;padding:0;text-align:left;border-radius:0;line-height:1.36;font-size:1rem}
+  .jg button.jg-abrir {display:block;width:100%;padding:16px 0 12px}
+  .jg-k {display:flex;align-items:center;gap:7px;font-weight:620;font-size:.87rem;margin:0 0 6px}
+  .jg-k svg {width:20px;height:20px;flex:none}
+  .jg-abrir strong {display:block;font-size:1.3rem;letter-spacing:-.02em}
+  .jg-abrir .jg-preg {display:block;margin:5px 0 13px;font-weight:400}
+  .jg-abrir b {display:inline-flex;align-items:center;gap:12px;padding:8px 18px;min-height:42px;border-radius:24px;background:var(--accent);color:var(--on-accent)}
+  .jg-modos,.jg-fila,.jg-cab,.jg-linea,.jg-pend,.jg-fechas,.jg-pasos {display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .jg-modos {border-top:1px solid var(--line);padding:3px 0;flex-wrap:wrap;gap:0 6px}
+  .jg-modos button,.jg-cab button,.jg button.jg-pend {font-size:.9rem;font-weight:600}
+  .jg button.jg-pend,.jg button.jg-linea {width:100%;border-top:1px solid var(--line);padding:12px 0}
+  .jg button.jg-linea {min-height:50px;font-weight:560}
+  .jg button.jg-dia {display:grid;grid-template-columns:36px 1fr 18px;gap:12px}
+  .jg-dd {text-align:center;font-size:.81rem;line-height:1.15}
+  .jg-dd b {display:block;font-size:1.12rem}
+  .jg-dia[aria-current] .jg-dd {background:var(--accent);color:var(--on-accent);border-radius:10px;padding:6px 0}
+  .jg-visto {color:var(--green);font-size:1.3rem}
+  .jg-medida {display:flex;gap:5px}
+  .jg-medida i {flex:1;height:7px;border-radius:8px;background:var(--line)}
+  .jg-medida .vista {background:var(--green)}
+  .jg-fechas {border-radius:14px;background:var(--soft);font-size:.9rem;text-align:center}
+  .jg-fechas button {min-width:44px;text-align:center;font-size:1.5rem}
+  .jg a {color:var(--text);text-decoration:underline}
+  .jg button:disabled {cursor:default;opacity:.38}
+  .jg summary {padding:12px 0;font-weight:600}
+  .jg-grupo {border-top:1px solid var(--line);margin:0}
+  .jg-grupo a,.jg a.jg-pdf {display:inline-block;padding:12px 0}
+  .jg-grupo p {font-size:.94rem}
+  .jg #jg-buscar {width:100%;padding:12px 14px;background:var(--soft);color:var(--text);border-radius:14px;border:none;margin-bottom:14px;font:inherit}
+  .jg-cab {margin-bottom:12px}
+  .jg-cab button {min-width:96px}
+  .jg .jg-pasos {display:flex;flex-wrap:wrap;gap:2px 10px}
+  .jg #jg-pregunta {display:block;font-size:1.13rem;font-weight:600;line-height:1.4;margin:9px 0 12px;color:var(--text)}
+  .jg textarea {width:100%;min-height:144px;background:var(--soft);padding:14px;border:1px solid var(--line);border-radius:14px;color:var(--text);line-height:1.55;font-size:1rem;resize:vertical}
+  .jg-texto {white-space:pre-wrap}
+  .jg #jg-estado {min-height:1.45em;margin:2px 0 10px}
+  .jg-fila > button {flex:1;min-width:0}
+  .jg-editor > a.link,.jg #jg-acciones button {display:block;text-align:center;width:100%;padding:12px;margin-top:10px}
+  .jg-editor .jg-grupo {margin:18px 0;font-size:.9rem}
+  .jg-editor button.red {color:var(--red)}
+  @media(hover:hover){.jg button:hover:not(:disabled),.jg summary:hover {opacity:.76}}
   #jr-manual[hidden], #jr-conectar[hidden] { display:none !important; }
   .jr-ta { width: 100%; min-height: 240px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 1rem; line-height: 1.5; }
   .jr-orden { background: var(--soft); border-radius: 14px; padding: 12px 14px; margin: 14px 0; font-size: .92rem; } .jr-orden h4 { margin: 10px 0 4px; font-size: .9rem; } .jr-orden p { margin: 0 0 6px; white-space: pre-wrap; } .jr-orden ul { margin: 0 0 6px; padding-left: 18px; }
@@ -14661,12 +14718,15 @@ function jrHtmlOrden(o) {
 function jrCapturar() { const ta = jrW.querySelector('#jr-txt'); if (jrEdit && ta) jrEdit.txt = ta.value; }
 // Guarda (o reemplaza, si la nube cambió el objeto) la entrada en ES.diario. Una entrada eliminada no vuelve,
 // y si la copia viva tiene un enlace con Notion más reciente, se conserva.
-function jrGuardarEntrada(x) {
+function jrGuardarEntrada(x, opciones) {
   if (jrBorrada(x)) return false;
   const i = ES.diario.findIndex(e => e.id === x.id), cur = ES.diario[i];
   if (cur && cur !== x && (+cur.notion?.en || 0) > (+x.notion?.en || 0)) x.notion = cur.notion;
-  if (i >= 0) ES.diario[i] = x; else { ES.diario.push(x); if (!vacActiva()) xpGanar(10, 'Journaling'); }
-  x.cambiado = Date.now(); guardar(); return true;
+  if (i >= 0) ES.diario[i] = x; else ES.diario.push(x);
+  x.cambiado = Math.max(Date.now(), (+cur?.cambiado || 0) + 1);
+  guardar(opciones);
+  if (i < 0 && !vacActiva()) xpGanar(10, 'Journaling');
+  return true;
 }
 // Actualiza en su sitio el estado, los botones y la versión ordenada del editor abierto, sin tocar el cuadro de texto.
 function jrRefrescar(x, verOrden = false) {
@@ -14688,24 +14748,412 @@ function jrRefrescar(x, verOrden = false) {
   const del = q('#jr-del'); if (del) del.hidden = jrOrdenando.has(x.id) || jrEnviando.has(x.id);
   if (verOrden) q('#jr-orden-box').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+// Diario guiado. Un área al día, con seis semanas de temas. Los textos de cada
+// entrada se conservan tal como se presentaron, incluso si cambia el catálogo.
+const JG_AREAS = [
+  {nombre:"Propósito y valores", temas:[
+    ["Prioridades","Si el viernes solo hubieras avanzado en una cosa, ¿cuál haría que esta semana valiera la pena?","¿Qué te importa tanto de ese resultado?","¿Qué primer paso harás y cuándo? Si algo se cruza, ¿qué alternativa tienes?"],
+    ["Identidad","¿Qué hiciste hace poco que se parece a la persona que quieres ser?","¿Qué cualidad tuya se hizo visible en ese momento?","¿Dónde podrías practicarla esta semana con una acción pequeña?"],
+    ["Fe y sentido","¿En qué momento reciente sentiste paz, conexión o sentido?","¿Qué te dice esa experiencia sobre tu fe o tus convicciones?","¿Qué espacio quieres reservar esta semana para cultivarlas?"],
+    ["Decisiones difíciles","¿Qué decisión sigues posponiendo y qué opciones tienes de verdad?","¿Qué valor protegería cada opción y qué tendrías que aceptar a cambio?","¿Qué dato o prueba pequeña te ayudaría a decidir?"],
+    ["Futuro posible","Imagina un día corriente dentro de un año en el que las cosas van bien. ¿Qué haces al despertar?","¿Qué costumbre de ese día marca la mayor diferencia con tu vida actual?","¿Qué parte de esa costumbre podrías ensayar mañana?"],
+    ["Coherencia","¿Cuándo actuaste de una manera distinta a lo que crees importante?","¿Qué presión o necesidad influyó en esa elección?","Si vuelve a ocurrir, ¿qué respuesta encajaría mejor con tus valores?"]
+  ]},
+  {nombre:"Emociones y pensamientos", temas:[
+    ["Lo que siento","¿Qué momento de hoy te movió por dentro y qué emoción apareció?","¿Qué necesidad reconoces detrás de esa emoción?","¿Qué podrías hacer o pedir para atenderla hoy?"],
+    ["Preocupaciones","¿Qué preocupación ha ocupado más espacio en tu cabeza?","¿Qué parte depende de ti y qué parte sigue siendo incierta?","¿Qué acción concreta puedes tomar y qué puedes dejar en pausa por hoy?"],
+    ["Diálogo interior","¿Qué te dijiste la última vez que algo te salió mal?","Si un amigo estuviera en tu lugar, ¿qué le dirías con honestidad y cariño?","¿Qué frase más justa te gustaría recordar en tu próximo intento?"],
+    ["Frustración y quejas","¿Qué hecho concreto se esconde detrás de una queja que repites?","¿Qué esperabas que sucediera y qué estuvo fuera de tu control?","¿Qué petición, límite o cambio pequeño te serviría más?"],
+    ["Tristeza y apoyo","¿Qué echaste de menos hoy? Cuenta solo lo que te resulte cómodo.","¿Qué te ha dado algo de alivio en otros momentos parecidos?","¿Qué apoyo te vendría bien y a quién podrías pedírselo?"],
+    ["Hechos e interpretaciones","¿Qué pasó hoy que te dejó dando vueltas a una idea?","¿Qué viste o escuchaste directamente y qué estás suponiendo?","¿Qué otra explicación sería posible y cómo podrías comprobarla?"]
+  ]},
+  {nombre:"Estudio y trabajo", temas:[
+    ["Aprender de un error","¿En qué ejercicio o tarea te atascaste y en qué paso ocurrió?","¿Qué entendiste al revisar ese paso?","¿Con qué ejemplo distinto comprobarías mañana que ya lo dominas?"],
+    ["Concentración","¿Cuándo te resultó más fácil concentrarte esta semana?","¿Qué tenían de especial la hora, el lugar o la forma de empezar?","¿Qué condición vas a repetir en tu siguiente bloque?"],
+    ["Trabajo y proyectos","¿Qué resultado concreto produjo tu trabajo más reciente?","¿Qué parte hizo avanzar el proyecto y cuál consumió tiempo sin aportar mucho?","¿Qué puedes simplificar, delegar o dejar de hacer?"],
+    ["Explicar lo aprendido","Sin mirar tus notas, ¿cómo explicarías una idea de hoy a alguien que empieza?","¿En qué parte te faltaron palabras o un ejemplo?","¿Qué pregunta precisa llevarás a clase o a tu próxima lectura?"],
+    ["Vocación y carrera","¿Qué actividad reciente te dio ganas de seguir aprendiendo por tu cuenta?","¿Qué habilidad disfrutaste usando y en qué trabajo podría ser útil?","¿Qué conversación o prueba corta te acercaría a ese trabajo?"],
+    ["Recibir comentarios","¿Qué observación de otra persona te hizo pensar en cómo trabajas o estudias?","¿Qué parte te parece útil y qué necesitas aclarar?","¿Qué cambio probarás la próxima vez y cómo sabrás si ayudó?"]
+  ]},
+  {nombre:"Relaciones", temas:[
+    ["Escucha y empatía","¿Qué conversación importante recuerdas de hoy?","¿Qué pudo estar intentando decir la otra persona que quizá pasaste por alto?","¿Qué pregunta abierta podrías hacerle para entenderla mejor?"],
+    ["Familia","¿Qué momento reciente te acercó o te distanció de alguien de tu familia?","¿Qué te gustaría que esa persona entendiera de ti?","¿Qué gesto o conversación estaría a tu alcance esta semana?"],
+    ["Amistad","¿Con quién pudiste ser tú mismo últimamente?","¿Qué hizo que te sintieras en confianza?","¿Cómo podrías cuidar esa amistad de una manera concreta?"],
+    ["Límites","¿En qué situación aceptaste algo que preferías rechazar?","¿Qué temías que pasara si decías que no?","¿Cómo expresarías tu límite en una frase clara y respetuosa?"],
+    ["Conflictos","¿En qué momento cambió el tono de un desacuerdo reciente?","¿Cómo describiría lo ocurrido una persona neutral que quisiera lo mejor para ambos?","¿Qué parte te corresponde reparar o aclarar?"],
+    ["Afecto e intimidad","¿En qué momento te sentiste querido o te habría gustado recibir más afecto?","¿Qué forma de cariño valoras más y cómo la comunicas?","¿Qué gesto podrías ofrecer o pedir sin dar por sentado lo que el otro quiere?"]
+  ]},
+  {nombre:"Hábitos y recursos", temas:[
+    ["Agenda y evasión","¿Qué habías previsto hacer y qué hiciste en ese tiempo?","¿Qué pasó justo antes de cambiar de actividad?","Si aparece el mismo obstáculo, ¿con qué paso de dos minutos empezarás?"],
+    ["Dinero y consumo","¿Qué compra o decisión de dinero recuerdas de esta semana?","¿Qué necesidad querías cubrir y cuánto te sirvió después?","¿Qué criterio quieres usar la próxima vez antes de gastar?"],
+    ["Teléfono y atención","¿Cuándo desbloqueaste el teléfono casi sin darte cuenta?","¿Qué buscabas en ese momento y cómo te sentiste después?","La próxima vez que aparezca ese impulso, ¿qué harás primero?"],
+    ["Constancia","¿Qué hábito te salió con menos esfuerzo esta semana?","¿Qué señal del entorno o del horario te ayudó a empezar?","¿Cómo usarías esa misma señal para otro hábito que te cuesta?"],
+    ["Tiempo y compromisos","¿Qué compromiso ocupó más tiempo del que esperabas?","¿Qué parte calculaste mal o aceptaste por inercia?","¿Qué margen reservarás o qué compromiso vas a renegociar?"],
+    ["Orden y entorno","¿Qué detalle de tu espacio te hizo perder tiempo hoy?","¿Qué necesitabas tener a mano o fuera de la vista?","¿Qué cambio de cinco minutos puedes dejar listo para mañana?"]
+  ]},
+  {nombre:"Cuerpo y disfrute", temas:[
+    ["Descanso y sueño","¿Cómo terminaste el día de ayer y con qué energía despertaste?","¿Qué te ayudó a desconectarte y qué te mantuvo despierto?","¿Qué quieres probar esta noche durante la media hora antes de acostarte?"],
+    ["Movimiento y deporte","¿Cuándo disfrutaste moverte o notaste que tu cuerpo pedía una pausa?","¿Qué ritmo, compañía o lugar hizo la diferencia?","¿Qué forma de movimiento o descanso te apetece reservar esta semana?"],
+    ["Alimentación y cuidado","¿Qué comida o pausa de hoy recuerdas con más claridad?","¿Qué notaste en tu energía, tu hambre o tu comodidad después?","¿Qué te facilitaría comer con más calma la próxima vez?"],
+    ["Creatividad","¿Qué idea te dio curiosidad aunque no tuviera una utilidad inmediata?","¿Qué te habría gustado inventar, escribir o explorar a partir de ella?","¿Qué pequeña prueba podrías hacer por puro gusto?"],
+    ["Ocio y naturaleza","¿Qué actividad o lugar te ayudó a bajar el ritmo esta semana?","¿Qué diferencia notaste entre entretenerte y sentirte descansado?","¿Qué rato libre quieres proteger y cómo lo vas a usar?"],
+    ["Energía y recuperación","¿En qué momento de la semana notaste una señal de cansancio?","¿Qué ocurrió antes y qué te ayudó a recuperarte, aunque fuera un poco?","¿Qué señal vas a escuchar antes de exigirte más la próxima vez?"]
+  ]},
+  {nombre:"Gratitud y balance", temas:[
+    ["Cierre de semana","¿Qué momento de esta semana agradeces y qué lo hizo posible?","Al mirar lo que planeaste y lo que pasó, ¿qué patrón reconoces?","¿Qué repetirás el lunes y qué harás si surge un imprevisto?"],
+    ["Agradecer a alguien","¿Qué gesto de otra persona mejoró tu semana?","¿Por qué llegó en un momento importante para ti?","¿Cómo te gustaría agradecerlo o tener un gesto parecido con alguien?"],
+    ["Avances pequeños","¿Qué avance de esta semana habría pasado desapercibido?","¿Qué hiciste tú y qué apoyo recibiste para conseguirlo?","¿Qué señal concreta te mostrará la próxima semana que sigues avanzando?"],
+    ["Una buena sorpresa","¿Qué salió mejor de lo que imaginabas esta semana?","¿Qué cambió en tu manera de ver la situación?","¿Qué oportunidad parecida te gustaría buscar la próxima semana?"],
+    ["Aprender y soltar","¿Qué te ayudó a atravesar un momento difícil esta semana?","¿Qué aprendiste sobre tus límites y qué puedes dejar pendiente sin culpa?","¿Qué apoyo o ajuste quieres preparar antes del lunes?"],
+    ["Mirar el camino","Al mirar las últimas seis semanas, ¿qué cambio valoras más?","¿Qué se repite en tus mejores días y qué sigues necesitando?","¿Qué quieres conservar, dejar atrás o probar en el próximo ciclo?"]
+  ]}
+];
+const jgQ = s => jrW.querySelector(s);
+const jgFecha = (dia, n) => dayKey(addDays(new Date(dia+'T12:00'), n));
+const jgLunes = d => jgFecha(d, -wd(d));
+// Contar fechas civiles, sin el desfase de una hora en los cambios de horario.
+function jgCiclo(d) {
+  const semanas = Math.floor((Date.parse(jgLunes(d)+'T00:00Z') - Date.UTC(2026,0,5)) / 604800000);
+  return (semanas % 6 + 6) % 6;
+}
+function jgTema(area, posicion) {
+  const a = JG_AREAS[area], [tema, ...preguntas] = a.temas[posicion];
+  return {area:a.nombre, tema, preguntas, respuestas:preguntas.map(()=>'')};
+}
+function jgValida(g) {
+  return g && typeof g.area === 'string' && typeof g.tema === 'string' &&
+    Array.isArray(g.preguntas) && g.preguntas.length === 3 && g.preguntas.every(v=>typeof v==='string') &&
+    Array.isArray(g.respuestas) && g.respuestas.length === 3 && g.respuestas.every(v=>typeof v==='string');
+}
+function jgBalance(d) {
+  const lunes = jgLunes(d), fin = jgFecha(lunes,6);
+  const entradas = ES.diario.filter(x=>x.d>=lunes && x.d<=fin && jgValida(x.guia))
+    .sort((a,b)=>(a.d+a.h).localeCompare(b.d+b.h));
+  const vistas = new Set(entradas.map(x=>x.guia.area));
+  const temas = JG_AREAS.map((_,i)=>jgTema(i,jgCiclo(d)));
+  return {lunes, fin, entradas, vistas, temas};
+}
+const jgCopia = o => JSON.parse(JSON.stringify(o));
+let jgVista = '', jgActual = null, jgInicio = '';
+function jgPerfil() {
+  return !saliendoPerfil && comprobarPerfil() && (!jgActual || jgActual.uid===uidLocal);
+}
+function jgLimpiar() { jgVista=''; jgActual=null; jgInicio=''; }
+window.jgCambiarPerfil = () => {
+  jgLimpiar();
+  jrEdit=null;
+  rfVista=null; rfDraft=null; rfSucio=false;
+  jrW.replaceChildren();
+};
+// Los borradores viven solo en el dispositivo y fuera de la cola de Notion y del resumen semanal.
+function jgLeer() {
+  try {
+    const l=JSON.parse(localStorage.getItem(claveCuenta('habit-diario-guiado')) || '[]');
+    return Array.isArray(l) ? l.filter(x=>x && typeof x.id==='string' && typeof x.d==='string' &&
+      jgValida(x.guia) && !jrBorrada(x) && (!x.base || ES.diario.some(e=>e.id===x.id))) : [];
+  } catch { return []; }
+}
+function jgBorrador(quitar=false) {
+  const a=jgActual;
+  if (!a || !jgPerfil()) return false;
+  const clave=claveCuenta('habit-diario-guiado'), l=jgLeer().filter(y=>y.id!==a.id);
+  if (!quitar && (a.guia.respuestas.some(t=>t.trim()) || a.base) && JSON.stringify(a.guia)!==a.base)
+    l.unshift({id:a.id,d:a.d,guia:a.guia,paso:a.paso,base:a.base});
+  try { guardarClavePerfil(clave,l.length?JSON.stringify(l):null); return true; }
+  catch { return false; }
+}
+function jgPortada() {
+  const d=today(), {temas,vistas,entradas}=jgBalance(d);
+  const pendientes=jgLeer(), tema=temas[wd(d)];
+  const actual=pendientes.find(b=>b.d===d && b.guia.tema===tema.tema);
+  const borradores=pendientes.filter(b=>b!==actual);
+  const x=entradas.find(e=>e.d===d && e.guia.tema===tema.tema);
+  const borradoresHtml=borradores.map((b,i)=>`<button type="button" class="jg-pend" ${i || actual?'':'id="jg-continuar"'} data-jg-borrador="${esc(b.id)}">
+      <span>Continuar · ${esc(b.guia.tema)}<small>Borrador en este dispositivo · ${esc(jrFechaCorta(b.d))}</small></span><b aria-hidden="true">›</b></button>`);
+  return `<section class="jg jg-hoy" aria-label="Diario guiado">
+    <button type="button" id="jg-hoy" class="jg-abrir">
+      <span class="jg-k"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14"/></svg>Diario guiado · Hoy</span>
+      <strong>${esc(tema.tema)}</strong>
+      <span class="jg-preg">${actual?'Borrador en este dispositivo':x?'Ya escribiste sobre este tema.':esc(tema.preguntas[0])}</span>
+      <b ${actual?'id="jg-continuar"':''}>${actual?'Seguir escribiendo':x?'Ver mi entrada':'Escribir'} <span aria-hidden="true">→</span></b>
+    </button>
+    ${borradoresHtml[0]||''}
+    ${borradores.length>1?`<details><summary>Más borradores (${borradores.length-1})</summary>${borradoresHtml.slice(1).join('')}</details>`:''}
+    <div class="jg-modos">
+      <button type="button" id="jg-semana">Mi semana · ${vistas.size}/7</button>
+      <button type="button" id="jg-temas">Otros temas</button>
+    </div>
+  </section>`;
+}
+function jgConectar() {
+  jgQ('#jg-hoy').onclick=()=>jgAbrir(today(),jgTema(wd(today()),jgCiclo(today())));
+  jgQ('#jg-semana').onclick=()=>jgSemana(jgLunes(today()));
+  jgQ('#jg-temas').onclick=jgTemas;
+  jrW.querySelectorAll('[data-jg-borrador]').forEach(b=>b.onclick=()=>{
+    const x=jgLeer().find(x=>x.id===b.dataset.jgBorrador);
+    if (x) jgAbrir(x.d,x.guia,x.id);
+    else renderJournal();
+  });
+}
+function jgVolver() {
+  const foco=jgVista==='temas'?'#jg-temas':jgVista==='semana'?'#jg-semana':'#jg-hoy';
+  if (jgActual?.sinCopia && !jgBorrador() && !confirm('No hay espacio para el borrador. ¿Salir y perder los cambios?')) return;
+  jgLimpiar(); renderJournal();
+  contenidoApp.scrollTop=0; jgQ(foco)?.focus({preventScroll:true});
+}
+function jgCabecera(texto) {
+  return `<div class="jg-cab"><button id="jg-volver" type="button">‹ Journaling</button><span>${esc(texto)}</span></div>`;
+}
+function jgOrientar() {
+  jgQ('#jg-volver').onclick=jgVolver;
+  contenidoApp.scrollTop=0;
+  jgQ('h2')?.focus({preventScroll:true});
+}
+function jgTemas() {
+  jgVista='temas';
+  jrW.innerHTML=`<section class="jg">${jgCabecera('Diario guiado')}
+    <h2 tabindex="-1">Elige un tema</h2>
+    <input type="search" id="jg-buscar" aria-label="Buscar tema" placeholder="Buscar entre 42 temas" autocomplete="off">
+    <p class="jg-info" hidden id="jg-vacio">Prueba con otra palabra, como sueño o dinero.</p>
+    ${JG_AREAS.map((a,i)=>`<details class="jg-grupo"><summary>${esc(a.nombre)}</summary>
+      ${a.temas.map(([t],j)=>`<button type="button" class="jg-linea" data-jg-tema="${i}-${j}">${esc(t)}<span aria-hidden="true">›</span></button>`).join('')}
+    </details>`).join('')}
+  </section>`;
+  jgOrientar();
+  const llano=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  jgQ('#jg-buscar').oninput=e=>{
+    const texto=llano(e.target.value.trim()); let total=0;
+    jrW.querySelectorAll('.jg-grupo').forEach((grupo,i)=>{
+      let n=0;
+      grupo.querySelectorAll('[data-jg-tema]').forEach((b,j)=>{
+        const a=JG_AREAS[i];
+        b.hidden=!llano(a.nombre+' '+a.temas[j][0]).includes(texto);
+        if (!b.hidden) n++;
+      });
+      grupo.hidden=!n; grupo.open=!!texto && !!n; total+=n;
+    });
+    jgQ('#jg-vacio').hidden=total>0;
+  };
+  jrW.querySelectorAll('[data-jg-tema]').forEach(b=>b.onclick=()=>{
+    const [a,j]=b.dataset.jgTema.split('-').map(Number);
+    jgAbrir(today(),jgTema(a,j));
+  });
+}
+
+
+// El balance cuenta áreas distintas, incluso si se cambia de tema o se escribe varias veces al día.
+function jgSemana(lunes, refrescar=false) {
+  const detalle=refrescar && jgQ('.jg-grupo')?.open;
+  jgVista='semana'; jgInicio=lunes;
+  const {fin,entradas,vistas,temas}=jgBalance(lunes);
+  const hoy=today(), faltan=JG_AREAS.filter(a=>!vistas.has(a.nombre));
+  const actual=lunes===jgLunes(hoy);
+  const diaCorto=d=>new Date(d+'T12:00').toLocaleDateString('es',{day:'numeric',month:'short'});
+  jrW.innerHTML=`<section class="jg">${jgCabecera('Diario guiado')}
+    <h2 tabindex="-1">Mi semana</h2>
+    <div class="jg-fechas"><button type="button" id="jg-prev" aria-label="Semana anterior">‹</button>
+      <b>${esc(diaCorto(lunes))} – ${esc(diaCorto(fin))} · ${fin.slice(0,4)}</b>
+      <button type="button" id="jg-next" aria-label="Semana siguiente" ${actual?'disabled':''}>›</button></div>
+    ${actual?'':'<button type="button" class="link" id="jg-esta">Volver a esta semana</button>'}
+    <p class="jg-info"><b>${vistas.size} de 7 áreas</b> · ${entradas.length} ${entradas.length===1?'entrada guiada':'entradas guiadas'}</p>
+    <div class="jg-medida" aria-hidden="true">${temas.map(g=>`<i class="${vistas.has(g.area)?'vista':''}"></i>`).join('')}</div>
+    <p class="jg-info">${faltan.length?'Cada área cuenta una vez, cualquier día que escribas.':'Exploraste las siete áreas.'}</p>
+    <h3>Propuesta · Semana ${jgCiclo(lunes)+1} de 6</h3>
+    ${temas.map((g,i)=>{
+      const d=jgFecha(lunes,i), hecho=vistas.has(g.area);
+      return `<button type="button" data-jg-dia="${d}" class="jg-linea jg-dia" ${d===hoy?'aria-current="date"':''}>
+        <span class="jg-dd">${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]}<b>${+d.slice(-2)}</b></span>
+        <span><small>${esc(g.area)}</small>${esc(g.tema)}</span>
+        ${hecho?'<span class="jg-visto" aria-label="Área explorada">✓</span>':'<span aria-hidden="true">›</span>'}</button>`;
+    }).join('')}
+    ${entradas.length?`<h3>Lo que escribiste</h3>${entradas.map(x=>`<button type="button" data-jg-ver="${esc(x.id)}" class="jg-linea">
+      <span><small>${esc(diaCorto(x.d))} · ${esc(x.guia.area)}</small>${esc(x.guia.tema)}</span> Editar</button>`).join('')}`:''}
+    <a class="jg-pdf" target="_blank" rel="noopener noreferrer" href="./diario-guiado.pdf">Cuaderno para imprimir (PDF)</a>
+    <details class="jg-grupo" ${detalle?'open':''}><summary>¿Por qué este reparto?</summary>
+      <p>El lunes se elige un rumbo y el domingo se revisa lo aprendido. Entre ambos hay espacio para las emociones, el estudio, los vínculos, los hábitos y el descanso.</p>
+      <p>La investigación respalda ejercicios de gratitud, imaginar un futuro posible y planificar la semana. La frecuencia ideal sigue abierta. Usa este reparto como guía y cambia de tema cuando te convenga.</p>
+      <p><a target="_blank" rel="noopener noreferrer" href="https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0308928">Revisión de 51 estudios</a> · <a target="_blank" rel="noopener noreferrer" href="https://pubmed.ncbi.nlm.nih.gov/38515981/">Planificación semanal</a></p>
+    </details>
+  </section>`;
+  if (refrescar) jgQ('#jg-volver').onclick=jgVolver;
+  else jgOrientar();
+  jgQ('#jg-prev').onclick=()=>jgSemana(jgFecha(lunes,-7));
+  jgQ('#jg-next').onclick=()=>jgSemana(jgFecha(lunes,7));
+  jgQ('#jg-esta')?.addEventListener('click',()=>jgSemana(jgLunes(today())));
+  jrW.querySelectorAll('[data-jg-ver]').forEach(b=>b.onclick=()=>{
+    const x=entradas.find(y=>y.id===b.dataset.jgVer);
+    if (x) jgAbrir(x.d,x.guia,x.id);
+  });
+  jrW.querySelectorAll('[data-jg-dia]').forEach((b,i)=>b.onclick=()=>{
+    const d=b.dataset.jgDia;
+    if (d>today()) {
+      const g=temas[i];
+      showSheet(`<h2>${esc(g.tema)}</h2><p>${esc(cap(djFecha(d)))}</p>
+        ${g.preguntas.map(p=>`<p>${esc(p)}</p>`).join('')}
+        <button type="button" class="primary wide" id="jg-adelantar">Escribir sobre esto hoy</button>`);
+      $('#jg-adelantar').onclick=()=>{ closeSheet(); jgAbrir(today(),g); };
+    } else jgAbrir(d,temas[i]);
+  });
+}
+function jgAbrir(d,g,id='') {
+  if (!jgPerfil()) return;
+  const coincide=x=>id ? x.id===id : x.d===d && x.guia?.tema===g.tema;
+  const b=jgLeer().find(coincide);
+  const original=ES.diario.find(x=>b ? x.id===b.id : coincide(x));
+  if (id && !b && !original) { toast('Esa entrada ya no está disponible.'); return jgVolver(); }
+  jgActual={
+    id:b?.id || original?.id || crypto.randomUUID(), uid:uidLocal, d,
+    guia:jgCopia(b?.guia || original?.guia || g), paso:b?.paso===1 || b?.paso===2?b.paso:0,
+    base:b?.base ?? (original?JSON.stringify(original.guia):'')
+  };
+  jgVista='editor'; jgEditor();
+}
+function jgRespuestas(g) {
+  return g.preguntas.map((p,i)=>[p,g.respuestas[i].trim()]).filter(([,r])=>r);
+}
+function jgRepaso(a) {
+  if (a.guia.area!==JG_AREAS[6].nombre) return '';
+  const anteriores=jgBalance(a.d).entradas.filter(x=>x.d<=a.d && x.id!==a.id);
+  if (!anteriores.length) return '';
+  return `<details class="jg-grupo"><summary>Leer lo escrito esta semana</summary>
+    ${anteriores.map(x=>`<h3>${esc(x.guia.tema)}</h3>${jgRespuestas(x.guia).map(([p,r])=>`<p><b>${esc(p)}</b></p><p class="jg-texto">${esc(r)}</p>`).join('')}`).join('')}</details>`;
+}
+// La conexión puede terminar de cargar mientras se escribe. Solo cambia las acciones.
+function jgModo() {
+  return !ntDiarioOk()?'local':ntaOn('diario')?'auto':'manual';
+}
+function jgAcciones() {
+  const modo=jgModo(), orig=ES.diario.find(x=>x.id===jgActual.id);
+  const envio=orig?.notion?'Guardar y actualizar en Notion':'Guardar y enviar a Notion';
+  const acciones=jgQ('#jg-acciones');
+  if (acciones.dataset.modo===modo && acciones.dataset.envio===envio) return;
+  acciones.dataset.modo=modo;
+  acciones.dataset.envio=envio;
+  acciones.innerHTML=`<button type="button" class="primary" id="jg-guardar">${modo==='auto'?envio:'Guardar'}</button>
+    ${modo==='manual'?`<button type="button" class="outline" id="jg-enviar">${envio}</button>`:''}`;
+  jgQ('#jg-guardar').onclick=()=>jgGuardar(modo==='auto');
+  jgQ('#jg-enviar')?.addEventListener('click',()=>jgGuardar(true));
+}
+function jgEditor() {
+  const a=jgActual, g=a.guia;
+  const original=ES.diario.find(x=>x.id===a.id);
+  const url=ntUrl(original?.notion?.url);
+  jrW.innerHTML=`<section class="jg jg-editor">${jgCabecera(jrFechaCorta(a.d))}
+    <p class="jg-k">${esc(g.area)}</p>
+    <h2 tabindex="-1">${esc(g.tema)}</h2>
+    ${jgRepaso(a)}
+    <div class="jg-pasos"><span id="jg-paso"></span><span>Responde las que quieras</span></div>
+    <label id="jg-pregunta" for="jg-respuesta"></label>
+    <textarea id="jg-respuesta" rows="5" maxlength="8000" placeholder="Escribe aquí…" autocomplete="off"></textarea>
+    <p class="jg-info" id="jg-estado" role="status"></p>
+    <div class="jg-fila">
+      <button type="button" class="outline" id="jg-ant">Anterior</button>
+      <button type="button" class="outline" id="jg-sig">Siguiente</button>
+    </div>
+    <div id="jg-acciones" aria-live="polite"></div>
+    ${url?`<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Abrir en Notion</a>`:''}
+    <details class="jg-grupo"><summary>Más opciones</summary>
+      <button type="button" class="jg-linea" id="jg-copiar">Copiar solo las preguntas</button>
+      <button type="button" class="jg-linea" id="jg-descartar">Descartar borrador</button>
+      ${original?'<button type="button" class="jg-linea red" id="jg-borrar">Eliminar entrada de la app</button>':''}
+    </details></section>`;
+  jgOrientar();
+  const campo=jgQ('#jg-respuesta'), estado=jgQ('#jg-estado');
+  const conservar=()=>{
+    a.sinCopia=!jgBorrador();
+    estado.textContent=a.sinCopia?'No hay espacio para guardar el borrador. Copia tu texto antes de salir.':
+      g.respuestas.some(t=>t.trim()) && a.base!==JSON.stringify(g)?'Borrador en este dispositivo':'';
+  };
+  campo.oninput=()=>{ g.respuestas[a.paso]=campo.value; conservar(); };
+  const paso=(n,inicial=false)=>{
+    a.paso=n;
+    jgQ('#jg-paso').textContent=`Pregunta ${n+1} de 3`;
+    jgQ('#jg-pregunta').textContent=g.preguntas[n];
+    campo.value=g.respuestas[n];
+    jgQ('#jg-ant').disabled=n===0;
+    jgQ('#jg-sig').hidden=n===2;
+    if (!inicial) { conservar(); campo.focus(); }
+  };
+  paso(a.paso,true);
+  estado.textContent=original?.notionError?'Guardada en la app. No se pudo enviar a Notion.':
+    JSON.stringify(g)!==a.base && g.respuestas.some(t=>t.trim())?'Borrador en este dispositivo':'';
+  jgQ('#jg-ant').onclick=()=>paso(Math.max(0,a.paso-1));
+  jgQ('#jg-sig').onclick=()=>paso(Math.min(2,a.paso+1));
+  jgAcciones();
+  jgQ('#jg-copiar').onclick=async()=>{
+    const txt=[g.tema,...g.preguntas].join('\n\n');
+    try { await navigator.clipboard.writeText(txt); toast('Preguntas copiadas.'); }
+    catch { showSheet(`<h2>Copiar preguntas</h2><textarea rows="8" id="jg-copia" readonly>${esc(txt)}</textarea>`); $('#jg-copia').select(); }
+  };
+  jgQ('#jg-descartar').onclick=()=>{
+    if (jgPerfil() && confirm('¿Descartar los cambios de este borrador?') && jgBorrador(true)) { a.sinCopia=false; jgVolver(); }
+  };
+  jgQ('#jg-borrar')?.addEventListener('click',()=>{
+    if (!jgPerfil() || jrEnviando.has(a.id) || !confirm('¿Eliminar esta entrada de la app? En Notion se conserva.')) return;
+    jgBorrador(true); forget(a.id); ES.diario=ES.diario.filter(x=>x.id!==a.id);
+    guardar(); a.sinCopia=false; jgVolver();
+  });
+}
+async function jgGuardar(enviar) {
+  const a=jgActual;
+  if (!a || !jgPerfil() || a.guardando) return;
+  const estado=jgQ('#jg-estado'), g=a.guia, pares=jgRespuestas(g);
+  if (jgQ('#jg-acciones').dataset.modo!==jgModo()) {
+    jgAcciones();
+    estado.textContent='Cambió la conexión con Notion. Revisa cómo quieres guardar.';
+    return;
+  }
+  if (!pares.length) { estado.textContent='Escribe al menos una respuesta.'; jgQ('#jg-respuesta').focus(); return; }
+  const orig=ES.diario.find(x=>x.id===a.id);
+  if (jrBorrada(a) || (orig?JSON.stringify(orig.guia):'')!==a.base) {
+    estado.textContent='Esta entrada cambió en otro dispositivo. Copia tus respuestas antes de descartar este borrador.';
+    return;
+  }
+  if (jrEnviando.has(a.id)) { estado.textContent='Hay un envío en curso. Vuelve a guardar en unos segundos.'; return; }
+  const txt=pares.map(([p,r])=>p+'\n'+r).join('\n\n');
+  const x={...(orig || {id:a.id,d:a.d,creado:today(),h:hhmm(new Date()),tipo:'reflexion',animo:0}),
+    preg:g.tema,txt,guia:jgCopia(g)};
+  a.guardando=true;
+  try {
+    if (!jrGuardarEntrada(x,{exigirLocal:true})) throw new Error();
+  } catch {
+    if (ES.diario.includes(x)) {
+      if (orig) ES.diario[ES.diario.indexOf(x)]=orig;
+      else ES.diario=ES.diario.filter(o=>o!==x);
+    }
+    a.guardando=false;
+    estado.textContent='No se pudo guardar en este dispositivo. Libera espacio y vuelve a intentarlo.';
+    return;
+  }
+  a.base=JSON.stringify(g); a.sinCopia=false; jgBorrador(true);
+  const pendiente=!x.notion || jrPendiente(x);
+  jgVolver();
+  if (enviar && ntDiarioOk() && pendiente) await jrEnviar(x);
+  else toast('Entrada guardada.');
+}
+
+
 function renderJournal() {
+  if (jgVista==='editor' && jgActual && jgQ('#jg-respuesta')) return jgAcciones();
+  if (jgVista==='temas' && jgQ('#jg-buscar')) return;
+  if (jgVista==='semana') return jgSemana(jgInicio,true);
   if (typeof rfVista !== 'undefined' && rfVista) return rfPintar(true);   // 2.22.1 (R) · Reflexiones guiadas, dentro de la pestaña
   if (jrEdit) { if (jrW.querySelector('#jr-txt')) { jrCapturar(); return jrRefrescar(jrEdit); } return jrEditor(jrEdit, false); }
   const c = ntCfg(), L = [...ES.diario].sort((a, b) => (b.d + b.h) < (a.d + a.h) ? -1 : 1), hoyL = L.filter(x => x.d === today() || (x.d === dayKey(addDays(new Date(), -1)) && (x.creado || '') === today()));
   const auto = ntDiarioOk() && ntaOn('diario');
   const pend = auto ? L.filter(x => (!x.notion || jrPendiente(x)) && !jrEnviando.has(x.id)).length : 0;
-  jrW.innerHTML = `<p class="paso">Journaling</p><h2 style="margin-top:0">${esc(cap(djFecha(today())))}</h2>
+  jrW.innerHTML = `${jgPortada()}
     <button class="row" id="jr-new" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:var(--text)"></span><span class="t"><div>Nueva entrada</div><small>${esc(jrPregHoy())}</small></span><span class="tag">›</span></button>
     <button class="row" id="jr-emociones"><span class="dot" style="--c:var(--green)"></span><span class="t">Emociones</span><span class="tag">›</span></button>
     <button class="row" id="jr-rf" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:var(--green)"></span><span class="t"><div>Reflexiones guiadas</div><small>${esc(rfLinea())}</small></span><span class="tag">›</span></button>
-    ${hoyL.map(x => `<button class="row" data-jr="${esc(x.id)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>Seguir con la de ${x.d === today() ? 'hoy' : 'ayer'} · ${esc(jrTipo(x.tipo)[1])}</div><small>${esc(x.txt.split('\n')[0].slice(0, 70))}</small></span><span class="tag">›</span></button>`).join('')}
+    ${hoyL.filter(x=>!jgValida(x.guia)).map(x => `<button class="row" data-jr="${esc(x.id)}"><span class="dot" style="--c:var(--accent)"></span><span class="t"><div>Seguir con la de ${x.d === today() ? 'hoy' : 'ayer'} · ${esc(jrTipo(x.tipo)[1])}</div><small>${esc(x.txt.split('\n')[0].slice(0, 70))}</small></span><span class="tag">›</span></button>`).join('')}
     <button class="row" id="jr-nt" style="border-bottom:1px solid var(--line)"><span class="dot" style="--c:${ntDiarioOk() ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${c.malo?.k === 'secreto' ? 'Renovar Notion' : c.diario?.id && c.token ? `Notion · ${esc(c.diario.t)}` : c.token ? 'Journaling en Notion' : 'Conectar Notion'}</div><small>${ntDiarioOk() ? `${c.diario?.id ? (c.diario.db ? 'Base de datos' : 'Página') + ' · ' : ''}${auto ? 'Cada entrada se envía al guardar' : 'Tú eliges qué enviar'}${pend ? ` · ${pend} pendiente${pend === 1 ? '' : 's'}` : ''}` : 'Para que cada entrada llegue a tu Journaling sin copiar nada'}</small></span><span class="tag">${ntDiarioOk() ? 'Cambiar' : '›'}</span></button>
     ${pend ? `<p class="more"><button class="link" id="jr-reintentar">Enviar ${pend === 1 ? 'la pendiente' : 'las ' + pend + ' pendientes'}</button></p>` : ''}
     <h3>Entradas</h3>
-    ${L.length ? `<div class="rows">${L.slice(0, 30).map(x => `<button class="row" data-jr="${esc(x.id)}"><span class="dot" style="--c:${x.notion && !jrPendiente(x) ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${esc(x.txt.split('\n')[0].slice(0, 70) || '(vacía)')}</div>
+    ${L.length ? `<div class="rows">${L.slice(0, 30).map(x => `<button class="row" data-jr="${esc(x.id)}"><span class="dot" style="--c:${x.notion && !jrPendiente(x) ? 'var(--green)' : 'var(--empty)'}"></span><span class="t"><div>${esc(jgValida(x.guia) ? x.guia.tema : x.txt.split('\n')[0].slice(0, 70) || '(vacía)')}</div>
       <small>${cap(new Date(x.d + 'T12:00').toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' }))} · ${esc(jrTipo(x.tipo)[1])}${x.animo ? ' · ánimo ' + esc(x.animo) : ''}${x.orden ? ' · ordenada' : ''}${jrEstado(x) ? ' · ' + esc(jrEstado(x)) : ''}</small></span></button>`).join('')}</div>
-      <p class="more">${L.length} ${L.length === 1 ? 'entrada' : 'entradas'} · <button class="link" id="jr-sem">Enviar la última semana como entrada semanal</button></p>` : '<p class="empty">Aún no hay entradas. Dos minutos al final del día bastan: qué pasó, qué aprendiste, qué harías distinto.</p>'}
-    <p class="sci" style="margin-top:18px">Escribir sobre lo vivido, sobre todo lo que pesa, mejora el ánimo y la salud con efectos pequeños pero consistentes (Pennebaker y Chung, 2011; Frattaroli, 2006). Lo que más rinde: nombrar lo aprendido y el siguiente paso.</p>`;
+      <p class="more">${L.length} ${L.length === 1 ? 'entrada' : 'entradas'} · <button class="link" id="jr-sem">Enviar la última semana como entrada semanal</button></p>` : '<p class="empty">Aquí aparecerán tus entradas cuando las guardes.</p>'}`;
+  jgConectar();
   jrW.querySelector('#jr-emociones').onclick = () => irA('emociones');
   jrW.querySelector('#jr-new').onclick = () => jrEditor(null);
   jrW.querySelector('#jr-rf')?.addEventListener('click', () => rfAbrir());   // 2.22.1 (R)
@@ -14720,6 +15168,7 @@ function renderJournal() {
   jrW.querySelectorAll('[data-jr]').forEach(b => b.onclick = () => jrEditor(ES.diario.find(x => x.id === b.dataset.jr)));
 }
 function jrEditor(x = null, enfocar = true) {
+  if (jgValida(x?.guia)) return jgAbrir(x.d,x.guia,x.id);
   const nueva = !x, madrugada = new Date().getHours() < 5;
   // De madrugada, lo normal es escribir sobre el día que acaba de terminar: se fecha al día vivido.
   jrEdit = x || { id: crypto.randomUUID(), d: madrugada ? dayKey(addDays(new Date(), -1)) : today(), creado: today(), h: hhmm(new Date()), preg: jrPregHoy(), txt: '', animo: 0, tipo: 'diario' };
@@ -15054,6 +15503,10 @@ function rfSoltar() {
 }
 // El Atrás del sistema dentro de Reflexiones: un paso atrás en el ejercicio, de Ver a la lista y de la lista a Journaling.
 window.rfAtras = () => {
+  if (view==='journal' && jgVista) {
+    if (jgActual?.paso>0) jgQ('#jg-ant')?.click(); else jgVolver();
+    return true;
+  }
   if (!rfVista || view !== 'journal') return false;
   if (rfVista.p === 'flujo' && rfDraft) { if (rfPaso > 0) { rfPaso--; rfPintarPaso(); try { contenidoApp.scrollTo({ top: 0 }); } catch {} } else rfSoltar(); return true; }
   if (rfVista.p === 'ver') { rfVista = { p: 'lista' }; rfPintar(); return true; }
@@ -15061,6 +15514,7 @@ window.rfAtras = () => {
 };
 // Al dejar la pestaña Journaling: lo que estabas escribiendo se guarda a medias (si cambiaste algo) y la pestaña vuelve a abrir Journaling.
 window.rfSalir = () => {
+  jgLimpiar();
   if (rfVista?.p === 'flujo' && rfDraft && rfSucio) { const g = rfGuardarDraft(false); if (g) toast(g.x.fin ? 'Reflexión guardada.' : 'Reflexión guardada a medias. Sigue cuando quieras.'); }
   jrW.querySelector('#rf-flujo')?.remove();
   rfVista = null; rfDraft = null;

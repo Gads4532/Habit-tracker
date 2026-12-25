@@ -2,6 +2,24 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Diario guiado · 2.62.0
+
+En [Journaling](https://gads4532.github.io/Habit-tracker/?v=journal), pulsa **Escribir**. Cada tema propone tres preguntas sobre una experiencia, su significado y un paso concreto. Se muestran una a una y basta responder una. **Otros temas** permite elegir entre 42. En **Más opciones** puedes copiar solo las preguntas para continuar en ChatGPT.
+
+**Mi semana** muestra las áreas exploradas en las entradas guiadas que guardaste en la app. Puedes abrir otras semanas, editar tus respuestas y descargar el [cuaderno para imprimir](diario-guiado.pdf). Una entrada adicional de la misma área cuenta como otra entrada, pero el área se cuenta una sola vez. Los borradores quedan en este dispositivo, separados por cuenta. Las entradas guardadas siguen tu configuración de envío a Notion. Cada guía enviada tiene su propia página. El balance no lee las entradas que escribes directamente en ChatGPT o Notion.
+
+| Día | Área | Ejemplos |
+| --- | --- | --- |
+| Lunes | Propósito y valores | Prioridades, fe e identidad |
+| Martes | Emociones y pensamientos | Preocupaciones, diálogo interior y tristeza |
+| Miércoles | Estudio y trabajo | Aprender de errores, concentración y vocación |
+| Jueves | Relaciones | Familia, escucha y límites |
+| Viernes | Hábitos y recursos | Agenda, uso del teléfono y dinero |
+| Sábado | Cuerpo y disfrute | Sueño, movimiento y creatividad |
+| Domingo | Gratitud y balance | Agradecer, repasar avances y preparar la semana |
+
+Los temas rotan en seis semanas. Es una propuesta flexible. Una [revisión de 51 estudios](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0308928) encontró resultados prometedores para la gratitud y la visualización de un futuro posible, con evidencia de calidad limitada y sin una frecuencia óptima demostrada. Un [experimento de planificación semanal en el trabajo](https://pubmed.ncbi.nlm.nih.gov/38515981/) motivó las preguntas sobre acciones concretas y alternativas ante obstáculos.
+
 ## Buscar ejercicios y dictar explicaciones · 2.58.0
 
 En **Estudio → Buscar ejercicios** o **Agenda → Ejercicios**, escribe un tema, el número que aparece en el libro, la referencia de la sección o palabras del enunciado. Por ejemplo, prueba con `7.1 12`, `Bayes 2` o `pág. 365 3`. Puedes combinar materia, tema y estado. Desde un resultado, usa Volver para conservar la consulta y los filtros. La lupa del lector permite buscar dentro de la materia.
