@@ -67,6 +67,11 @@ details[open] summary:after{transform:rotate(180deg)}
 .auditoria .referencia{display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;width:100%;border:0;gap:10px;padding:12px;overflow-wrap:anywhere}
 .auditoria .referencia small{font-weight:400;margin-top:3px}
 .auditoria .referencia span:last-child{font-size:1.3rem;color:var(--a)}
+.auditoria .sellos{padding:0 12px 10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.auditoria .sellos time{font-weight:550;color:var(--t)}
+#ri-retirados{margin-top:12px}
+#ri-retirados article{padding-top:10px}
+#ri-retirados b{display:block;padding:0 12px 5px;font-size:.92rem;overflow-wrap:anywhere}
 .ajustes{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--l);padding:0 10px;gap:6px;flex-wrap:wrap}
 .ajustes small{font-variant-numeric:tabular-nums}
 .ajustes button{font-size:.84rem;border:0;padding:4px 5px;color:var(--a)}
@@ -188,7 +193,7 @@ export function lecturasDeEjercicio(libro,x){
 }
 
 export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,seleccion,tituloSesion,
-  auditoria=false,intentos,anotarIntento,hoy=fechaLocal(),ejercicioInicial,indiceInicial,buscar}) {
+  auditoria=false,intentos,anotarIntento,hoy,ejercicioInicial,indiceInicial,buscar}) {
   if (document.querySelector('revision-privada')) return;
   const host=document.createElement('revision-privada'), raiz=host.attachShadow({mode:'open'});
   document.body.append(host);
@@ -339,6 +344,28 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   const veces=n=>n+(n===1?' vez':' veces');
   const formatoDia=new Intl.DateTimeFormat('es',{day:'numeric',month:'long',year:'numeric'});
   const diaTexto=d=>formatoDia.format(new Date(d+'T12:00:00'));
+  // La fecha de práctica es editable. El sello conserva fecha, hora y zona del toque.
+  function sellos(v){
+    const textos=[];
+    const hora=(n,z)=>{
+      if(!Number.isSafeInteger(n)||n<1||n>8640000000000000-86400000)return '';
+      const iso=new Date(n).toISOString();
+      const texto=window.regHoraTexto?.(n,z) ||
+        new Date(n-(z??new Date(n).getTimezoneOffset())*60000).toISOString().slice(0,19).replace('T',' ');
+      textos.push(texto);
+      return `<time datetime="${iso}" title="${iso}">${esc(texto)}</time>`;
+    };
+    // Los intentos anteriores con UUID sí conservaban el instante de alta en «en».
+    // En las marcas migradas «inicial», ese campo era la última modificación.
+    const alta=hora(v.anotadoEn,v.desfase);
+    const anterior=!alta && v.id && v.id!=='inicial' && v.en>=1e12 ? hora(v.en) : '';
+    const edicion=hora(v.editadoEn,v.desfaseEdicion);
+    const accion=!v.d?'Retirado':v.restaurado?'Restaurado':'Corregido';
+    const html=`<div class="sellos"><small>${alta?'Anotado · '+alta:anterior?
+      'Anotado (hora local) · '+anterior:'Hora de anotación no disponible'}</small>
+      ${edicion?`<small>${accion} · ${edicion}</small>`:''}</div>`;
+    return {html,texto:textos.join(' ')};
+  }
   function auditar(solo=null){
     historial={solo,previo:historial,texto:'',tope:40,pos:0};
     revisarHechos();
@@ -349,41 +376,58 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     cabecera(h.solo?'Intentos del ejercicio':'Ejercicios hechos',h.solo?
       h.solo.seccion+' · Ejercicio '+(h.solo.label||h.solo.n):enSesion?tituloSesion||'Esta sesión':nombre);
     main.className='auditoria';
-    const unicos=new Map();
-    for(const x of h.solo?[h.solo]:enSesion?sesion:lista) if(hecho(x)) unicos.set(clave(x),x);
-    const filas=[];
+    const unicos=new Map(), marcasActuales=marcas();
+    for(const x of h.solo?[h.solo]:enSesion?sesion:lista) if(marcasActuales[clave(x)]) unicos.set(clave(x),x);
+    const filas=[], retirados=[];
     for(const x of unicos.values()){
       const todos=registros(x);
-      todos.forEach((v,i)=>filas.push({x,id:v.id,d:v.d,en:v.en,numero:i+1,total:todos.length}));
+      todos.forEach((v,i)=>filas.push({x,...v,numero:i+1,total:todos.length}));
+      for(const v of marcasActuales[clave(x)].intentos||[]) if(!v.d && v.editadoEn) retirados.push({x,...v});
     }
     filas.sort((a,b)=>b.d.localeCompare(a.d)||b.en-a.en);
-    main.innerHTML=`${h.solo?`<h2>${esc(h.solo.nombre)}</h2>`:'<input class="busqueda" type="search" aria-label="Buscar en hechos" placeholder="Tema, número o fecha">'}
+    retirados.sort((a,b)=>b.editadoEn-a.editadoEn);
+    main.innerHTML=`${h.solo?`<h2>${esc(h.solo.nombre)}</h2>`:'<input class="busqueda" type="search" aria-label="Buscar en hechos" placeholder="Tema, número, fecha u hora">'}
       <p class="conteo" role="status"></p><div id="ri-filas"></div>`;
     const campo=$('.busqueda');
+    const dias=new Map(), tiempos=new Map();
+    const fecha=d=>{if(!dias.has(d))dias.set(d,diaTexto(d));return dias.get(d)};
+    const tiempo=v=>{if(!tiempos.has(v))tiempos.set(v,sellos(v));return tiempos.get(v)};
     const pintar=()=>{
       const palabras=normal(h.texto).trim().split(/\s+/).filter(Boolean);
-      const dias=new Map();
-      const fecha=d=>{if(!dias.has(d))dias.set(d,diaTexto(d));return dias.get(d)};
-      h.filas=!palabras.length?filas:filas.filter(({x,d})=>{
-        const texto=normal([clave(x),x.label,x.nombre,x.extra?'extra':'',d,fecha(d),d.split('-').reverse().join('/'),archivoDe(x.p)?.nombre].join(' '));
+      const coincide=v=>{
+        const {x}=v,d=v.d||v.diaQuitado||'';
+        const texto=normal([clave(x),x.label,x.nombre,x.extra?'extra':'',d,d&&fecha(d),d.split('-').reverse().join('/'),
+          archivoDe(x.p)?.nombre,tiempo(v).texto].join(' '));
         return palabras.every(w=>texto.includes(w));
-      });
+      };
+      h.filas=palabras.length?filas.filter(coincide):filas;
+      const bajas=palabras.length?retirados.filter(coincide):retirados;
       h.orden=[...new Set(h.filas.map(v=>v.x))];
       const n=h.orden.length,m=h.filas.length;
-      $('.conteo').textContent=!m?(filas.length?'Sin coincidencias.':'Aún no hay ejercicios hechos.') :
+      $('.conteo').textContent=!m?(bajas.length?'Solo hay intentos retirados.':filas.length?'Sin coincidencias.':'Aún no hay ejercicios hechos.') :
         n+(n===1?' ejercicio':' ejercicios')+' · '+m+(m===1?' intento':' intentos');
       let anterior='';
       $('#ri-filas').innerHTML=h.filas.slice(0,h.tope).map(({x,d,numero:i,total},j)=>{
-        const grupo=d!==anterior?`<h2><time datetime="${esc(d)}">${fecha(d)}</time></h2>`:'';
+        const grupo=d!==anterior?`<h2>Práctica del <time datetime="${esc(d)}">${fecha(d)}</time></h2>`:'';
         anterior=d;
         return `${grupo}<article data-registro="${j}">
           <button type="button" class="referencia" data-a="enunciado" title="Ver enunciado">
             <span>${esc(x.seccion)} · Ejercicio ${etiqueta(x)}${x.extra?' · Extra':''}
             <small>${esc(x.nombre)} · p. ${numero(x.p)}</small></span><span aria-hidden="true">›</span>
           </button>
+          ${tiempo(h.filas[j]).html}
           <div class="ajustes"><small>Intento ${i}/${total}</small>
             ${boton('fecha','Cambiar fecha')}${boton('quitar','Quitar')}</div></article>`;
-      }).join('')+(m>h.tope?boton('masHechos','Mostrar más','mas'):'');
+      }).join('')+(m>h.tope?boton('masHechos','Mostrar más','mas'):'')+
+        (bajas.length?`<details id="ri-retirados" ${h.bajasAbiertas||palabras.length?'open':''}>
+          <summary>Intentos retirados · ${bajas.length}</summary>
+          ${bajas.slice(0,h.tope).map(v=>`<article>
+            <b>${esc(v.x.seccion)} · Ejercicio ${etiqueta(v.x)}
+            ${v.diaQuitado?`<small>Práctica del ${diaTexto(v.diaQuitado)}</small>`:''}</b>
+            ${tiempo(v).html}</article>`).join('')}
+          ${bajas.length>h.tope?boton('masHechos','Mostrar más','mas'):''}</details>`:'');
+      const detalles=$('#ri-retirados');
+      if(detalles) detalles.ontoggle=()=>{h.bajasAbiertas=detalles.open};
     };
     if(campo){
       campo.value=h.texto;
@@ -427,7 +471,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       case 'quitar':corregir(r,'');break;
       case 'fecha':{
         const zona=fila.querySelector('.ajustes');
-        zona.innerHTML=`<input type="date" required aria-label="Fecha del intento" max="${esc(hoy)}" value="${esc(r.d)}">
+        zona.innerHTML=`<input type="date" required aria-label="Fecha del intento" max="${esc(hoy||fechaLocal())}" value="${esc(r.d)}">
           ${boton('guardarFecha','Guardar')}${boton('cancelarFecha','Cancelar')}`;
         zona.querySelector('input').focus();break;
       }
@@ -531,7 +575,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     const x=seleccionado,orden=recorrido(),i=orden.indexOf(x),m=hecho(x);
     const n=m?registros(x).length:0;
     $('#ri-intentos').innerHTML=n&&anotarIntento?
-      boton('intentos','Historial · '+veces(n))+boton('repetir','Repetir'):'';
+      boton('intentos','Historial · '+veces(n))+boton('repetir','Repetir'):
+      marcas()[clave(x)]?.intentos?.some(i=>!i.d && i.editadoEn)?boton('intentos','Ver intentos retirados'):'';
     acciones(`<button data-a="prev" aria-label="Ejercicio anterior" ${i<1?'disabled':''}>‹</button>
        <button class="marcar ${m?'':'primary'}" data-a="hecho" aria-pressed="${m}">${n>1?'Quitar último':m?'✓ Hecho':'Marcar hecho'}</button>
        <button data-a="sig" ${i===orden.length-1?'disabled':''}>Siguiente ›</button>`);
@@ -733,7 +778,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       case 'intentos':auditar(seleccionado);break;
       case 'masHechos':historial.tope+=40;revisarHechos();break;
       case 'deshacer':if(ultimaCorreccion)corregir(ultimaCorreccion,ultimaCorreccion.antes,true);break;
-      case 'repetir':corregir({x:seleccionado,id:'',d:''},hoy);break;
+      case 'repetir':corregir({x:seleccionado,id:'',d:''},hoy||fechaLocal());break;
       case 'archivos':biblioteca(vista==='visor'?moduloMaterial:-1);break;
       case 'evaluacion':evaluacion();break;
       case 'seguir':abrir(enSesion?pendienteSesion():foco());break;

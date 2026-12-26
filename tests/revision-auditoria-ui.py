@@ -77,6 +77,7 @@ def probar(browser, ancho):
     expect(filas).to_have_count(2)
     expect(filas.first).to_contain_text('Extra')
     expect(filas.last).to_contain_text('Estadística básica')
+    expect(filas.last).to_contain_text('Hora de anotación no disponible')
     cabe()
     filas.first.locator('[data-a=quitar]').click()
     expect(filas).to_have_count(1)

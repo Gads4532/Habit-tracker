@@ -172,7 +172,7 @@ def ejecutar(browser):
     panel.locator('[data-seg-hist]').tap()
     expect(hoja).to_contain_text('Cambio a mañana.')
     expect(hoja).to_contain_text('Nuevo horario · '+MANANA)
-    expect(hoja).to_contain_text('Registro de estudio a las')
+    expect(hoja).to_contain_text('Registro de estudio · 2026-09-11 · 10:04:00 UTC-04:00')
     assert not errores, errores
     print('Reprogramación de día, historial y avance conservado tras recargar', flush=True)
     p.close()

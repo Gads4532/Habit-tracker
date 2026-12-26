@@ -94,6 +94,11 @@ def probar(browser):
     esperados = {**iniciales, **dict(zip(ids, dias))}
     assert len(esperados) == 4 and intentos() == esperados
     antes = guardados()
+    # Tres toques comparten milisegundo. El orden lógico cambia sin adelantar la hora real.
+    alta = p.evaluate('Date.now()')
+    assert len({antes[k]['mod'] for k in ids}) == 3
+    assert all(antes[k]['anotadoEn'] == alta and antes[k]['desfase'] == 240 for k in ids)
+    assert 'anotadoEn' not in antes['inicial']
     salir()
     comprobar(0)  # Cuatro intentos de un mismo ejercicio no completan la guía.
 
@@ -104,6 +109,8 @@ def probar(browser):
     p.reload()
     abrir()
     assert intentos() == esperados
+    p.clock.set_fixed_time(HOY + 'T09:05:42.321-04:00')
+    correccion = p.evaluate('Date.now()')
     p.evaluate("id => lector.anotarIntento('D1-1',false,{id,d:'2026-09-10'})", ids[0])
     p.evaluate("id => lector.anotarIntento('D1-1',false,{id,d:''})", ids[1])
     esperados[ids[0]] = '2026-09-10'
@@ -118,6 +125,24 @@ def probar(browser):
     assert {k: x['d'] for k, x in despues.items()} == {**esperados, ids[1]: ''}
     for k in ids[:2]:
         assert despues[k]['mod'] > antes[k]['mod'] and despues[k]['en'] == antes[k]['en']
+        assert despues[k]['anotadoEn'] == alta and despues[k]['editadoEn'] == correccion
+        assert despues[k]['desfaseEdicion'] == 240
+    assert despues[ids[1]]['diaQuitado'] == HOY
+    # Una edición hecha en una versión sin estos campos tampoco borra la hora original.
+    assert p.evaluate("""([previo,actual]) => {
+        const curso = i=>({demo:{nombre:'Prueba',ruta:'demo',mod:1,hechos:{
+            'D1-1':{d:i.d,mod:i.mod,intentos:[i]}, 'D1-2':{d:'2026-09-10'}}}});
+        const antiguo = {...actual};
+        for(const k of ['anotadoEn','desfase','desfaseEdicion','editadoEn']) delete antiguo[k];
+        for (const [a,b] of [[previo,antiguo],[antiguo,previo],[actual,antiguo],[antiguo,actual]]){
+            const m = riFusion(curso(a),curso(b)).demo.hechos;
+            const v = m['D1-1'].intentos[0], antes = m['D1-2'].intentos[0];
+            if (v.d!==actual.d || v.anotadoEn!==previo.anotadoEn || v.desfase!==240) return false;
+            if ((a===actual||b===actual) && v.editadoEn!==actual.editadoEn) return false;
+            if (antes.d!=='2026-09-10' || antes.anotadoEn || antes.en) return false;
+        }
+        return true;
+    }""", [antes[ids[0]], despues[ids[0]]])
     salir()
 
     # La revisión ya cubre los dos ejercicios. Solo falta anotar el tiempo real.
