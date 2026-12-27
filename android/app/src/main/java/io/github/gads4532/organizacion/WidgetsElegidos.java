@@ -18,6 +18,7 @@ import java.util.Locale;
 final class WidgetsElegidos {
     private static final String CLAVE = "widgets";
     private static final String PATRONES = "patrones.";
+    private static final String METAS = PATRONES + "metas.";
     private WidgetsElegidos() {}
 
     private static List<String> validar(JSONArray tipos) throws JSONException {
@@ -42,9 +43,14 @@ final class WidgetsElegidos {
         editor.putString(CLAVE,new JSONArray(elegidos).toString());
 
         // Se reemplaza la copia completa al cambiar de perfil, desmarcar una tarjeta o salir.
-        // Guarda solo el resumen breve solicitado. Nunca conserves el objeto web entero.
+        // El título y el detalle se envían solo al autorizar las tarjetas individuales.
+        // El resumen anterior sigue disponible si no se autorizan o no hay metas.
         String fecha = hoy();
         if (patrones == null || !fecha.equals(patrones.opt("fecha"))) return;
+        JSONArray metas = patrones.optJSONArray("metas");
+        if (elegidos.contains("medibles") && metas != null && metas.length() > 0) {
+            editor.putString(METAS + fecha,MetaWidget.depurar(metas));
+        }
         for (String tipo : elegidos) {
             if (WidgetsAgenda.seccionPatrones(tipo) == null) continue;
             Object valor = patrones.opt(tipo);
@@ -52,6 +58,15 @@ final class WidgetsElegidos {
             String texto = ((String)valor).replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").trim();
             if (!texto.isEmpty()) editor.putString(PATRONES + fecha + "." + tipo, texto);
         }
+    }
+
+    static List<MetaWidget> metas(Context c) {
+        SharedPreferences p = c.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE);
+        if (!p.contains("panel") || !leer(c).contains("medibles")) return Collections.emptyList();
+        String datos = p.getString(METAS + hoy(),null);
+        if (datos == null) return Collections.emptyList();
+        try { return MetaWidget.leer(new JSONArray(datos)); }
+        catch (JSONException e) { return Collections.emptyList(); }
     }
 
     static String resumenPatrones(Context c, String tipo) {

@@ -2,12 +2,23 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
-## Prioridades y progreso · 2.67.0
+## Prioridades y progreso · 2.68.0
 
-En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) puedes ver el avance de hasta tres metas y el motivo de la destacada. Toca una meta para abrir su ficha o el gráfico para entrar en Patrones. En **Ver todas** puedes buscar por área, destacar una meta y personalizar el motivo que verás al abrir. El motivo original se conserva. Vacía el campo para volver a usarlo.
+En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) aparece la siguiente acción de hoy y una meta destacada. **Esta semana** abre las agendas de lunes a domingo y los vencimientos de tareas y metas desde hoy. Cambia a **Mes** o **Trimestre** para mirar más lejos. Si hay un plan en curso, el trimestre termina al cerrar la fase actual. En **Inicio** encontrarás los accesos a la semana y al panel completo junto a la actividad del momento.
 
-- Los porcentajes se calculan con las unidades de cada meta. Las metas de consistencia reflejan los días previstos de la última semana. Las metas futuras o archivadas siguen en su apartado y no ocupan la portada.
+Pulsa **Ver todas** para ver cada meta en grande, incluidas las próximas, en pausa, cumplidas y archivadas. Toca una tarjeta para abrir la ficha, la estrella para destacar una meta o el gráfico para ir a Patrones. Puedes editar el motivo directamente. Vacía el campo para volver al original.
+
+- **Fase actual** resalta el trimestre del plan. La fase 1 llega a 3 meses, la 2 a 6 y la 3 a 9. Toca el indicador para ver los períodos y ajustar el inicio. La fecha sugerida es la más común entre las metas trimestrales de Propósito, con preferencia por la primera en caso de empate. Si faltan, se usan las demás de Propósito o las metas con fecha. El ajuste conserva vencimientos y avances.
+- El plazo de cada tarjeta señala la fase de su vencimiento cuando se conoce. Las metas de consistencia muestran el cumplimiento de los días programados de la última semana.
+- **Hoy** en el panel completo salta a tu agenda y tus accesos. En pantallas anchas los verás al lado. Usa **Buscar** para encontrar metas por título, área, fase o motivo.
+- En **Patrones → Widgets del teléfono → Metas medibles** puedes activar **Mostrar títulos y progreso fuera de la app** y elegir **Todas las metas** o una selección. Consulta los [ajustes de Android](PATRONES.md).
 - **Mis apartados** conserva el orden que hayas elegido. La **lupa** muestra esos accesos primero. También puedes buscar directamente las herramientas de Patrones.
+
+### Por qué empezar por hoy y revisar la semana
+
+- [Uhlig y colaboradores, 2023](https://doi.org/10.1111/joop.12430) observaron menos tareas sin terminar y menos rumiación durante una intervención semanal con 208 trabajadores. El estudio comparó períodos antes y durante la intervención. No comparó semana, mes y trimestre entre sí.
+- [Harkin y colaboradores, 2016](https://doi.org/10.1037/bul0000025) revisaron 138 estudios experimentales. El seguimiento del progreso favoreció el logro de metas. Por eso se mantiene un avance visible junto a la siguiente acción.
+- [Höchli, Brügger y Messner, 2018](https://doi.org/10.3389/fpsyg.2018.01879) proponen combinar acciones concretas con un propósito de largo plazo. Aquí el motivo y la fase dan contexto al trabajo de hoy.
 
 ## Propósito y metas SMART · 2.66.1
 
