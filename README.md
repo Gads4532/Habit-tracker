@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Aprendizaje · 2.72.0
+
+Abre [Aprendizaje](https://gads4532.github.io/Habit-tracker/?v=aprendizaje) desde **Apartados**. La tarjeta superior propone una acción. Puedes buscar entre 57 prácticas, filtrarlas por tema o área y volver a las que dejaste a medias. En **¿Para qué sirve?** encontrarás una explicación y el pasaje de referencia de Adrià Solà Pastor. Los pasos, las áreas y los minutos son adaptaciones para la app. El símbolo ≈ indica un tiempo aproximado.
+
+- **Crear.** Usa una práctica en el editor de metas, hábitos, tareas o bloques de tiempo. Ajusta la propuesta antes de guardar. Desde una meta existente, **Practicar esta meta** permite vincular una práctica y añadir actividades.
+- **Hacer.** En una práctica, elige **+ Tarea → Guardar e iniciar ahora** para empezar hoy con el reloj libre. El reloj muestra el siguiente paso en Agenda y en el temporizador. Desde **Ver práctica** puedes cambiar u ocultar la guía. Para recuperarla abre el temporizador y pulsa **Elegir una práctica para esta actividad**.
+- **Revisar.** **Hice el mínimo** y **Completar** guardan registros distintos en Aprendizaje. El cumplimiento de la actividad y el avance de su meta se confirman por separado. En **Revisión semanal** puedes comparar días, anotar una evidencia y un obstáculo, elegir una meta y convertir tu siguiente paso en tarea.
+
 ## Prioridades y progreso · 2.71.0
 
 En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) ves la acción de ahora, tu semana y el mapa de tu fase. **Esta semana** abre las agendas de lunes a domingo y los vencimientos desde hoy. Cambia a **Mes** o **Trimestre** para mirar más lejos. En **Inicio** encontrarás los accesos a la semana y al panel completo.

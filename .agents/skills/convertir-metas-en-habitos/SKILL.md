@@ -24,6 +24,14 @@ Cuenta una práctica por hábito y fecha cuando alcance su cantidad. Acepta la v
 
 Cierra la fase cuando cada hábito alcance sus días requeridos. Inicia la siguiente al día siguiente del último cumplimiento. La fecha objetivo sirve para revisar el ritmo. Recalcula desde los registros al editar, deshacer, recargar o sincronizar.
 
+## Integra aprendizaje y ejecución
+
+- Convierte cada idea en una práctica con un identificador estable, una señal, pasos observables, una versión mínima y una pregunta de cierre. Mantén la explicación y la fuente en el detalle.
+- Usa el mismo catálogo en los editores y en el reloj. Completa campos vacíos, respeta lo escrito y vincula la práctica al identificador real solo al guardar. Al programar una tarea de hoy, comprueba que aparezca una sola vez en la agenda.
+- Durante la actividad muestra un paso a la vez. Permite cambiar u ocultar la guía sin reiniciar el reloj. Guarda los pasos por perfil, fecha y actividad y comprueba la recuperación tras recargar.
+- Distingue reservar tiempo, cumplir el mínimo, terminar una práctica y alcanzar la cantidad exigida por una meta. En la revisión semanal pide una evidencia, un obstáculo y la siguiente acción con fecha editable.
+- Prueba los recorridos de creación, ejecución, revisión y cambio de semana con los guiones `tests/aprendizaje*-ui.py`. Verifica los datos tras cerrar y volver a abrir, en móvil y escritorio.
+
 ## Verifica el resultado
 
 Adapta el [ejemplo editable](references/ejemplo.md) y ejecuta los [casos límite](references/pruebas.md) con datos ficticios. Compara los registros con lo visible en móvil y escritorio. Indica qué dispositivos y fechas simulaste.
