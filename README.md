@@ -2,6 +2,17 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Patrones y widgets de Android · 2.66.0
+
+Abre [Patrones](https://gads4532.github.io/Habit-tracker/?v=patrones) desde Apartados o Hábitos. Para abrir siempre en esa pantalla elige **Ajustes → Al abrir la app → Patrones**. El nuevo tema oscuro se puede cambiar en **Ajustes → Apariencia, teléfono y sonido**.
+
+- Toca un hexágono para ver sus hábitos y metas. **Vincular áreas** permite corregir la clasificación. **Inicio** compara tus primeros 14 días con los últimos 14.
+- En [Mis áreas personales](https://gads4532.github.io/Habit-tracker/?v=patrones&pt=personal) puedes definir tus propios propósitos. Un mismo hábito puede servir a varias áreas sin repetirse en la Agenda. Pulsa **Traer o enviar mi plan** para revisar una página de Notion o un archivo privado. El envío añade únicamente los textos elegidos como nueva revisión.
+- En **Crear rutina**, revisa, modifica y confirma un plan. Para cambiar el intervalo de un hábito abre **Frecuencia y cantidad → Cada X días**.
+- En **Widgets del teléfono**, elige los resúmenes para la barra flotante. En minimalist phone, usa **Accesos en minimalist phone** para fijar destinos individuales. Android controla la disponibilidad de los widgets de inicio y pide confirmar cada acceso.
+
+Consulta la [guía de funciones y límites](PATRONES.md), el [conector local de IA](herramientas/README.md) o la [política de privacidad](https://gads4532.github.io/Habit-tracker/privacidad.html).
+
 ## Estudio pendiente y días anteriores · 2.64.0
 
 En [Agenda](https://gads4532.github.io/Habit-tracker/?v=agenda) solo se acumula el estudio. Para completar un hábito, una tarea u otra actividad anterior, vuelve a su fecha y toca el círculo. Usa **Anotar** para explicar qué pasó. El registro conserva tanto la fecha de la actividad como la hora en que la anotaste.

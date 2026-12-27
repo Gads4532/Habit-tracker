@@ -67,7 +67,7 @@ final class InicioTelefono {
     }
 
     private static boolean valido(String tipo) {
-        return "agenda".equals(tipo) || "meditacion".equals(tipo) || "pausa".equals(tipo) || "widgets".equals(tipo);
+        return "widgets".equals(tipo) || WidgetsAgenda.valido(tipo);
     }
 
     // getPinnedShortcuts también devuelve accesos de otros lanzadores. Un acceso
@@ -144,7 +144,10 @@ final class InicioTelefono {
                 icono = R.drawable.pausa_perfil;
                 break;
             default:
-                return false;
+                titulo = WidgetsAgenda.nombre(tipo);
+                destino = WidgetsAgenda.destino(c, tipo);
+                icono = R.drawable.inicio_agenda;
+                break;
         }
         destino.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);

@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
     private String googleRespuesta = null;   // la respuesta de Google que llegó antes de que la página terminara de cargar
     // El identificador y el texto de un dictado nunca se restauran en otra página.
     private volatile long documento;
+    private final Salud salud = new Salud(this);
     private String dictadoPendiente;
     private int turnoDictado = REQ_DICTADO;
 
@@ -300,6 +301,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) {
             documento++;
+            salud.limpiar();
             dictadoPendiente = null;
             enLaApp = url != null && esDeLaApp(Uri.parse(url));
             cargada = false;
@@ -308,7 +310,7 @@ public class MainActivity extends Activity {
         @Override
         public void doUpdateVisitedHistory(WebView v, String url, boolean recarga) {
             enLaApp = url != null && esDeLaApp(Uri.parse(url));
-            if (!enLaApp) dictadoPendiente = null;
+            if (!enLaApp) { dictadoPendiente = null; salud.limpiar(); }
         }
 
         @Override
@@ -407,6 +409,14 @@ public class MainActivity extends Activity {
 
     // El reconocedor del sistema muestra su propia pantalla y devuelve solo el texto.
     // La app no pide permiso de micrófono ni envía el contenido del campo.
+    WebView webSalud(long pagina) {
+        return pagina == documento && paginaDictado() ? web : null;
+    }
+
+    boolean otroPermiso() {
+        return solicitandoAvisos || dictadoPendiente != null || googlePendiente != null || archivoCb != null;
+    }
+
     private boolean paginaDictado() {
         if (!enLaApp || !cargada || web == null || isFinishing() || isDestroyed()) return false;
         String url = web.getUrl();
@@ -427,7 +437,7 @@ public class MainActivity extends Activity {
         if (pagina != documento || !paginaDictado()) return;
         web.evaluateJavascript(solicitudDictado(id), activa -> {
             if (!"true".equals(activa) || pagina != documento || !paginaDictado()) return;
-            if (dictadoPendiente != null || googlePendiente != null || archivoCb != null) {
+            if (salud.ocupada() || dictadoPendiente != null || googlePendiente != null || archivoCb != null) {
                 if (!id.equals(dictadoPendiente)) responderDictado(id, "", "ocupado");
                 return;
             }
@@ -520,6 +530,18 @@ public class MainActivity extends Activity {
     // temporizador. addJavascriptInterface lo expone a toda página que cargue el WebView: cada método que hace algo comprueba
     // que la página principal sea la app (enLaApp); lo de fuera se abre en otra app o en Chrome y no llega aquí.
     private class Puente {
+        @JavascriptInterface
+        public boolean saludDisponible() {
+            return enLaApp && Salud.disponible(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public void leerSalud(String id, String metrica, String fecha) {
+            if (!enLaApp || !Salud.formato(id,metrica,fecha)) return;
+            long pagina = documento;
+            runOnUiThread(() -> salud.abrir(pagina,id,metrica,fecha));
+        }
+
         @JavascriptInterface
         public void dictar(String id) {
             if (!enLaApp || id == null || id.length() != 36
@@ -736,6 +758,11 @@ public class MainActivity extends Activity {
             int modo = WidgetsInicio.reactivar(getApplicationContext());
             if (modo != WidgetsInicio.SIN_BARRA) ajustarBarra(true,modo == WidgetsInicio.CONTINUA);
             runOnUiThread(MainActivity.this::refrescarFlotante);
+        }
+
+        @JavascriptInterface
+        public boolean widgetsPatrones() {
+            return enLaApp;
         }
 
         @JavascriptInterface
@@ -1035,7 +1062,7 @@ public class MainActivity extends Activity {
     // Solo el botón de activar puede volver a pedir permiso tras una denegación.
     // true significa que ya hay un diálogo en curso y no hay que abrir Ajustes.
     private boolean pedirAvisos(boolean explicito) {
-        if (solicitandoAvisos) return true;
+        if (solicitandoAvisos || salud.ocupada()) return true;
         if (!enLaApp || (!explicito && !AvisoReceptor.appVisible) || isFinishing() || isDestroyed() || Build.VERSION.SDK_INT < 33
                 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false;
         SharedPreferences p = getSharedPreferences(AvisoReceptor.PREFS, MODE_PRIVATE);
@@ -1065,12 +1092,16 @@ public class MainActivity extends Activity {
         if (i == null) return;
         boolean panel = AbrirAgendaActivity.ABRIR.equals(i.getAction());
         boolean meditar = PausaActivity.MEDITAR.equals(i.getAction());
-        if (panel || meditar || AgendaTelefono.ABRIR.equals(i.getAction())) {
+        String seccion = WidgetsAgenda.ABRIR_PATRONES.equals(i.getAction())
+                ? WidgetsAgenda.seccionPatrones(i.getStringExtra("grupoWidget")) : null;
+        if (panel || meditar || seccion != null || AgendaTelefono.ABRIR.equals(i.getAction())) {
             // Solo destinos fijos. Nunca se pasa texto de una aplicación externa a la página.
             int dia = i.getIntExtra("diaAgenda", 0);
             String abrir = panel && i.getBooleanExtra("elegirWidgets",false) ? "window.opAbrirMisWidgets?.()"
                     : panel ? "window.opAbrirAgendaTelefono?.()"
                     : meditar ? "window.abrirMeditacion?.()"
+                    : seccion != null ? "typeof window.opAbrirPatrones==='function'?window.opAbrirPatrones('"
+                            + seccion + "'):location.assign('?v=patrones&pt=" + seccion + "')"
                     : dia >= 1 && dia <= 6 ? "window.opAbrirAgendaDia?.(" + dia + ")"
                     : "window.opAbrirAgendaHoy?.()";
             if (cargada && enLaApp && web != null) web.evaluateJavascript(abrir, null);
@@ -1183,6 +1214,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (salud.permiso(requestCode,permissions,grantResults)) return;
         if (requestCode != REQ_AVISOS) return;
         solicitandoAvisos = false;
         AgendaFlotante.durantePermiso(false);
@@ -1209,6 +1241,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        salud.limpiar();
         if (solicitandoAvisos) AgendaFlotante.durantePermiso(false);
         if (web != null) {
             root.removeView(web);

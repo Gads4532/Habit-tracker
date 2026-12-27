@@ -104,7 +104,41 @@ public class WidgetsAgendaTest {
         assertEquals("Abre Agenda para actualizar", WidgetsAgenda.resumen(c,null,"agenda"));
     }
 
+    @Test public void soloConservaResumenesElegidosDeHoyHastaQueSeCierraLaSesion() throws Exception {
+        String hoy = dia().fecha;
+        JSONObject resumen = new JSONObject().put("fecha",hoy).put("areas","2 áreas activas")
+                .put("medibles","3 de 5").put("evitar","Hoy\nregistrado").put("diario","No seleccionado")
+                .put("reto",new JSONObject().put("nota","Privado")).put("otro","Privado");
+        JSONObject datos = new JSONObject().put("v",1).put("panel",false)
+                .put("dias",new JSONArray().put(new JSONObject().put("fecha",hoy).put("filas",new JSONArray())))
+                .put("widgets",new JSONArray(Arrays.asList("areas","reto","medibles","evitar")))
+                .put("patrones",resumen);
+        assertTrue(AgendaTelefono.guardar(c,datos.toString()));
+        assertEquals("2 áreas activas", WidgetsAgenda.resumen(c,dia(),"areas"));
+        assertEquals("3 de 5", WidgetsAgenda.resumen(c,dia(),"medibles"));
+        assertEquals("Hoy registrado", WidgetsAgenda.resumen(c,dia(),"evitar"));
+        assertEquals("Abre Patrones para actualizar", WidgetsAgenda.resumen(c,dia(),"reto"));
+        assertEquals("Abre Patrones para actualizar", WidgetsAgenda.resumen(c,dia(),"diario"));
+        SharedPreferences p = c.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE);
+        assertFalse(p.getAll().toString().contains("No seleccionado"));
+        assertFalse(p.getAll().toString().contains("Privado"));
+
+        resumen.put("fecha","2000-01-01");
+        assertTrue(AgendaTelefono.guardar(c,datos.toString()));
+        assertFalse(p.getAll().toString().contains("2 áreas activas"));
+        assertEquals("Abre Patrones para actualizar", WidgetsAgenda.resumen(c,dia(),"areas"));
+        resumen.put("fecha",hoy).put("reto", new String(new char[101]).replace((char)0,'a'));
+        assertTrue(AgendaTelefono.guardar(c,datos.toString()));
+        assertEquals("Abre Patrones para actualizar", WidgetsAgenda.resumen(c,dia(),"reto"));
+        assertTrue(AgendaTelefono.guardar(c,""));
+        assertTrue(p.getAll().isEmpty());
+        assertEquals("", WidgetsAgenda.resumen(c,dia(),"medibles"));
+    }
+
     @Test public void cadaDestinoSoloIncluyeElTipoDelWidget() {
+        assertNull(WidgetsAgenda.seccionPatrones("metas"));
+        assertNull(WidgetsAgenda.seccionPatrones("areas');alert();"));
+        assertEquals("metas", WidgetsAgenda.seccionPatrones("medibles"));
         for (String id : WidgetsAgenda.TIPOS) {
             assertTrue(WidgetsAgenda.valido(id));
             assertFalse(WidgetsAgenda.nombre(id).isEmpty());
@@ -115,6 +149,14 @@ public class WidgetsAgendaTest {
                 assertEquals(MainActivity.class.getName(), i.getComponent().getClassName());
                 assertEquals(PausaActivity.MEDITAR, i.getAction());
                 assertNull(i.getExtras());
+            } else if (Arrays.asList("areas","reto","medibles","evitar","diario","precision","historial","anual").contains(id)) {
+                assertEquals(MainActivity.class.getName(), i.getComponent().getClassName());
+                assertEquals(WidgetsAgenda.ABRIR_PATRONES, i.getAction());
+                assertEquals(id, i.getStringExtra("grupoWidget"));
+                assertEquals(1, i.getExtras().size());
+                String seccion = "medibles".equals(id) ? "metas" : "anual".equals(id) ? "areas"
+                        : "precision".equals(id) || "historial".equals(id) ? "reto" : id;
+                assertEquals(seccion, WidgetsAgenda.seccionPatrones(id));
             } else if ("pausa".equals(id)) {
                 assertEquals(PausaActivity.class.getName(), i.getComponent().getClassName());
                 assertNull(i.getExtras());

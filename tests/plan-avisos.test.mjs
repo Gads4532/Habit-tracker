@@ -142,3 +142,21 @@ test('las sesiones preparadas conservan su fecha, hora y ejercicios al moverlas'
   ruta.hechos.b = { en: instante('07:51'), min: 42, ej: 2 };
   assert.deepEqual(plan(st), []);
 });
+
+test('los intervalos de Patrones y las excepciones de un día llegan al plan de avisos', () => {
+  const st = estado();
+  const h = { id: 'h1', nombre: 'Leer', creado: '2026-12-01', horas: ['09:00'],
+    intervalo: { de: '2026-12-10', n: 3 } };
+  st.habits.push(h);
+  const citas = () => plan(st).filter(a => a.previsto === instante('09:00'));
+  assert.equal(citas().length, 0);
+  h.intervalo.n = 2;
+  assert.equal(citas().length, 1);
+  h.intervalo.n = 3;
+  h.diasPuntuales = { [fecha]: true };
+  assert.equal(citas().length, 1);
+  delete h.diasPuntuales;
+  h.intervalosAnteriores = [{...h.intervalo, hasta:'2026-12-13'}];
+  h.intervalo = { de:'2026-12-13', n: 2 };
+  assert.equal(citas().length, 0);
+});

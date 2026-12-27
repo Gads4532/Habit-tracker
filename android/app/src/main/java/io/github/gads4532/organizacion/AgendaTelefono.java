@@ -157,7 +157,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
                 if (Boolean.TRUE.equals(datos.opt("avisoDesconexion"))) editor.putBoolean("avisoDesconexion", true);
                 String horaCama = datos.optString("horaCama","");
                 if (HORA.matcher(horaCama).matches()) editor.putString("horaCama",horaCama);
-                WidgetsElegidos.escribir(editor,datos.optJSONArray("widgets"));
+                WidgetsElegidos.escribir(editor,datos.optJSONArray("widgets"),datos.optJSONObject("patrones"));
                 // La barra usa el horario real de acostarse, incluso si es después de medianoche.
                 String cama = datos.optString("acostarse","");
                 int antes = datos.optInt("anticipo",0);
