@@ -29,6 +29,8 @@ def probar(b,ancho):
       save();
     }""")
     p.reload()
+    expect(q('.pr-global strong')).to_be_in_viewport()
+    q('[data-pr-individuales]').click()
     expect(q('.pr-objetivo')).to_contain_text('Aprender idiomas')
     expect(q('.pr-objetivo .pr-dato')).to_contain_text('80%')
     expect(q('.pr-objetivo .pr-dato')).to_contain_text('8 de 10 sesiones')
@@ -92,6 +94,7 @@ def probar(b,ancho):
     q('#pr-inicio-plan').fill('2026-07-01')
     q('.pr-fecha button[type=submit]').click()
     p.reload()
+    q('[data-pr-individuales]').click()
     expect(q('.pr-plazo')).to_contain_text('Fase 2 (6 meses)')
     expect(q('.pr-widget')).to_have_count(4)
     expect(q('.pr-tramos [aria-current]')).to_have_text('Fase 2')
@@ -118,6 +121,7 @@ def probar(b,ancho):
     q('#pr-porque').fill('Aprender vocabulario <img src=x>')
     q('.pr-hoja button[type=submit]').click()
     p.reload()
+    q('[data-pr-individuales]').click()
     expect(q('.pr-objetivo')).to_contain_text('Leer relatos')
     expect(q('.pr-razon')).to_contain_text('Aprender vocabulario <img src=x>')
     expect(q('.pr-razon img')).to_have_count(0)
@@ -191,7 +195,7 @@ def comprobar_areas(p):
     q=p.locator
     expect(q('.pr-widget')).to_have_count(3)
     expect(q('[data-clave="smart:plan"] .pr-area')).to_have_text('Salud <img src=x>')
-    expect(q('[data-clave="smart:vinculo"] .pr-area')).to_have_text('Familia · Recreación')
+    expect(q('[data-clave="smart:vinculo"] .pr-area')).to_have_text(['Familia','Recreación'])
     expect(q('[data-clave="patron:libre"] .pr-area')).to_have_text('Cuerpo')
     expect(q('.pr-area img')).to_have_count(0)
     q('.pr-todas').click()
