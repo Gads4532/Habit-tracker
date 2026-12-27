@@ -101,7 +101,7 @@ public class InicioTelefonoTest {
     }
 
     @Config(sdk = 35)
-    @Test public void soloTresDestinosFijosSinContenidoPrivadoNiDuplicados() {
+    @Test public void conservaAccesosOriginalesSinContenidoPrivadoNiDuplicados() {
         inicio(MINIMALIST);
         ShortcutManager m = app.getSystemService(ShortcutManager.class);
         shadowOf(m).setIsRequestPinShortcutSupported(true);
@@ -129,6 +129,30 @@ public class InicioTelefonoTest {
         }
         assertEquals(4, InicioTelefono.fijados(app).size());
         assertNull(shadowOf(app).getNextStartedActivity());
+    }
+
+    @Config(sdk = 35)
+    @Test public void minimalistAdmiteUnAccesoSinDatosPersonalesPorCadaTarjeta() {
+        inicio(MINIMALIST);
+        ShortcutManager m = app.getSystemService(ShortcutManager.class);
+        shadowOf(m).setIsRequestPinShortcutSupported(true);
+        for (String tipo : WidgetsAgenda.TIPOS) {
+            assertTrue(tipo, InicioTelefono.fijar(app, tipo));
+            assertTrue(tipo, InicioTelefono.fijar(app, tipo));
+        }
+        assertEquals(WidgetsAgenda.TIPOS.length, InicioTelefono.fijados(app).size());
+        for (ShortcutInfo info : m.getPinnedShortcuts()) {
+            assertTrue(info.getId().startsWith("inicio.mp."));
+            String tipo = info.getId().substring("inicio.mp.".length());
+            Intent esperado = WidgetsAgenda.destino(app, tipo), real = info.getIntent();
+            assertEquals(esperado.getComponent(),real.getComponent());
+            assertEquals(esperado.getAction(),real.getAction());
+            assertNull(real.getData());
+            if (real.getExtras() != null && !real.getExtras().isEmpty()) {
+                assertEquals(1, real.getExtras().size());
+                assertEquals(tipo, real.getStringExtra("grupoWidget"));
+            } else assertTrue("agenda".equals(tipo) || "meditacion".equals(tipo) || "pausa".equals(tipo));
+        }
     }
 
     @Config(sdk = 35)

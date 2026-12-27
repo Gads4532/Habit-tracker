@@ -5,14 +5,19 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /** El orden de selección coincide con el de las tarjetas. Forma parte de la misma copia que Agenda. */
 final class WidgetsElegidos {
     private static final String CLAVE = "widgets";
+    private static final String PATRONES = "patrones.";
     private WidgetsElegidos() {}
 
     private static List<String> validar(JSONArray tipos) throws JSONException {
@@ -27,8 +32,33 @@ final class WidgetsElegidos {
         return elegidos;
     }
 
-    static void escribir(SharedPreferences.Editor editor, JSONArray tipos) throws JSONException {
-        if (tipos != null) editor.putString(CLAVE,new JSONArray(validar(tipos)).toString());
+    private static String hoy() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
+    static void escribir(SharedPreferences.Editor editor, JSONArray tipos, JSONObject patrones) throws JSONException {
+        if (tipos == null) return;
+        List<String> elegidos = validar(tipos);
+        editor.putString(CLAVE,new JSONArray(elegidos).toString());
+
+        // Se reemplaza la copia completa al cambiar de perfil, desmarcar una tarjeta o salir.
+        // Guarda solo el resumen breve solicitado. Nunca conserves el objeto web entero.
+        String fecha = hoy();
+        if (patrones == null || !fecha.equals(patrones.opt("fecha"))) return;
+        for (String tipo : elegidos) {
+            if (WidgetsAgenda.seccionPatrones(tipo) == null) continue;
+            Object valor = patrones.opt(tipo);
+            if (!(valor instanceof String) || ((String)valor).length() > 100) continue;
+            String texto = ((String)valor).replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").trim();
+            if (!texto.isEmpty()) editor.putString(PATRONES + fecha + "." + tipo, texto);
+        }
+    }
+
+    static String resumenPatrones(Context c, String tipo) {
+        SharedPreferences p = c.getSharedPreferences(AgendaTelefono.CANAL,Context.MODE_PRIVATE);
+        // La presencia de «panel» señala una sesión, incluso con el aviso permanente apagado.
+        if (!p.contains("panel")) return "";
+        return p.getString(PATRONES + hoy() + "." + tipo, "Abre Patrones para actualizar");
     }
 
     static List<String> leer(Context c) {

@@ -14,7 +14,9 @@ import java.util.regex.Pattern;
 
 /** Contenido común para el widget de inicio y la agenda flotante. */
 final class WidgetsAgenda {
-    static final String[] TIPOS = {"agenda", "habitos", "tareas", "estudio", "metas", "meditacion", "sueno", "pausa", "elegidas"};
+    static final String[] TIPOS = {"agenda", "habitos", "tareas", "estudio", "metas", "meditacion", "sueno", "pausa",
+            "elegidas", "areas", "reto", "medibles", "evitar", "diario", "precision", "historial", "anual"};
+    static final String ABRIR_PATRONES = "io.github.gads4532.organizacion.ABRIR_PATRONES";
     private static final Pattern MEDITAR = Pattern.compile("\\b(meditar|meditaci[oó]n|medito|mindfulness)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private WidgetsAgenda() {}
@@ -36,7 +38,29 @@ final class WidgetsAgenda {
             case "sueno": return "Sueño";
             case "pausa": return "Pausa";
             case "elegidas": return "Mi selección";
+            case "areas": return "Áreas de vida";
+            case "reto": return "Desafío";
+            case "medibles": return "Metas medibles";
+            case "evitar": return "Dejar un hábito";
+            case "diario": return "Mi día";
+            case "precision": return "Precisión de hábito";
+            case "historial": return "Historial de hábito";
+            case "anual": return "Progreso del año";
             default: return "";
+        }
+    }
+
+    // «metas» ya identifica las metas de consistencia de Agenda. Las de Patrones
+    // tienen su propio acceso. Nunca se reenvían nombres de sección arbitrarios.
+    static String seccionPatrones(String tipo) {
+        if (tipo == null) return null;
+        switch (tipo) {
+            case "areas": case "anual": return "areas";
+            case "reto": case "precision": case "historial": return "reto";
+            case "medibles": return "metas";
+            case "evitar": return "evitar";
+            case "diario": return "diario";
+            default: return null;
         }
     }
 
@@ -58,7 +82,8 @@ final class WidgetsAgenda {
     }
 
     static List<AgendaTelefono.Fila> filas(AgendaTelefono.Dia dia, String tipo) {
-        if (dia == null || !valido(tipo) || "pausa".equals(tipo)) return Collections.emptyList();
+        if (dia == null || !valido(tipo) || "pausa".equals(tipo) || seccionPatrones(tipo) != null)
+            return Collections.emptyList();
         if ("agenda".equals(tipo)) return dia.filas;
         List<AgendaTelefono.Fila> elegidas = new ArrayList<>();
         for (AgendaTelefono.Fila f : dia.filas) {
@@ -101,6 +126,7 @@ final class WidgetsAgenda {
 
     static String resumen(Context c, AgendaTelefono.Dia dia, String tipo) {
         if (!valido(tipo)) return "";
+        if (seccionPatrones(tipo) != null) return WidgetsElegidos.resumenPatrones(c, tipo);
         if ("pausa".equals(tipo)) return "Elegir aplicaciones";
         if ("sueno".equals(tipo)) {
             String cama = horaCama(c);
@@ -127,7 +153,9 @@ final class WidgetsAgenda {
 
     static Intent destino(Context c, String tipo) {
         Intent i;
-        if ("meditacion".equals(tipo)) {
+        if (seccionPatrones(tipo) != null) {
+            i = new Intent(c, MainActivity.class).setAction(ABRIR_PATRONES).putExtra("grupoWidget", tipo);
+        } else if ("meditacion".equals(tipo)) {
             i = new Intent(c, MainActivity.class).setAction(PausaActivity.MEDITAR);
         } else if ("pausa".equals(tipo)) {
             i = new Intent(c, PausaActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);

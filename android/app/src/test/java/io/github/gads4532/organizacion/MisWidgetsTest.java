@@ -173,4 +173,35 @@ public class MisWidgetsTest {
         tocar("pausa");
         assertEquals(new ComponentName(app,PausaActivity.class),shadowOf(app).getNextStartedActivity().getComponent());
     }
+
+    @Test public void lasOchoTarjetasDePatronesConvivenConLasAnteriores() throws Exception {
+        String fecha = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        JSONObject resumen = new JSONObject().put("fecha",fecha);
+        String[] nuevas = {"areas","reto","medibles","evitar","diario","precision","historial","anual"};
+        for (String id : nuevas) resumen.put(id, "Resumen " + id);
+        JSONObject datos = new JSONObject().put("v",1).put("panel",false)
+                .put("dias",new JSONArray().put(new JSONObject().put("fecha",fecha).put("filas",new JSONArray())))
+                .put("widgets",new JSONArray(WidgetsAgenda.TIPOS)).put("patrones",resumen);
+        assertTrue(AgendaTelefono.guardar(app,datos.toString()));
+        MisWidgets.Filas servicio = Robolectric.buildService(MisWidgets.Filas.class).create().get();
+        RemoteViewsService.RemoteViewsFactory lista = servicio.onGetViewFactory(new Intent());
+        lista.onCreate();
+        assertEquals(17, lista.getCount());
+        for (String id : nuevas) {
+            int posicion = WidgetsElegidos.leer(app).indexOf(id);
+            View tarjeta = lista.getViewAt(posicion).apply(app,null);
+            assertEquals("Resumen " + id,((TextView)tarjeta.findViewById(R.id.mw_resumen)).getText());
+            tocar(id);
+            Intent destino = shadowOf(app).getNextStartedActivity();
+            assertEquals(new ComponentName(app,MainActivity.class),destino.getComponent());
+            assertEquals(WidgetsAgenda.ABRIR_PATRONES,destino.getAction());
+            assertEquals(id,destino.getStringExtra("grupoWidget"));
+        }
+        assertTrue(AgendaTelefono.guardar(app,""));
+        lista.onDataSetChanged();
+        assertEquals(0,lista.getCount());
+        tocar("anual");
+        assertNull(shadowOf(app).getNextStartedActivity());
+        lista.onDestroy();
+    }
 }

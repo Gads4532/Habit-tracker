@@ -96,8 +96,17 @@ function hbSemanaEn(h, fecha, dia) {
   if (typeof regla?.h !== 'string' || !hmOk(regla.h) || !Number.isInteger(regla.min) || regla.min < 1 || regla.min > 720) return null;
   return !regla.desde || fecha >= regla.desde ? regla : null;
 }
+// Los cambios de intervalo se aplican desde el día de edición.
+// Las excepciones puntuales conservan prioridad sobre la regla general.
+function hbEnIntervalo(h,d,semana) {
+  const aplicar=(n,de)=>Math.round((Date.parse(d+'T12:00Z')-Date.parse(de+'T12:00Z'))/86400000)%n===0;
+  if (h.intervalo?.n>=2 && h.intervalo.n<=30 && d>=h.intervalo.de) return aplicar(h.intervalo.n,h.intervalo.de);
+  const tramo=Array.isArray(h.intervalosAnteriores) && h.intervalosAnteriores.find(x=>x && x.de<=d && d<x.hasta);
+  if (!tramo) return semana;
+  return tramo.n?aplicar(tramo.n,tramo.de):tramo.dias?.includes((new Date(d+'T12:00').getDay()+6)%7) ?? semana;
+}
 const programado = (h, fecha, dia = wd(fecha)) => mpVigente(h, fecha) && (h.diasPuntuales?.[fecha] === true ||
-  !Array.isArray(h.dias) || h.dias.includes(dia) || !!hbSemanaEn(h, fecha, dia)?.desde);
+  hbEnIntervalo(h,fecha,!Array.isArray(h.dias) || h.dias.includes(dia) || !!hbSemanaEn(h, fecha, dia)?.desde));
 // 2.22.5 (W) · «N días por semana» (h.semana): con la semana (lunes a domingo) cumplida, el resto de la semana cuenta como protegido.
 const HST = new WeakMap();
 const semCumplida = (st, h, fecha) => {
