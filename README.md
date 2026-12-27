@@ -2,6 +2,13 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Prioridades y progreso · 2.67.0
+
+En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) puedes ver el avance de hasta tres metas y el motivo de la destacada. Toca una meta para abrir su ficha o el gráfico para entrar en Patrones. En **Ver todas** puedes buscar por área, destacar una meta y personalizar el motivo que verás al abrir. El motivo original se conserva. Vacía el campo para volver a usarlo.
+
+- Los porcentajes se calculan con las unidades de cada meta. Las metas de consistencia reflejan los días previstos de la última semana. Las metas futuras o archivadas siguen en su apartado y no ocupan la portada.
+- **Mis apartados** conserva el orden que hayas elegido. La **lupa** muestra esos accesos primero. También puedes buscar directamente las herramientas de Patrones.
+
 ## Propósito y metas SMART · 2.66.1
 
 [Propósito](https://gads4532.github.io/Habit-tracker/?v=proposito) ofrece 17 áreas. En **Patrones → Mis áreas personales → Vincular con Propósito**, revisa las parejas y guarda. Puedes editar el nombre, el propósito y las acciones en ambas vistas. Al elegir **Sin vincular** reaparece la ficha anterior sin perder tus metas.
