@@ -11,6 +11,12 @@ description: Usa esta guía para auditar una aplicación web, medir regresiones 
 2. Anota por fallo los pasos mínimos, el resultado esperado, la evidencia y el impacto. Atiende primero cruces entre cuentas, pérdidas de datos, bloqueos y acciones externas inesperadas. Después revisa navegación, claridad y velocidad.
 3. Sigue cada acción desde el control hasta el guardado y la lectura tras recargar. Busca validaciones divergentes, manejadores duplicados y respuestas tardías. Corrige la causa y comparte el comportamiento entre vistas.
 
+## Comparar recorridos con otras aplicaciones
+
+- Al mejorar una función, consulta las fuentes oficiales de las aplicaciones relevantes y revisa cómo resuelven la misma necesidad. Registra el enlace, la decisión, sus costes y qué queda sin medir. Distingue la documentación pública de una prueba de uso.
+- Repite el recorrido en la versión anterior y en la nueva con las mismas condiciones. Comprueba el resultado guardado, pulsaciones, escritura, desplazamiento y facilidad para recuperar un error. Mantén visibles los costes de los cambios aunque mejore la media.
+- En Organización Personal sigue [la comparativa](../../../COMPARATIVA.md). Para Prioridades ejecuta `python tests/benchmark-prioridades.py --base REVISION_ANTERIOR --repeticiones 20`. Actualiza los resultados si cambia el recorrido. Complementa con las pruebas de áreas, proyectos y misiones en móvil y escritorio.
+
 ## Verificar los cambios
 
 - Ejecuta las comprobaciones del proyecto y las pruebas añadidas. Revisa errores del navegador, solicitudes repetidas y fallos de guardado. Usa servicios simulados para evitar correos, pagos, avisos o cambios en cuentas reales.

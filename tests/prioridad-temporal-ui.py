@@ -42,6 +42,7 @@ def preparar(p):
 def comprobar(p, fecha, activa):
     p.clock.set_fixed_time(fecha + 'T15:00:00-04:00')
     p.goto(APP + 'prioridades')
+    p.locator('[data-pr-individuales]').click()
     q = p.locator
     expect(q('.pr-widget')).to_have_count(3)
     expect(q('.pr-widget').first).to_have_attribute('data-clave', 'profunda:plan' if activa else 'smart:libros')
@@ -77,6 +78,7 @@ def comprobar_permanente(p):
     for fecha in ['2027-01-30', '2027-01-31']:
         p.clock.set_fixed_time(fecha + 'T15:00:00-04:00')
         p.goto(APP + 'prioridades')
+        p.locator('[data-pr-individuales]').click()
         q = p.locator
         expect(q('.pr-widget').first).to_have_attribute('data-clave', 'profunda:taller')
         expect(q('.pr-permanente').first).to_be_visible()

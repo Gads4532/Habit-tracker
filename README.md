@@ -2,17 +2,21 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
-## Prioridades y progreso · 2.69.0
+## Prioridades y progreso · 2.70.0
 
-En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) ves la siguiente acción de hoy, la semana y todas las metas en grande. **Esta semana** abre las agendas de lunes a domingo y los vencimientos de tareas y metas desde hoy. Cambia a **Mes** o **Trimestre** para mirar más lejos. Si hay un plan en curso, el trimestre termina al cerrar la fase actual. En **Inicio** encontrarás los accesos a la semana y al panel completo junto a la actividad del momento.
+En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) ves la acción de ahora, tu semana y el mapa de tu fase. **Esta semana** abre las agendas de lunes a domingo y los vencimientos desde hoy. Cambia a **Mes** o **Trimestre** para mirar más lejos. En **Inicio** encontrarás los accesos a la semana y al panel completo.
 
-**Mis metas** muestra una tarjeta por meta, incluidas las próximas, en pausa, cumplidas y archivadas. Encima de cada título se ve el área de la meta. Se respetan los nombres personalizados de Propósito y Patrones. Si falta un área, se consulta la categoría o los vínculos guardados. Cuando no hay información se muestra «Sin área». Toca una tarjeta para abrir la ficha, la estrella para destacar una meta o el gráfico para ir a Patrones. Puedes editar el motivo directamente. Vacía el campo para volver al original.
-
+- **Áreas** muestra un hexágono por área con su símbolo, nombre y porcentaje. Toca uno para ver las metas de la fase, los hábitos relacionados, los proyectos, las etapas y las otras metas. En un proyecto, **Vincular hábitos** permite añadir vínculos propios. Si una meta no tiene área, entra en **Por clasificar** para asignársela.
+- **Análisis** compara las áreas y las fases. Toca una barra para ver el detalle. Abajo puedes revisar los siete últimos días de hábitos y abrir cada fecha. Las metas medibles con vencimiento en la fase tienen el mismo peso. Una meta compartida cuenta una vez en el total general. Se excluyen pausas, archivos y datos sin medida. El guion indica que falta una medida para esa fase. La consistencia diaria se calcula aparte.
+- **Metas** conserva las tarjetas grandes con el área, el plazo, las cantidades y el motivo. Toca la estrella para destacar una meta, el motivo para cambiarlo o el título para consultar su ficha. Los seis indicadores generales de Patrones permanecen en esta vista. Si todavía no hay metas puedes crear la primera desde Prioridades.
+- **Mi misión** permite elegir entre una y tres acciones de hoy. También puedes empezar desde un área con hábitos pendientes. Toca una acción para registrarla o iniciar su temporizador cuando proceda. Una misión terminada usa las mismas marcas de Agenda. Al día siguiente eliges de nuevo. Toca una insignia para ver sus requisitos o abre **Progreso en la app** para alternar entre racha y niveles con puntos.
 - **Fase actual** resalta el trimestre del plan. La fase 1 llega a 3 meses, la 2 a 6 y la 3 a 9. Toca el indicador para ver los períodos y ajustar el inicio. La fecha sugerida es la más común entre las metas trimestrales de Propósito, con preferencia por la primera en caso de empate. Si faltan, se usan las demás de Propósito o las metas con fecha. El ajuste conserva vencimientos y avances.
 - El plazo de cada tarjeta señala la fase de su vencimiento cuando se conoce. Las metas de consistencia muestran el cumplimiento de los días programados de la última semana.
 - **Hoy** te lleva a la agenda y a tus accesos sin recorrer todas las metas. En pantallas anchas los verás al lado. Usa **Buscar** para encontrar metas por título, área, fase o motivo.
 - En **Patrones → Widgets del teléfono → Metas medibles** puedes activar **Mostrar títulos y progreso fuera de la app** y elegir **Todas las metas** o una selección. Consulta los [ajustes de Android](PATRONES.md).
 - **Mis apartados** conserva el orden que hayas elegido. La **lupa** muestra esos accesos primero. También puedes buscar directamente las herramientas de Patrones.
+
+[Comparativa y mediciones](COMPARATIVA.md) · [Investigación sobre motivación y juego](JUEGO.md)
 
 ### Por qué empezar por hoy y revisar la semana
 
