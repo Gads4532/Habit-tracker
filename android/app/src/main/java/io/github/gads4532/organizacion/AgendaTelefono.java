@@ -36,6 +36,8 @@ public final class AgendaTelefono extends BroadcastReceiver {
     private static final Pattern HORA = Pattern.compile("([01][0-9]|2[0-3]):[0-5][0-9]");
     private static final Pattern FECHA = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private static String ultimaCopia;
+    // Los adaptadores antiguos pueden seguir atendiendo al launcher durante un cambio de sesión.
+    static volatile long revision;
 
     static final class Fila {
         final String titulo, tipo, hora, grupo;
@@ -185,6 +187,7 @@ public final class AgendaTelefono extends BroadcastReceiver {
             }
         }
         editor.apply();
+        revision++;
         ultimaCopia = json;
         WhatsAppRegla.agendaActualizada(c);
         actualizar(c);

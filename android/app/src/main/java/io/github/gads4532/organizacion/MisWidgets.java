@@ -64,7 +64,7 @@ public final class MisWidgets extends AppWidgetProvider {
         List<String> tipos = WidgetsElegidos.leer(c);
         String desconexion = tipos.isEmpty() || AgendaTelefono.hoy(c) == null ? ""
                 : AgendaTelefono.horaDesconexion(c,System.currentTimeMillis());
-        List<RemoteViews> filas = Build.VERSION.SDK_INT >= 31 ? filas(c, tipos) : Collections.emptyList();
+        List<Fila> filas = Build.VERSION.SDK_INT >= 31 ? filas(c, tipos) : Collections.emptyList();
         boolean directo = Build.VERSION.SDK_INT >= 31 && filas.size() <= 80;
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.mw_lista);
@@ -76,8 +76,8 @@ public final class MisWidgets extends AppWidgetProvider {
             v.setPendingIntentTemplate(R.id.mw_lista, plantilla(c));
             if (directo) {
                 RemoteViews.RemoteCollectionItems.Builder lista = new RemoteViews.RemoteCollectionItems.Builder()
-                        .setHasStableIds(false).setViewTypeCount(1);
-                for (int i = 0; i < filas.size(); i++) lista.addItem(i, filas.get(i));
+                        .setHasStableIds(false).setViewTypeCount(2);
+                for (int i = 0; i < filas.size(); i++) lista.addItem(i, filas.get(i).vista(c));
                 v.setRemoteAdapter(R.id.mw_lista, lista.build());
             } else {
                 Intent servicio = new Intent(c, Filas.class).setData(Uri.parse("mis-widgets://inicio/" + id));
@@ -88,17 +88,31 @@ public final class MisWidgets extends AppWidgetProvider {
         if (!directo) manager.notifyAppWidgetViewDataChanged(ids, R.id.mw_lista);
     }
 
-    private static List<RemoteViews> filas(Context c, List<String> tipos) {
+    // El servicio de listas largas construye las vistas según el launcher las solicita.
+    private interface Fila { RemoteViews vista(Context c); }
+
+    private static RemoteViews destino(RemoteViews v,String tipo) {
+        v.setOnClickFillInIntent(R.id.mw_fila, new Intent().putExtra(TIPO, tipo));
+        return v;
+    }
+
+    private static List<Fila> filas(Context c, List<String> tipos) {
         if (tipos.isEmpty() || !WidgetsInicio.visibles(c)) return Collections.emptyList();
         AgendaTelefono.Dia dia = AgendaTelefono.hoy(c);
-        List<RemoteViews> filas = new ArrayList<>();
+        List<Fila> filas = new ArrayList<>();
         for (String tipo : tipos) {
+            if ("medibles".equals(tipo)) {
+                List<MetaWidget> metas = WidgetsElegidos.metas(c);
+                for (MetaWidget meta : metas) filas.add(ctx -> destino(meta.tarjeta(ctx), tipo));
+                if (!metas.isEmpty()) continue;
+            }
             for (String detalle : WidgetsAgenda.tarjetas(c,dia,tipo)) {
-                RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.mw_fila);
-                v.setTextViewText(R.id.mw_titulo, WidgetsAgenda.nombre(tipo));
-                v.setTextViewText(R.id.mw_resumen, detalle);
-                v.setOnClickFillInIntent(R.id.mw_fila, new Intent().putExtra(TIPO, tipo));
-                filas.add(v);
+                filas.add(ctx -> {
+                    RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.mw_fila);
+                    v.setTextViewText(R.id.mw_titulo, WidgetsAgenda.nombre(tipo));
+                    v.setTextViewText(R.id.mw_resumen, detalle);
+                    return destino(v, tipo);
+                });
             }
         }
         return filas;
@@ -107,16 +121,25 @@ public final class MisWidgets extends AppWidgetProvider {
     public static final class Filas extends RemoteViewsService {
         @Override public RemoteViewsFactory onGetViewFactory(Intent intent) {
             return new RemoteViewsFactory() {
-                private List<RemoteViews> vistas = Collections.emptyList();
+                private List<Fila> vistas = Collections.emptyList();
+                private long revision;
                 @Override public void onCreate() { onDataSetChanged(); }
-                @Override public void onDataSetChanged() { vistas = filas(Filas.this, WidgetsElegidos.leer(Filas.this)); }
+                @Override public void onDataSetChanged() {
+                    revision = AgendaTelefono.revision;
+                    vistas = filas(Filas.this, WidgetsElegidos.leer(Filas.this));
+                }
                 @Override public void onDestroy() { vistas = Collections.emptyList(); }
-                @Override public int getCount() { return vistas.size(); }
+                @Override public int getCount() {
+                    // Si se retira el permiso no servir los datos anteriores mientras Android
+                    // procesa notifyAppWidgetViewDataChanged o pasa al adaptador directo.
+                    if (revision != AgendaTelefono.revision) onDataSetChanged();
+                    return vistas.size();
+                }
                 @Override public RemoteViews getViewAt(int i) {
-                    return i < 0 || i >= vistas.size() ? null : vistas.get(i);
+                    return i < 0 || i >= getCount() ? null : vistas.get(i).vista(Filas.this);
                 }
                 @Override public RemoteViews getLoadingView() { return null; }
-                @Override public int getViewTypeCount() { return 1; }
+                @Override public int getViewTypeCount() { return 2; }
                 @Override public long getItemId(int i) { return i; }
                 @Override public boolean hasStableIds() { return false; }
             };

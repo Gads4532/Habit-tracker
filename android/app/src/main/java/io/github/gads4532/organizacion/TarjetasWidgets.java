@@ -24,6 +24,8 @@ final class TarjetasWidgets extends ScrollView {
     private final LinearLayout filas;
     private final int ancho, alturaMax;
     private final boolean editable;
+    private static final int POR_PAGINA = 6;
+    private int paginaMetas;
 
     TarjetasWidgets(Context c,int anchoPx,int maxPx,boolean editar) {
         super(c);
@@ -57,6 +59,10 @@ final class TarjetasWidgets extends ScrollView {
     }
 
     private LinearLayout tarjeta() {
+        return tarjeta(filas);
+    }
+
+    private LinearLayout tarjeta(LinearLayout contenedor) {
         LinearLayout l = new LinearLayout(getContext());
         l.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable g = new GradientDrawable();
@@ -65,8 +71,54 @@ final class TarjetasWidgets extends ScrollView {
         l.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
         lp.bottomMargin = dp(6);
-        filas.addView(l,lp);
+        contenedor.addView(l,lp);
         return l;
+    }
+
+    private void abrir(String tipo) {
+        Context c = getContext();
+        if (!c.getSystemService(KeyguardManager.class).isKeyguardLocked() && WidgetsElegidos.leer(c).contains(tipo))
+            c.startActivity(WidgetsAgenda.destino(c,tipo));
+    }
+
+    // El panel se mide dentro de la ventana flotante. Nunca inflar cientos de tarjetas
+    // a la vez ni agrandar la ventana al cambiar de página.
+    private void metas(LinearLayout grupo, List<MetaWidget> datos) {
+        grupo.removeAllViews();
+        int ultima = (datos.size()-1)/POR_PAGINA;
+        paginaMetas = Math.min(paginaMetas,ultima);
+        int inicio = paginaMetas*POR_PAGINA, fin = Math.min(inicio+POR_PAGINA,datos.size());
+        for (int i = inicio; i < fin; i++) {
+            LinearLayout fila = tarjeta(grupo);
+            fila.setPadding(dp(14),0,dp(14),0);
+            fila.addView(datos.get(i).tarjeta(getContext()).apply(getContext(),fila));
+            fila.setFocusable(true);
+            fila.setOnClickListener(v -> abrir("medibles"));
+        }
+        if (ultima == 0) return;
+        LinearLayout controles = new LinearLayout(getContext());
+        controles.setGravity(Gravity.CENTER_VERTICAL);
+        controles.addView(paso(grupo,datos,-1,paginaMetas>0),dp(48),dp(48));
+        TextView pagina = texto((inicio+1)+"–"+fin+" de "+datos.size(),15,ACENTO);
+        pagina.setGravity(Gravity.CENTER);
+        controles.addView(pagina,new LinearLayout.LayoutParams(0,-2,1));
+        controles.addView(paso(grupo,datos,1,paginaMetas<ultima),dp(48),dp(48));
+        grupo.addView(controles);
+    }
+
+    private TextView paso(LinearLayout grupo,List<MetaWidget> datos,int paso,boolean habilitado) {
+        TextView b = texto(paso<0 ? "‹" : "›",26,ACENTO);
+        b.setGravity(Gravity.CENTER);
+        b.setContentDescription(paso<0 ? "Metas anteriores" : "Metas siguientes");
+        b.setFocusable(true);
+        b.setEnabled(habilitado);
+        if (!habilitado) b.setAlpha(0.35f);
+        else b.setOnClickListener(v -> {
+            paginaMetas += paso;
+            metas(grupo,datos);
+            grupo.post(() -> scrollTo(0,grupo.getTop()));
+        });
+        return b;
     }
 
     void actualizar() {
@@ -77,6 +129,16 @@ final class TarjetasWidgets extends ScrollView {
         List<String> tipos = WidgetsElegidos.leer(c);
         AgendaTelefono.Dia dia = AgendaTelefono.hoy(c);
         for (String tipo : tipos) {
+            if ("medibles".equals(tipo)) {
+                List<MetaWidget> metas = WidgetsElegidos.metas(c);
+                if (!metas.isEmpty()) {
+                    LinearLayout grupo = new LinearLayout(c);
+                    grupo.setOrientation(LinearLayout.VERTICAL);
+                    filas.addView(grupo,-1,-2);
+                    metas(grupo,metas);
+                    continue;
+                }
+            }
             LinearLayout fila = tarjeta();
             fila.setPadding(dp(14),dp(10),dp(14),dp(10));
             TextView titulo = texto(WidgetsAgenda.nombre(tipo),14,ACENTO);
@@ -90,10 +152,7 @@ final class TarjetasWidgets extends ScrollView {
                 fila.addView(detalle);
             }
             fila.setFocusable(true);
-            fila.setOnClickListener(v -> {
-                if (!c.getSystemService(KeyguardManager.class).isKeyguardLocked() && WidgetsElegidos.leer(c).contains(tipo))
-                    c.startActivity(WidgetsAgenda.destino(c,tipo));
-            });
+            fila.setOnClickListener(v -> abrir(tipo));
         }
         for (int id : WidgetsExternos.ids(c)) externo(id);
         if (editable && filas.getChildCount() == 0) {

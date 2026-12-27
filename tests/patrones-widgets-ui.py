@@ -102,6 +102,88 @@ def seleccionar(p):
     widgets['comprobar_ancho'](p)
 
 
+def metas_android(p):
+    # La APK anterior solo sabe representar tres metas numeradas.
+    permiso = p.locator('#mw-pt-titulos')
+    todas = p.locator('#mw-pt-incluir-todas')
+    expect(permiso).to_have_count(0)
+    antes = verificar_resumen(p)
+    p.evaluate("""() => {
+        OrgAndroid.widgetsMetas=()=>true;
+        const reales=prDatosMetas;
+        window.muestra=[
+            {id:'smart:secreta',titulo:'Objetivo especial',porque:'Motivo muy privado',pct:28.6,detalle:'2 de 7 etapas',tipo:'SMART'},
+            {id:'profunda:proxima',titulo:'Ensayo futuro',porque:'Mi razón',pct:null,detalle:'Sin etapas',futura:true},
+            {id:'otra:extensa',titulo:'Título largo '+ '🙂'.repeat(170),detalle:'prueba'.repeat(14),pct:150,pausada:true},
+        ];
+        window.prDatosMetas=()=>[...reales(),...muestra];
+        opEstadoInicio();
+    }""")
+    expect(permiso).to_be_visible()
+    expect(permiso).not_to_be_checked()
+    assert verificar_resumen(p) == antes
+    assert 'metas' not in p.evaluate("PT.telefono(['medibles'],today())")
+    permiso.check()
+    expect(todas).not_to_be_checked()
+    assert 'metas' not in p.evaluate('leerAgenda().patrones')
+    casillas = p.locator('[data-mw-meta-titulo]')
+    ids = casillas.evaluate_all('L=>L.map(x=>x.value)')
+    assert all(t in ids for t in ('patron:objetivo-1','smart:secreta','profunda:proxima','otra:extensa')), ids
+    p.locator('#mw-pt-buscar').fill('especial')
+    expect(p.locator('[data-mw-meta-titulo]:visible')).to_have_count(1)
+    casillas.nth(ids.index('smart:secreta')).check()
+    assert p.evaluate("leerAgenda().patrones.metas") == [
+        {'titulo':'Objetivo especial','pct':29,'detalle':'2 de 7 etapas'}
+    ]
+    assert 'Proyecto confidencial' not in p.evaluate("sessionStorage.agenda")
+    p.locator('#mw-pt-buscar').fill('')
+    for n in range(1,5):
+        casillas.nth(ids.index('patron:objetivo-'+str(n))).check()
+    assert len(p.evaluate('leerAgenda().patrones.metas')) == 5
+    assert any('Fase ' in m['detalle'] for m in p.evaluate('leerAgenda().patrones.metas'))
+    assert p.evaluate("!('metas' in PT.telefono(['anual'],today()))")
+    tipo(p, 'medibles').tap()
+    assert 'metas' not in p.evaluate('leerAgenda().patrones')
+    tipo(p, 'medibles').tap()
+    expect(permiso).to_be_checked()
+    assert len(p.evaluate('leerAgenda().patrones.metas')) == 5
+    todas.check()
+    expect(p.locator('[data-mw-meta-titulo]:checked')).to_have_count(len(ids))
+    metas = p.evaluate('leerAgenda().patrones.metas')
+    assert len(metas) == len(ids), metas
+    assert all(set(m) == {'titulo','pct','detalle'} for m in metas)
+    assert all(m['pct'] is None or 0 <= m['pct'] <= 100 for m in metas)
+    larga = next(x for x in metas if x['titulo'].startswith('Título largo'))
+    assert len(larga['titulo'].encode('utf-16le')) <= 320 and len(larga['detalle']) == 80
+    assert next(x for x in metas if x['titulo']=='Ensayo futuro')['pct'] is None
+    assert all(t not in str(metas) for t in ('smart:', 'Mi razón', 'privado','objetivo-','Apunte confidencial'))
+    p.evaluate("muestra.push({id:'extra:5',titulo:'Se agregó después',pct:5,detalle:'1 de 20'})")
+    assert len(p.evaluate("PT.telefono(['medibles'],today()).metas")) == len(ids)+1
+    assert 'metas' not in p.evaluate("PT.telefono(['medibles'],'2026-12-30')")
+    p.evaluate("OrgAndroid.widgetsMetas=()=>false")
+    assert 'metas' not in p.evaluate("PT.telefono(['medibles'],today())")
+    p.evaluate("OrgAndroid.widgetsMetas=()=>true;opEstadoInicio()")
+    expect(todas).to_be_checked()
+    p.locator('[data-mw-meta-titulo][value="extra:5"]').uncheck()
+    expect(todas).not_to_be_checked()
+    assert 'Se agregó después' not in p.evaluate("sessionStorage.agenda")
+    p.evaluate("muestra.push({id:'extra:6',titulo:'Otra meta posterior'})")
+    assert len(p.evaluate("PT.telefono(['medibles'],today()).metas")) == len(ids)
+    widgets['comprobar_ancho'](p)
+    assert p.evaluate("PT.metasEnInicio()")
+    p.locator('#at-cerrar').tap()
+    assert p.evaluate("opAbrirPatrones('metas')")
+    expect(p.locator('#pr-progreso')).to_be_visible()
+    p.evaluate('opAbrirMisWidgets()')
+    permiso.uncheck()
+    assert not p.evaluate('PT.metasEnInicio()')
+    expect(todas).to_have_count(0)
+    assert verificar_resumen(p) == antes
+    expect(p.locator('[data-mw-meta]:checked')).to_have_count(2)
+    assert not p.evaluate('JSON.parse(localStorage.getItem(claveCuenta("pt-widgets"))).listaMetas.length')
+    p.evaluate("delete OrgAndroid.widgetsMetas;opEstadoInicio()")
+
+
 def accesos(p):
     menu = p.locator('#mw-accesos summary')
     expect(menu).to_contain_text('minimalist phone')
@@ -199,6 +281,7 @@ if __name__ == '__main__':
             conectar(pagina)
             preparar(pagina)
             seleccionar(pagina)
+            metas_android(pagina)
             accesos(pagina)
             recargar(pagina)
             abrir_destinos(pagina)

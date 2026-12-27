@@ -766,6 +766,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean widgetsMetas() {
+            return enLaApp;
+        }
+
+        @JavascriptInterface
         public String inicioTelefono() {
             return enLaApp ? InicioTelefono.estado(getApplicationContext()) : "{}";
         }
