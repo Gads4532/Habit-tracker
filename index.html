@@ -2061,7 +2061,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.72.0';
+const APP_VERSION = '2.72.1';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -7113,6 +7113,8 @@ function mpNorm(x) {
       fases.push({id:id(f.id), t:txt(f.t) || 'Fase ' + (fases.length + 1), n:Math.min(365,Math.max(1,Math.trunc(+f.n) || 1)), refs,
         resultado:txt(f.resultado,160), motivo:txt(f.motivo,140), fecha:mpFechaValida(f.fecha) ? f.fecha : '',
         ...(mpFechaValida(f.desde) ? {desde:f.desde} : {}),
+        ...(Number.isInteger(f.maxSemanal) && f.maxSemanal>=1 && f.maxSemanal<=7?{maxSemanal:f.maxSemanal}:{}),
+        ...(Array.isArray(f.diasDeCuenta)?{diasDeCuenta:f.diasDeCuenta.filter(k=>Number.isInteger(k) && k>=0 && k<=6)}:{}),
         soloCompletos:f.soloCompletos === true});
     }
     if (!fases.length) continue;
@@ -7143,9 +7145,10 @@ function mpCalcular(m, log, hoy) {
     const desde = mpInicioFase(inicio, f);
     const avances = f.refs.map(ref => {
       const marcas = log?.[ref] || {};
-      const fechas = desde ? Object.keys(marcas).filter(d => d >= desde && d <= hoy &&
+      const disponibles = desde ? Object.keys(marcas).filter(d => d >= desde && d <= hoy &&
         (marcas[d] === 'full' || (!f.soloCompletos && marcas[d] === 'min')) && mpFechaValida(d) &&
         !m.pausas.some(p => d >= p.de && (!p.a || d <= p.a))).sort() : [];
+      const fechas=mtFiltrarPracticas(disponibles,f);
       return {ref, hechas:Math.min(f.n, fechas.length), hasta:fechas[f.n-1] || '', ultima:fechas.at(-1) || ''};
     });
     const hasta = avances.every(x => x.hasta) ? avances.map(x => x.hasta).sort().at(-1) : '';
@@ -7184,7 +7187,62 @@ function mtHabCantidad(m, log, hasta) {
   }
   return total;
 }
+
+// El plan describe el uso de cada hábito por etapa. Se conserva un solo vínculo por hábito.
+// Antes de combinar perfiles se lee exclusivamente el estado que se está normalizando.
+function mtPlanAccion(s,m) {
+  const areas=s?.patrones?.['prioridad:plan']?.v?.areas;
+  if(!m?.proposito || !Array.isArray(areas))return null;
+  return areas.find(a=>a?.pp===m.proposito.area)?.acciones?.[m.id] || null;
+}
+// Las semanas son de lunes a domingo, incluso cuando la meta empieza a mitad de semana.
+function mtSemanaClave(d){
+  return Math.floor((Date.parse(d+'T00:00:00Z')+259200000)/604800000);
+}
+function mtFiltrarPracticas(fechas,regla){
+  const conteo=new Map(), tope=regla.maxSemanal;
+  const dias=Array.isArray(regla.diasDeCuenta)?regla.diasDeCuenta:null;
+  if(!dias && !tope)return fechas;
+  return fechas.filter(d=>{
+    if(dias && !dias.includes((new Date(d+'T00:00:00Z').getUTCDay()+6)%7))return false;
+    const k=mtSemanaClave(d), n=conteo.get(k)||0;
+    if(tope && n>=tope)return false;
+    conteo.set(k,n+1);
+    return true;
+  });
+}
+function mtCuentaDiaria(s,m,limite) {
+  if(!m || m.modo!=='numero' || m.plazo || m.avances?.length || m.base)return null;
+  const cfg=mtPlanAccion(s,m), ref=cfg?.contarDiario;
+  if(cfg?.contarEtapas){
+    const fechas=m.etapas.filter(e=>e.hecho && cfg.porEtapa?.[e.id]?.punto).map(e=>e.hechoEn||limite).sort();
+    return {n:fechas.length,fechas};
+  }
+  if(typeof ref!=='string' || !m.vinc?.some(v=>v.tipo==='habito' && v.ref===ref))return null;
+  const fin=m.fecha && m.fecha<limite ? m.fecha : limite;
+  const todas=Object.keys(s.log?.[ref]||{}).filter(d=>d>=m.inicio && d<=fin && /^\d{4}-\d\d-\d\d$/.test(d) && s.log[ref][d]==='full').sort();
+  const fechas=mtFiltrarPracticas(todas,cfg);
+  const semana=cfg.maxSemanal && limite>=m.inicio && limite<=fin
+    ? fechas.filter(d=>mtSemanaClave(d)===mtSemanaClave(limite)).length+' / '+cfg.maxSemanal+' esta semana' : '';
+  return {ref,n:fechas.length,fechas,semana};
+}
+function mtAplicarCuenta(s,m,hoy) {
+  const c=mtCuentaDiaria(s,m,hoy);
+  if(!c || m.archivada)return;
+  const datos=mtPlanAccion(s,m);
+  for(const e of m.etapas){
+    const n=datos.porEtapa?.[e.id]?.umbral;
+    if(!Number.isInteger(n) || n<1)continue;
+    e.hecho=c.n>=n;
+    e.hechoEn=c.fechas[n-1] || '';
+  }
+  if(m.manual)return;
+  m.hecho=c.n>=m.meta;
+  m.hechoEn=m.hecho?c.fechas[Math.ceil(m.meta)-1] || hoy:'';
+}
 function mtHabEstado(s) {
+  const corte=mpFecha(new Date());
+  for(const meta of s.enfoque?.metas || [])if(meta.modo==='numero')mtAplicarCuenta(s,meta,corte);
   const metas = s.enfoque?.metas?.filter(m => mtHabPlazo(m.plazo));
   if (!metas?.length) return;
   const ids = new Set(s.habits.filter(h => !h.rutina).map(h => h.id)), d = new Date();
@@ -10969,6 +11027,17 @@ ov.innerHTML = `<style>${ENFOQUE_CSS}
 #sheet .pr-practica .pa-nombre{flex:1;text-align:left;overflow-wrap:anywhere}
 #sheet .pr-practica .pa-ayuda{color:var(--muted);font-size:.92rem;margin:5px 0 9px}
 #sheet .pr-practica .pa-reservar{padding:10px 14px;width:100%;text-align:left;background:var(--soft);border-radius:14px;min-height:48px}
+
+#sheet .pf-paso{display:grid;gap:4px;padding:8px 10px;margin-top:7px;border-radius:10px;background:var(--soft);font-size:.87rem;line-height:1.38;color:var(--text);text-align:left;overflow-wrap:anywhere;white-space:normal}
+#sheet .pf-paso[aria-current]{box-shadow:inset 3px 0 var(--green)}
+#sheet .pf-paso[aria-current] strong{color:var(--green)}
+#sheet .pf-paso strong{font-size:.8rem}
+#sheet .pf-hab{display:block;color:var(--muted);font-size:.82rem}
+#sheet .pf-hab b{color:var(--text);font-weight:550}
+#sheet .pf-num{display:grid;gap:4px;background:var(--soft);color:var(--text);padding:11px 13px;border-radius:12px;margin:6px 0;overflow-wrap:anywhere}
+#sheet .pf-num b{font-size:1.14rem}
+#sheet .pf-num small{font-size:.86rem;line-height:1.38}
+#sheet .pa-check[disabled],#sheet [data-mt-et-ok][disabled]{opacity:.85}
 #sheet .pr-practica .pa-check{text-align:center}
 #sheet .pr-practica .pa-fila .link{color:var(--green);font-size:.91rem;text-decoration:none}
 #sheet .pr-practica .pa-fila h3{letter-spacing:0;text-transform:none;color:var(--text);font-weight:620}
@@ -22085,7 +22154,10 @@ function agMetas(items, dia = today()) {
     if (obj) pares.push(['objetivo',obj]);
     for (const [tipo,ref] of pares) if (ref) for (const m of mtDe(tipo,ref)) {
       const v = m.vinc.find(v => v.tipo === tipo && v.ref === ref);
-      const etapa = v?.etapa && m.etapas?.find(e => e.id === v.etapa);
+      const trazada=tipo==='habito' && mtPlanAccion(HT(),m)?.porEtapa;
+      if(trazada && (m.inicio>dia || (m.fecha && m.fecha<dia) || m.hecho))continue;
+      const etapa = v?.etapa ? m.etapas?.find(e => e.id === v.etapa) : trazada && mtHabitoEnEtapa(m,ref);
+      if(trazada && !etapa && Object.values(trazada).some(x=>x?.habitos?.includes(ref)))continue;
       vinculos.set('m:'+m.id,{attr:'data-ag-meta',id:m.id,nombre:'Meta · '+m.t,
         detalle:etapa ? 'Etapa · '+etapa.t : m.hecho ? 'Completada' : ''});
     }
@@ -42787,7 +42859,49 @@ function mtHabGuardar({ id, t, plazo, habitos, meta }) {
   guardar(); mtPintar(); return m;
 }
 window.mtHabitos = { guardar: mtHabGuardar, progreso: mtHabProgreso };
-function mtActual(m) { if (m.plazo) return mtHabProgreso(m).v; return Math.max(0, +((+m.base || 0) + (m.avances || []).reduce((s, a) => s + (+a.n || 0), 0)).toFixed(2)); }
+
+// El texto de frecuencia procede del hábito vigente. No se crean copias para cada etapa.
+function mtPracticaDe(m,e){
+  if(!e)return null;
+  const p=mtPlanAccion(HT(),m)?.porEtapa?.[e.id];
+  if(!Array.isArray(p?.habitos))return null;
+  const ids=new Set(p.habitos);
+  const habitos=m.vinc.filter(v=>v.tipo==='habito' && (v.etapa?v.etapa===e.id:ids.has(v.ref)))
+    .map(v=>mpHabito(v.ref)).filter(h=>h && !h.rutina && !h.archivado);
+  return {habitos,dia:p.dia,puntual:p.puntual,accion:typeof p.accion==='string'?p.accion:'',umbral:p.umbral};
+}
+function mtHabitoEnEtapa(m,ref){
+  const actual=mtEtapaAhora(m);
+  return mtPracticaDe(m,actual)?.habitos.some(h=>h.id===ref)?actual:null;
+}
+function mtPasoHTML(m,e,i){
+  const p=mtPracticaDe(m,e);
+  if(!p)return '';
+  const activa=!m.hecho && !e.hecho && mtEtapaAhora(m)?.id===e.id;
+  const filas=p.habitos.map(h=>{
+    const inicio=h.creado>today() && h.creado>m.inicio?' · Desde '+mtFechaCorta(h.creado):'';
+    const nombreDia=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][p.dia];
+    const dias=p.puntual && h.diasPuntuales?.[p.puntual]?mtFechaCorta(p.puntual):
+      nombreDia && hbDiasActivos(h).includes(p.dia)?nombreDia:h.intervalo?.n>1?'Cada '+h.intervalo.n+' días · '+agDiasTexto(h):agDiasTexto(h);
+    return '<span class="pf-hab">'+esc(h.nombre)+' <b>· '+esc(dias+inicio)+'</b></span>';
+  });
+  const texto=p.accion?'<span class="pf-accion">'+esc(p.accion)+'</span>':'';
+  return '<span class="pf-paso" data-pf-etapa="'+esc(e.id)+'"'+(activa?' aria-current="step"':'')+'><strong>Etapa '+(i+1)+' de '+m.etapas.length+
+    (e.hecho?' · Hecha':activa?(m.inicio>today()?' · Próxima':' · Actual'):'')+'</strong>'+texto+
+    (filas.join('')||'<span>Vincula un hábito a esta etapa.</span>')+'</span>';
+}
+function mtPasoContado(m,e){
+  return !!(mtPlanAccion(HT(),m)?.porEtapa?.[e.id]?.umbral && mtCuentaDiaria(HT(),m,today()));
+}
+function mtInfoNumero(m){
+  if(m.modo!=='numero')return '';
+  const c=mtCuentaDiaria(HT(),m,today());
+  const texto=mtPlanAccion(HT(),m)?.registro;
+  if(!c && !texto)return '';
+  const real=mtActual(m),n=mtNum(real)+' / '+mtNum(m.meta)+' '+m.unidad;
+  return '<div class="pf-num" data-pf-num><b>'+esc(n)+(c?.semana?' · '+esc(c.semana):'')+'</b><small>'+esc(texto || 'Una marca completa por día. El mínimo no suma.')+'</small></div>';
+}
+function mtActual(m) { const c=mtCuentaDiaria(HT(),m,today()); if(c)return c.n; if (m.plazo) return mtHabProgreso(m).v; return Math.max(0, +((+m.base || 0) + (m.avances || []).reduce((s, a) => s + (+a.n || 0), 0)).toFixed(2)); }
 function mtEtapas(m) { return [...(m.etapas || [])].sort((a, b) => (a.fecha || '9') < (b.fecha || '9') ? -1 : (a.fecha || '9') > (b.fecha || '9') ? 1 : (a.orden || 0) - (b.orden || 0)); }
 function mtEtapaAhora(m) { return mtEtapas(m).find(e => !e.hecho) || null; }
 function mtEtapaNum(m, id) { return mtEtapas(m).findIndex(e => e.id === id) + 1; }
@@ -42902,6 +43016,7 @@ function mtRevisar(m) {
   else if (!ok && m.hecho && !m.manual) mtReabrir(m);
 }
 function mtAvance(m, n, nota = '') {
+  if(mtCuentaDiaria(HT(),m,today())){toast('El avance se registra al completar el hábito.');return;}
   n = Math.round((+n || 0) * 100) / 100; if (!n || !m) return;
   if (m.avances.length >= 2000) { toast('Esta meta ya tiene 2000 avances anotados: suma los siguientes en uno más grande.'); return; }
   const yaCumplida = m.hecho;
@@ -42916,6 +43031,7 @@ function mtAvanceQuitar(m, aid) {
   mtRevisar(m); guardar(); mtPintar();
 }
 function mtEtapaMarcar(m, e, hecho) {
+  if(mtPasoContado(m,e)){toast('Esta etapa se calcula con tus prácticas completas.');return;}
   if (!m || !e || !!e.hecho === !!hecho) return;
   e.hecho = !!hecho; e.hechoEn = hecho ? today() : ''; e.cambiado = m.cambiado = Date.now();
   if (hecho) { buzz(30); xpGanar(MT_XP.etapa, `Etapa cumplida: ${e.t}`, 'me:' + e.id, { cat: m.cat, unica: true }); }
@@ -43838,7 +43954,7 @@ function prSimbolo(numero, nombre, indice) {
   function practica(mapa,plan,n,g,atras,id){
     const perfil=uidLocal;
     const metas=g.metas.slice().sort((a,b)=>(a.fecha || '9').localeCompare(b.fecha || '9'));
-    const m=metas.find(x=>x.id===id) || metas.find(x=>x.fase===n && !x.hecha && !x.archivada) ||
+    const m=metas.find(x=>x.id===id) || metas.find(x=>x.id==='smart:'+g.config.principal && !x.hecha && !x.archivada && (!n || !x.fase || n===x.fase)) || metas.find(x=>x.fase===n && !x.hecha && !x.archivada) ||
       metas.find(x=>!x.hecha && !x.archivada) || metas[0];
     const obj=m && mtGet(prOrigen(m)[1]);
     if(!obj)return desglose(mapa,plan,n,g,atras,true);
@@ -43870,14 +43986,15 @@ function prSimbolo(numero, nombre, indice) {
       <div class="pr-tit"><h2>${esc(g.nombre)}</h2>${cierre}</div>
       <select aria-label="Meta del área" data-pa-meta>${metas.map(x=>`<option value="${esc(x.id)}" ${m===x?'selected':''}>${esc([rama(x),x.fase?'Fase '+x.fase:'Meta',fecha(x.fecha)].filter(Boolean).join(' · '))}</option>`).join('')}</select>
       <button type="button" class="pr-dato-fila" data-pa-ficha><span>${esc(m.titulo)}${m.inicio>today()?`<small>Desde el ${fecha(m.inicio)}</small>`:''}</span><b>${valor(m)} ›</b></button>
+      ${mtInfoNumero(obj)}
       <button type="button" class="link" data-pa-aprender>Practicar esta meta ›</button>
       <section data-pa-tipo="habito"><div class="pa-fila"><h3>Hábitos</h3><button type="button" class="link" data-pa-habitos>+ Vincular</button></div>
         ${datos.senal?`<p class="pa-ayuda">${esc(datos.senal)}</p>`:''}
         ${phFilas(habitos)}</section>
-      <section data-pa-tipo="tarea"><div class="pa-fila"><h3>Tareas</h3><button type="button" class="link" data-pa-tarea>+ Tarea</button></div>
+      <section data-pa-tipo="tarea"><div class="pa-fila"><h3>${datos.porEtapa?'Hábitos por etapa':'Tareas'}</h3><button type="button" class="link" data-pa-tarea>+ Tarea</button></div>
         ${etapas.map(({e},i)=>`<div class="pa-fila" data-pa-paso>
-          <button type="button" class="pa-check" role="checkbox" aria-label="${esc(e.t)}" aria-checked="${!!e.hecho}" data-pa-marcar="${i}">${e.hecho?'✓':'○'}</button>
-          <button type="button" class="pa-nombre" data-pa-editar="${i}">${esc(e.t)}${e.fecha?`<small class="pa-ayuda"> · ${fecha(e.fecha)}</small>`:''}</button></div>`).join('')}
+          <button type="button" class="pa-check" role="checkbox" aria-label="${esc(e.t)}" aria-checked="${!!e.hecho}" data-pa-marcar="${i}" ${mtPasoContado(obj,e)?'disabled':''}>${e.hecho?'✓':'○'}</button>
+          <button type="button" class="pa-nombre" data-pa-editar="${i}">${esc(e.t)}${e.fecha?`<small class="pa-ayuda"> · ${fecha(e.fecha)}</small>`:''}${mtPasoHTML(obj,e,i)}</button></div>`).join('')}
         ${filas(false)}</section>
       <section data-pa-tipo="evento"><div class="pa-fila"><h3>Eventos</h3><button type="button" class="link" data-pa-vincular>+ Vincular</button></div>
         ${filas(true)}
@@ -45385,10 +45502,11 @@ function hbEnlacesDe(ref,d) {
       .map(m=>({m,atributo:'data-hb-medible',fecha:m.fin}))];
   for(const {m,atributo,fecha} of otros){
     const estado=m.hecho?'Completada':m.inicio>d?'Por empezar':fecha && fecha<d?'Plazo cumplido':'';
-    const etapa=m.vinc.find(v=>v.tipo==='habito' && v.ref===ref)?.etapa;
-    const i=etapa?m.etapas?.findIndex(e=>e.id===etapa):-1;
+    const etapa=m.vinc.find(v=>v.tipo==='habito' && v.ref===ref)?.etapa || (m.proposito && mtHabitoEnEtapa(m,ref)?.id);
+    const pasos=etapa?mtEtapas(m):[];
+    const i=pasos.findIndex(e=>e.id===etapa);
     practicas.push({id:m.id,atributo,titulo:m.t,estado,fecha,
-      fase:i>=0?'Etapa '+(i+1)+'/'+m.etapas.length:'',detalle:i>=0?m.etapas[i].t:'',
+      fase:i>=0?'Etapa '+(i+1)+'/'+m.etapas.length:'',detalle:i>=0?pasos[i].t:'',
       orden:!estado?2:estado==='Por empezar'?3:5});
   }
   return practicas;
@@ -46199,9 +46317,9 @@ function mtFicha(id) {
   if (esMedalla(m)) return medallaFicha(m);
   if (m.plazo) { mtHabForm(m); return; }
   const P = mtProgreso(m), E = mtEtapas(m), ahora = mtEtapaAhora(m), sem = mtSemana(m), desde = mtSemanaDesde(), lunes = xmLunes(), rev = m.revisiones.find(r => r.sem === lunes);
-  const ritmo = mtRitmo(m), sugerir = !m.hecho && m.modo === 'numero' && m.etapas.length && m.etapas.every(e => e.hecho);
+  const ritmo = mtRitmo(m), sugerir = !m.hecho && m.modo === 'numero' && !mtCuentaDiaria(HT(),m,today()) && m.etapas.length && m.etapas.every(e => e.hecho);
   const filaEt = (e, i) => { const n = m.vinc.filter(v => v.etapa === e.id).length, pasada = !e.hecho && e.fecha && e.fecha < today();
-    return `<div class="row mt-et${e.hecho ? ' ok' : ''}${e === ahora ? ' mt-ya' : ''}"><span class="mt-n">${i + 1}</span><button class="t" data-mt-et="${esc(e.id)}"><div>${esc(e.t || 'Etapa sin nombre')}</div><small>${esc([e.hecho ? `Cumplida el ${mtFechaCorta(e.hechoEn)}` : e.fecha ? (pasada ? `Era para el ${mtFechaCorta(e.fecha)} · toca para moverla` : `Para el ${mtFechaCorta(e.fecha)}`) : 'Sin fecha', e === ahora && !m.hecho ? 'ahora' : '', e.senal ? `Hecha cuando: ${e.senal}` : '', n ? mtPl(n, 'cosa vinculada', 'cosas vinculadas') : ''].filter(Boolean).join(' · '))}</small></button><button class="box" data-mt-et-ok="${esc(e.id)}" aria-label="${e.hecho ? 'Desmarcar' : 'Marcar cumplida'}: ${esc(e.t)}" style="${e.hecho ? 'background:var(--green);border-color:var(--green)' : ''}"></button></div>`; };
+    return `<div class="row mt-et${e.hecho ? ' ok' : ''}${e === ahora ? ' mt-ya' : ''}"><span class="mt-n">${i + 1}</span><button class="t" data-mt-et="${esc(e.id)}"><div>${esc(e.t || 'Etapa sin nombre')}</div><small>${esc([e.hecho ? `Cumplida el ${mtFechaCorta(e.hechoEn)}` : e.fecha ? (pasada ? `Era para el ${mtFechaCorta(e.fecha)} · toca para moverla` : `Para el ${mtFechaCorta(e.fecha)}`) : 'Sin fecha', e === ahora && !m.hecho ? 'ahora' : '', e.senal ? `Hecha cuando: ${e.senal}` : '', n ? mtPl(n, 'cosa vinculada', 'cosas vinculadas') : ''].filter(Boolean).join(' · '))}</small>${mtPasoHTML(m,e,i)}</button><button class="box" data-mt-et-ok="${esc(e.id)}" ${mtPasoContado(m,e)?'disabled':''} aria-label="${e.hecho ? 'Desmarcar' : 'Marcar cumplida'}: ${esc(e.t)}" style="${e.hecho ? 'background:var(--green);border-color:var(--green)' : ''}"></button></div>`; };
   const filaV = v => { const f = mtFuente(v), n = mtActividad(v, desde, today()), et = v.etapa ? mtEtapaNum(m, v.etapa) : 0;
     const tipo = ['tarea','habito','ini','plan','bt'].includes(v.tipo) ? agCategoriaTexto(v) : MT_TIPO[v.tipo];
     return `<div class="row mt-v"><button class="t" data-mt-v="${esc(v.id)}"><span class="mp-origen">${esc(tipo)}</span><div>${esc(f.t)}</div><small>${esc([f.existe ? f.sub : 'ya no está en la app', n ? `${n} esta semana` : '', et ? `etapa ${et}` : ''].filter(Boolean).join(' · '))}</small></button><button class="mt-x" data-mt-vx="${esc(v.id)}" aria-label="Quitar el vínculo con ${esc(f.t)}">×</button></div>`; };
@@ -46209,6 +46327,7 @@ function mtFicha(id) {
   const orden = Object.keys(MT_TIPO), V = m.vinc.filter(v=>v.tipo!=='habito' || !habitos.has(v.ref)).sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo));
   showSheet(`<p class="paso">Meta · ${esc(mtCatN(m.cat))} · ${esc(mtQueda(m))}</p><h2>${esc(m.t)}</h2>
     <div class="meter"><span>${esc(P.etiqueta)}</span><b class="${m.hecho ? 'green' : ''}">${esc(P.txt)} · ${P.pct} %</b></div><div class="meter-bar"><i style="width:${P.pct}%"></i></div>
+    ${mtInfoNumero(m)}
     <button type="button" class="link" id="mt-ap">Practicar esta meta ›</button>
     ${phSeccion(habitos)}
     ${m.proposito ? `<div class="pp"><button type="button" id="mt-f-proposito" class="link">‹ Propósito · ${esc(ppVinculo(m.proposito))} · ${ppXP(m)} XP</button></div>` : ''}
@@ -46224,9 +46343,9 @@ function mtFicha(id) {
     ${V.length ? `<p class="meta">${sem ? `Esta semana: ${mtPl(sem, 'acción', 'acciones')} por esta meta.` : 'Sin acciones esta semana todavía.'}</p><div class="rows">${V.map(filaV).join('')}</div>` : ''}
     <div class="actions stack" style="margin-top:10px"><button class="outline" id="mt-f-vinc">Vincular lo que ya tienes</button><button class="link" id="mt-f-nuevo">Crear algo nuevo para esta meta</button></div>
     ${m.hecho ? '' : `<h3 class="mt-sec">Revisión de la semana</h3>${rev ? `<p class="meta green">Revisada el ${esc(fechaLarga(rev.d))}.${rev.paso ? ` Siguiente paso: ${esc(rev.paso)}.` : ''}</p>${rev.nota ? `<p class="meta" style="white-space:pre-line">${esc(rev.nota)}</p>` : ''}<p class="more" style="padding-top:0"><button class="link" id="mt-f-rev">Volver a revisarla</button></p>` : `<p class="meta">Dos minutos: qué se movió, qué aprendiste y el siguiente paso, con fecha.</p><p style="margin:6px 0 0"><button class="outline" id="mt-f-rev">Revisar la semana · 2 min</button></p>`}`}
-    ${!m.hecho && m.modo === 'numero' ? `<div class="field" style="margin-top:18px"><label>Registrar avance (${esc(m.metrica || m.unidad)})</label><div class="mt-av"><button class="chip" id="mt-f-1">+1 ${esc(m.unidad)}</button><input id="mt-f-n" type="number" inputmode="decimal" step="any" placeholder="Cantidad" style="max-width:110px"><input id="mt-f-nota" maxlength="80" placeholder="Nota (opcional)" style="flex:1;min-width:120px"><button class="link" id="mt-f-add">Sumar</button></div></div>` : ''}
+    ${!m.hecho && m.modo === 'numero' && !mtCuentaDiaria(HT(),m,today()) ? `<div class="field" style="margin-top:18px"><label>Registrar avance (${esc(m.metrica || m.unidad)})</label><div class="mt-av"><button class="chip" id="mt-f-1">+1 ${esc(m.unidad)}</button><input id="mt-f-n" type="number" inputmode="decimal" step="any" placeholder="Cantidad" style="max-width:110px"><input id="mt-f-nota" maxlength="80" placeholder="Nota (opcional)" style="flex:1;min-width:120px"><button class="link" id="mt-f-add">Sumar</button></div></div>` : ''}
     ${m.avances.length ? `<p class="meta" style="margin-top:12px">Últimos avances</p><div class="mt-rec">${m.avances.slice(-6).reverse().map(a => `<span>${esc(mtFechaCorta(a.d))} ${a.n > 0 ? '+' : ''}${esc(mtNum(a.n))}${a.nota ? ' ' + esc(a.nota) : ''}<button class="link" data-mt-avx="${esc(a.id)}" aria-label="Quitar este avance">×</button></span>`).join('')}</div>` : ''}
-    <div class="actions">${m.hecho ? (m.manual || !mtOk(m) ? '<button class="link" id="mt-f-reabrir">Reabrir</button>' : '') : '<button class="link" id="mt-f-ya2">Darla por cumplida</button>'}<button class="link" id="mt-f-edit">Editar</button><button class="primary" id="mt-f-x">Cerrar</button></div>`);
+    <div class="actions">${m.hecho ? (m.manual || !mtOk(m) ? '<button class="link" id="mt-f-reabrir">Reabrir</button>' : '') : mtCuentaDiaria(HT(),m,today()) ? '' : '<button class="link" id="mt-f-ya2">Darla por cumplida</button>'}<button class="link" id="mt-f-edit">Editar</button><button class="primary" id="mt-f-x">Cerrar</button></div>`);
   const body = $('#sheet-body'), otra = () => mtFicha(m.id);
   body.querySelectorAll('[data-mt-et-ok]').forEach(b => b.onclick = () => { const e = m.etapas.find(x => x.id === b.dataset.mtEtOk); if (e) mtEtapaMarcar(m, e, !e.hecho); otra(); });
   body.querySelectorAll('[data-mt-et]').forEach(b => b.onclick = () => mtEtapaSheet(m.id, b.dataset.mtEt));
@@ -46261,9 +46380,10 @@ function mtEtapaSheet(mid, eid) {
     <div class="field"><label>Qué vas a lograr en esta etapa (verbo + qué)</label><input id="mt-e-t" maxlength="100" value="${esc(e ? e.t : '')}" placeholder="Correr 10 km sin parar · Terminar el nivel B1"></div>
     <div class="field"><label>Para cuándo</label><input id="mt-e-f" type="date" value="${esc(e ? e.fecha : fDef)}"></div>
     <div class="field"><label>Cómo sabrás que está hecha (opcional)</label><input id="mt-e-s" maxlength="100" value="${esc(e ? e.senal : '')}" placeholder="Tengo el certificado · lo registré en la app"></div>
+    ${e?mtPasoHTML(m,e,n-1):''}
     ${e && V.length ? `<p class="meta">Vinculado a esta etapa: ${V.map(v => esc(mtFuente(v).t)).join(' · ')}</p>` : ''}
     <p class="meta red" id="mt-e-err"></p>
-    <div class="actions">${e ? '<button class="link red" id="mt-e-del">Eliminar</button>' : ''}${e ? `<button class="link" id="mt-e-ok2">${e.hecho ? 'Desmarcar' : 'Marcar cumplida'}</button>` : ''}<button class="link" id="mt-e-x">Volver</button><button class="primary" id="mt-e-ok">Guardar</button></div>`);
+    <div class="actions">${e ? '<button class="link red" id="mt-e-del">Eliminar</button>' : ''}${e && !mtPasoContado(m,e) ? `<button class="link" id="mt-e-ok2">${e.hecho ? 'Desmarcar' : 'Marcar cumplida'}</button>` : ''}<button class="link" id="mt-e-x">Volver</button><button class="primary" id="mt-e-ok">Guardar</button></div>`);
   $('#mt-e-x').onclick = () => mtFicha(m.id);
   $('#mt-e-ok2')?.addEventListener('click', () => { mtEtapaMarcar(m, e, !e.hecho); mtFicha(m.id); });
   $('#mt-e-del')?.addEventListener('click', () => {
@@ -59928,6 +60048,12 @@ const PT=window.PT=(()=>{
         previstos++; if(isDone(h,f)) aciertos++;
       }
       if(!factor || !m.auto.includes(ref))continue;
+      const origen=m.origen && state.enfoque?.metas?.find(o=>o.id===m.origen);
+      const cuenta=origen && mtCuentaDiaria(state,origen,d<today()?d:today());
+      if(cuenta && cuenta.ref===ref){
+        for(const f of cuenta.fechas)if(f>=inicio && f<=m.fin)fija(f).suma+=factor;
+        continue;
+      }
       const fechas=new Set([state.log,state.logMeta,state.progreso].flatMap(o=>Object.keys(o?.[ref]||{})));
       for(const f of fechas){
         if(f<inicio || f>d || !hbFechaValida(f) || ['just','skip'].includes(mark(h,f)))continue;
