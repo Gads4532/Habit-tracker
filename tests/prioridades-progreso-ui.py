@@ -21,8 +21,9 @@ def probar(b,ancho):
     expect(q('#pr-progreso .pr-empezar')).to_be_visible()
     expect(q('.pr-directos [data-pr-ir]')).to_have_count(6)
     p.evaluate("""() => {
-      const datos=[['Aprender idiomas',8,'Hablar con mi familia'],['Leer relatos',6,''],['Terminar mi curso',4,''],['Escribir cuentos',0,'']];
-      state.enfoque.metas=mtNorm(datos.map(([t,n,porque],i)=>({id:'m'+i,t,modo:'numero',meta:10,
+      const datos=[['Aprender idiomas',8,'Hablar con mi familia','estudio'],['Leer relatos',6,'','otro'],
+        ['Terminar mi curso',4,'','laboral'],['Escribir cuentos',0,'','social']];
+      state.enfoque.metas=mtNorm(datos.map(([t,n,porque,cat],i)=>({id:'m'+i,t,cat,modo:'numero',meta:10,
         metrica:'Cantidad',unidad:'sesiones',porque,fecha:hbDiaMas(today(),i+2),avances:[{id:'p'+i,d:today(),n}]})));
       localStorage.setItem('accesos-prioritarios',JSON.stringify(['journal','agenda','hoy','tareas','libro']));
       save();
@@ -32,9 +33,23 @@ def probar(b,ancho):
     expect(q('.pr-objetivo .pr-dato')).to_contain_text('80%')
     expect(q('.pr-objetivo .pr-dato')).to_contain_text('8 de 10 sesiones')
     expect(q('.pr-razon')).to_contain_text('Hablar con mi familia')
-    expect(q('.pr-widget')).to_have_count(1)
+    expect(q('.pr-widget')).to_have_count(4)
+    expect(q('.pr-widget .pr-area')).to_have_count(4)
+    for i,area in enumerate(['Estudio','Sin área','Trabajo','Social']):
+        etiqueta=q(f'.pr-widget[data-clave="smart:m{i}"] .pr-area')
+        expect(etiqueta).to_be_visible()
+        expect(etiqueta).to_contain_text(area)
+    expect(q('.pr-objetivo .pr-dato b')).to_be_in_viewport()
     expect(q('.pr-resumen [data-pr-hoy]')).to_be_visible()
-    expect(q('#pr-progreso [data-pr-ampliar]')).to_have_text('Ver todas (4) ›')
+    expect(q('.pr-resumen [data-pr-revision]')).to_be_visible()
+    expect(q('#pr-progreso [data-pr-ampliar], #pr-progreso [data-pr-resumir]')).to_have_count(0)
+    expect(q('#pr-progreso .pr-tit')).to_be_in_viewport(ratio=1)
+    expect(q('.pr-todas')).to_contain_text('Buscar')
+    expect(q('.pr-otras [data-pr-ficha]')).to_have_count(3)
+    expect(q('.pr-dato b')).to_have_text(['80%','60%','40%','0%'])
+    expect(q('.pr-pan')).to_be_visible()
+    assert q('.pr-pan').bounding_box()['width']>(ancho*.7 if ancho<600 else 300)
+    assert q('.pr-dato b').evaluate_all("bs=>bs.every(b=>parseFloat(getComputedStyle(b).fontSize)>=44)")
     q('.pr-resumen [data-pr-revision]').click()
     expect(q('.pr-dias button')).to_have_count(7)
     assert q('.pr-dias').evaluate("e=>getComputedStyle(e).display==='grid' && e.scrollWidth<=e.clientWidth+1")
@@ -47,18 +62,12 @@ def probar(b,ancho):
     q('[data-pr-vence]').first.click()
     expect(q('#mt-f-edit')).to_be_visible()
     p.keyboard.press('Escape')
-    q('#pr-progreso [data-pr-ampliar]').click()
-    expect(q('.pr-otras [data-pr-ficha]')).to_have_count(3)
-    expect(q('#pr-progreso .pr-tit')).to_be_in_viewport(ratio=1)
     expect(q('.pr-widget')).to_have_count(4)
-    expect(q('.pr-dato b')).to_have_text(['80%','60%','40%','0%'])
-    assert q('.pr-pan').bounding_box()['width']>(ancho*.7 if ancho<600 else 300)
-    assert q('.pr-dato b').evaluate_all("bs=>bs.every(b=>parseFloat(getComputedStyle(b).fontSize)>=44)")
     if ancho<600:
         q('#pr-salto-dia').click()
         expect(q('#pr-diarias')).to_be_in_viewport()
         q('#pr-volver-metas').click()
-        expect(q('[data-pr-resumir]')).to_be_in_viewport()
+        expect(q('.pr-todas')).to_be_in_viewport()
     q('#pr-progreso [data-pr-ficha="3"]').click()
     expect(q('#mt-f-edit')).to_be_visible()
     p.keyboard.press('Escape')
@@ -84,7 +93,7 @@ def probar(b,ancho):
     q('.pr-fecha button[type=submit]').click()
     p.reload()
     expect(q('.pr-plazo')).to_contain_text('Fase 2 (6 meses)')
-    q('#pr-progreso [data-pr-ampliar]').click()
+    expect(q('.pr-widget')).to_have_count(4)
     expect(q('.pr-tramos [aria-current]')).to_have_text('Fase 2')
     expect(q('.pr-widget .pr-categoria').first).to_contain_text('Fase 2')
     q('[data-pr-fases]').click()
@@ -98,6 +107,9 @@ def probar(b,ancho):
     expect(q('#pr-mis-metas article')).to_have_count(4)
     assert q('.pr-hoja').evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     assert q('#pr-mis-metas .pr-barra').first.bounding_box()['height']>=6
+    q('.pr-hoja input').fill('sin area')
+    expect(q('#pr-mis-metas article:visible')).to_have_count(1)
+    expect(q('#pr-mis-metas article:visible')).to_contain_text('Leer relatos')
     q('.pr-hoja input').fill('relatos')
     expect(q('#pr-mis-metas article:visible')).to_have_count(1)
     q('[data-pr-pin="1"]').click()
@@ -119,10 +131,11 @@ def probar(b,ancho):
     expect(q('.pr-dias button')).to_have_count(7)
     p.keyboard.press('Escape')
     q('#view-inicio [data-pr-ampliar]').click()
+    expect(q('#view-prioridades')).to_be_visible()
     expect(q('.pr-widget')).to_have_count(4)
-    q('[data-pr-resumir]').click()
-    expect(q('.pr-widget')).to_have_count(1)
-    q('#pr-progreso [data-pr-ampliar]').click()
+    expect(q('.pr-resumen')).to_be_visible()
+    expect(q('.pr-todas')).to_be_in_viewport()
+    expect(q('#pr-progreso [data-pr-ampliar], #pr-progreso [data-pr-resumir]')).to_have_count(0)
     p.evaluate('''() => {
       const ext=Array.from({length:60},(_,i)=>({id:'extra'+i,t:i===0?'UnaMeta'.repeat(14):'Ejemplo '+i,
         modo:'numero',meta:10,unidad:'veces',archivada:i===58,hecho:i===57,
@@ -131,10 +144,15 @@ def probar(b,ancho):
       prPintarMetas();
     }''')
     expect(q('.pr-widget')).to_have_count(64)
+    expect(q('.pr-widget .pr-area')).to_have_count(64)
+    assert q('.pr-widget .pr-area').evaluate_all('xs=>xs.every(x=>x.innerText.trim().length>0)')
+    assert q('.pr-dato b').evaluate_all("bs=>bs.length===64 && bs.every(b=>parseFloat(getComputedStyle(b).fontSize)>=44)")
     expect(q('.pr-widget[data-clave="smart:extra59"] em')).to_contain_text('Empieza el')
     expect(q('.pr-widget[data-clave="smart:extra58"] em')).to_contain_text('Archivada')
     expect(q('.pr-widget[data-clave="smart:extra57"] em')).to_contain_text('Cumplida')
     assert q('.pr-widget').evaluate_all('xs=>new Set(xs.map(x=>x.dataset.clave)).size===64 && xs.every(x=>x.scrollWidth<=x.clientWidth+1)')
+    if ancho==320:
+        comprobar_areas(p)
     q('.pr-areas').click()
     expect(q('#view-patrones')).to_be_visible()
     expect(q('#pr-progreso')).to_be_hidden()
@@ -146,6 +164,57 @@ def probar(b,ancho):
     assert not errores,errores
     print(ancho, 'avance, selección, motivo, navegación y metas originales intactas')
     p.close()
+
+
+def comprobar_areas(p):
+    # Una SMART y su seguimiento comparten tarjeta. Las áreas se leen de la
+    # cuenta y sus nombres se tratan como texto, también en la búsqueda.
+    assert p.evaluate("""() => {
+      const area=(id,nombre,orden,metas=[])=>({id,nombre,orden,metas,proposito:'',accion:'',habitos:[]});
+      const medida={t:'Medición',a:0,b:12,u:'km',area:'cuerpo',inicio:today(),fin:hbDiaMas(today(),60),vinc:[],auto:[]};
+      state.enfoque.metas=mtNorm([
+        {id:'plan',t:'Caminar',cat:'salud',proposito:{area:5,horizonte:'corto'}},
+        {id:'vinculo',t:'Mi reto',cat:'otro'}
+      ]);
+      if(!PT.write({
+        'personal:area:uno':area('uno','Salud <img src=x>',1),
+        'personal:propositos':{5:'uno'},
+        'personal:area:dos':area('dos','Familia',2,['dato']),
+        'personal:area:tres':area('tres','Recreación',3,['dato']),
+        'metas:g:dato':{...medida,id:'dato',origen:'vinculo'},
+        'metas:g:libre':{...medida,id:'libre'}
+      }))return false;
+      const antes=JSON.stringify(state.enfoque.metas);
+      prPintarMetas();
+      return antes===JSON.stringify(state.enfoque.metas);
+    }""")
+    q=p.locator
+    expect(q('.pr-widget')).to_have_count(3)
+    expect(q('[data-clave="smart:plan"] .pr-area')).to_have_text('Salud <img src=x>')
+    expect(q('[data-clave="smart:vinculo"] .pr-area')).to_have_text('Familia · Recreación')
+    expect(q('[data-clave="patron:libre"] .pr-area')).to_have_text('Cuerpo')
+    expect(q('.pr-area img')).to_have_count(0)
+    q('.pr-todas').click()
+    expect(q('#pr-mis-metas img')).to_have_count(0)
+    q('.pr-hoja input').fill('recreacion')
+    expect(q('#pr-mis-metas article:visible')).to_have_count(1)
+    expect(q('#pr-mis-metas article:visible')).to_contain_text('Mi reto')
+    q('.pr-hoja [data-pr-cerrar]').click()
+    expect(q('.pr-hoja')).to_be_hidden()
+    p.evaluate('''() => {
+      const h={id:'lectura',nombre:'Un capítulo',creado:today(),modo:'check',
+        meta:1,dias:[0,1,2,3,4,5,6],horas:[],cat:'estudio',tipoMeta:{tipo:'si'}};
+      state.habits.push(h);
+      state.log[h.id]={};
+      state.enfoque.consCategorias=[{id:'club',nombre:'Club de lectura'}];
+      state.enfoque.categoriasAgenda={'habito:lectura':{cat:'club'}};
+      state.enfoque.consistencias=[{id:'c',t:'Una reseña',creado:today(),tipo:'si'}];
+      state.enfoque.metas=mtNorm([{id:'leer',t:'Leer diez libros',
+        vinc:[{tipo:'habito',ref:h.id},{tipo:'consistencia',ref:'c'}]}]);
+      prPintarMetas();
+    }''')
+    for clave in ['smart:leer','cons:c','regla:lectura']:
+        expect(q(f'[data-clave="{clave}"] .pr-area')).to_have_text('Club de lectura')
 
 
 if __name__=='__main__':

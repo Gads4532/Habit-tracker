@@ -2,15 +2,15 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
-## Prioridades y progreso · 2.68.0
+## Prioridades y progreso · 2.69.0
 
-En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) aparece la siguiente acción de hoy y una meta destacada. **Esta semana** abre las agendas de lunes a domingo y los vencimientos de tareas y metas desde hoy. Cambia a **Mes** o **Trimestre** para mirar más lejos. Si hay un plan en curso, el trimestre termina al cerrar la fase actual. En **Inicio** encontrarás los accesos a la semana y al panel completo junto a la actividad del momento.
+En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) ves la siguiente acción de hoy, la semana y todas las metas en grande. **Esta semana** abre las agendas de lunes a domingo y los vencimientos de tareas y metas desde hoy. Cambia a **Mes** o **Trimestre** para mirar más lejos. Si hay un plan en curso, el trimestre termina al cerrar la fase actual. En **Inicio** encontrarás los accesos a la semana y al panel completo junto a la actividad del momento.
 
-Pulsa **Ver todas** para ver cada meta en grande, incluidas las próximas, en pausa, cumplidas y archivadas. Toca una tarjeta para abrir la ficha, la estrella para destacar una meta o el gráfico para ir a Patrones. Puedes editar el motivo directamente. Vacía el campo para volver al original.
+**Mis metas** muestra una tarjeta por meta, incluidas las próximas, en pausa, cumplidas y archivadas. Encima de cada título se ve el área de la meta. Se respetan los nombres personalizados de Propósito y Patrones. Si falta un área, se consulta la categoría o los vínculos guardados. Cuando no hay información se muestra «Sin área». Toca una tarjeta para abrir la ficha, la estrella para destacar una meta o el gráfico para ir a Patrones. Puedes editar el motivo directamente. Vacía el campo para volver al original.
 
 - **Fase actual** resalta el trimestre del plan. La fase 1 llega a 3 meses, la 2 a 6 y la 3 a 9. Toca el indicador para ver los períodos y ajustar el inicio. La fecha sugerida es la más común entre las metas trimestrales de Propósito, con preferencia por la primera en caso de empate. Si faltan, se usan las demás de Propósito o las metas con fecha. El ajuste conserva vencimientos y avances.
 - El plazo de cada tarjeta señala la fase de su vencimiento cuando se conoce. Las metas de consistencia muestran el cumplimiento de los días programados de la última semana.
-- **Hoy** en el panel completo salta a tu agenda y tus accesos. En pantallas anchas los verás al lado. Usa **Buscar** para encontrar metas por título, área, fase o motivo.
+- **Hoy** te lleva a la agenda y a tus accesos sin recorrer todas las metas. En pantallas anchas los verás al lado. Usa **Buscar** para encontrar metas por título, área, fase o motivo.
 - En **Patrones → Widgets del teléfono → Metas medibles** puedes activar **Mostrar títulos y progreso fuera de la app** y elegir **Todas las metas** o una selección. Consulta los [ajustes de Android](PATRONES.md).
 - **Mis apartados** conserva el orden que hayas elegido. La **lupa** muestra esos accesos primero. También puedes buscar directamente las herramientas de Patrones.
 
