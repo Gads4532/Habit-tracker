@@ -233,7 +233,7 @@
   #list .children { margin-inline-start:clamp(0px, 2vw, 14px); }
   @media(max-width:480px) { #list .children .row, #list .children .hb-ord-row { gap:6px; } }
   #list .habit[data-id] > .row > .title .name { overflow-wrap:anywhere; }
-  /* Un hábito cerrado muestra la acción, el nombre y, si existe, su horario. */
+  /* La meta y su fase se leen también con el hábito cerrado. */
   #list .habit[data-hv] > .row { align-items:center; gap:10px; }
   #list .habit[data-hv] > .row > .title { min-height:44px; line-height:1.38; }
   #list .habit[data-hv] > .row > .check { width:44px; height:44px; }
@@ -1416,6 +1416,7 @@ main:has(#view-prioridades:not([hidden])) #pr-columna{display:block;scroll-margi
 #pr-progreso .pr-resumen{display:grid;gap:4px;padding:8px 18px 4px;margin-bottom:12px;background:var(--pr-fondo);border-radius:22px;overflow-wrap:anywhere}
 #pr-progreso .pr-resumen button{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px;padding:9px 0;line-height:1.2}
 #pr-progreso .pr-resumen button::after{content:'›';font-weight:430;font-size:1.5rem;color:var(--pr-letra);grid-column:2;grid-row:1/3;align-self:center}
+#pr-progreso [data-pr-hoy] .hb-meta-fase{grid-column:1/-1}
 #pr-progreso [data-pr-hoy] small{font-weight:640;color:var(--green);font-size:.98rem}
 #pr-progreso [data-pr-hoy] b{font-size:clamp(1.38rem,6.6cqw,1.9rem);line-height:1.18;letter-spacing:-.02em;text-wrap:pretty}
 #pr-progreso .pr-resumen [data-pr-revision]{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);min-height:48px}
@@ -1976,7 +1977,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.69.0';
+const APP_VERSION = '2.69.1';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -2959,7 +2960,7 @@ function hbEnIntervalo(h,d,semana) {
   if (!tramo) return semana;
   return tramo.n?aplicar(tramo.n,tramo.de):tramo.dias?.includes((new Date(d+'T12:00').getDay()+6)%7) ?? semana;
 }
-const isSched = (h, day) => mpVigente(h, day) && (h.diasPuntuales?.[day] === true || hbEnIntervalo(h,day,(h.dias || ALL_DAYS).includes(wd(day)) || !!hbSemanaEn(h,day)?.desde));
+const isSched = (h, day) => !(h.creado > day) && mpVigente(h, day) && (h.diasPuntuales?.[day] === true || hbEnIntervalo(h,day,(h.dias || ALL_DAYS).includes(wd(day)) || !!hbSemanaEn(h,day)?.desde));
 const progressOf = (h, day) => state.progreso[h.id]?.[day] || 0;
 // Cronómetro: segundos acumulados más lo que corre desde `start`.
 const elapsedOf = h => { const t = state.timers[h.id]; return t ? t.acum + (t.start ? (Date.now() - t.start) / 1000 : 0) : 0; };
@@ -4463,7 +4464,7 @@ function render() {
     $('#list').innerHTML = `<p class="empty">Empieza por un solo hábito, tan pequeño que no puedas decir que no.</p>`;
     return;
   }
-  const t = today(), top = todos.filter(h => mpVigente(h, t));
+  const t = today(), top = todos.filter(h => !(h.creado > t) && mpVigente(h, t));
   const puedeOrd = hbPuedeOrdenar(top);   // 2.21 (M) · también con una sola rutina que tenga dos hábitos
   const ordBtn = puedeOrd ? `<p class="hb-ord-bar"><button class="link" id="hb-ordenar">${hbOrdenando ? 'Listo' : 'Ordenar'}</button></p>` : '';
   if (hbOrdenando && puedeOrd) { $('#list').innerHTML = ordBtn + hbOrdenHTML(top); hbOrdenWire(); return; }
@@ -4530,7 +4531,7 @@ function hbPasFila(h, d) {
   return `<section class="habit hb-pas" data-id="${id}" data-day="${d}" style="${colorVar(h)}">
     <div class="row">${hbNumeroVisual(h, d)}
       <button class="check ${cls}" data-act="${act}" data-id="${id}" data-day="${d}"${st} aria-label="${hecho ? `Deshacer ${esc(h.nombre)} de ese día` : `Marcar ${esc(h.nombre)} hecho ese día`}">${inner}</button>
-      <div class="title"><div class="name"><strong>${nombreConDuracionHtml(hbParaDia(h,d).nombre,hbMinDia(h,d),h)}</strong>${catChipFila(h.cat)}</div>${sub}</div>
+      <div class="title"><div class="name"><strong>${nombreConDuracionHtml(hbParaDia(h,d).nombre,hbMinDia(h,d),h)}</strong>${catChipFila(h.cat)}</div>${window.hbMetaFase?.(h.id,d) || ''}${sub}</div>
       <span class="streak${s.streak ? ' on' : ''}" title="${s.semanas ? 'Racha en semanas' : 'Racha'}">${flame(!s.streak)}${s.streak}${s.semanas ? '<small> sem</small>' : ''}</span>
     </div>${hbRopaBoton(h,d)}${L ? `<div class="hb-pas-l">${L}</div>` : ''}
   </section>`;
@@ -5000,6 +5001,7 @@ function routineHTML(r) {
       <button class="check ${checkClass}" data-act="toggle" data-id="${r.id}" aria-label="Abrir rutina">${icon(r.icono)}</button>
       <button class="title" data-act="toggle" data-id="${r.id}" aria-expanded="${open.has(r.id)}">
         <div class="hb-titulo"><span class="name"><strong>${esc(r.nombre)}</strong></span>${duracionNombreHtml(r.nombre,cuentan.reduce((n,h) => n + hbMinDia(h),0))}</div>
+        ${open.has(r.id) ? '' : window.hbMetaFase?.(cuentan.map(h=>h.id)) || ''}
         <span class="hb-progreso">${cuentan.length ? `${done} de ${cuentan.length} hechos` : kids.length ? 'Sin pendientes hoy' : 'Sin hábitos hoy'}</span>
       </button>
       ${hbEditarBtn(r)}<div class="hb-rut-tools">${relMarkHtml('hbh:' + r.id)}<span class="streak hb-rut-prog"><span class="hb-rut-av-c"><strong>${done}/${cuentan.length}</strong></span><span class="hb-rut-av-m">${cuentan.length ? `<strong>${done} de ${cuentan.length}</strong> hechos` : kids.length ? 'Sin pendientes hoy' : 'Sin hábitos hoy'}</span></span>${asaVisual(r.nombre)}</div>
@@ -5102,6 +5104,7 @@ function habitHTML(h) {
         <div class="hb-titulo"><span class="name"><strong>${hbNombreHtml(deHoy)}</strong></span>${duracionNombreHtml(deHoy.nombre,hbMinDia(h,t))}</div>
         ${sched ? hbRopaHtml(window.hbRopaTexto?.(h)) : ''}
         ${hbDatosHoy(h, false, open.has(h.id))}
+        ${open.has(h.id) ? '' : window.hbMetaFase?.(h.id) || ''}
       </button>
       ${hbEditarBtn(deHoy)}</div>
     ${hbRopaBoton(h,t)}
@@ -9035,6 +9038,12 @@ const HB_NOMBRE_CSS = `
   .duracion-nombre { display:inline-block; max-width:100%; vertical-align:baseline; color:color-mix(in srgb,var(--text) 80%,var(--bg)); font-size:.91em; font-weight:650; font-variant-numeric:tabular-nums; white-space:normal; text-wrap:balance; }
   .hb-medida { background:color-mix(in srgb,var(--green) 16%,transparent); color:inherit; font-weight:750; font-variant-numeric:tabular-nums; border-radius:.25em; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
   .hb-medida.corta { display:inline-block; max-width:100%; vertical-align:top; }
+  .hb-meta-fase { display:block; min-width:0; flex:1 0 100%; margin-top:4px; white-space:normal;
+    overflow-wrap:anywhere; text-align:left; color:color-mix(in srgb,var(--text) 78%,var(--bg)); font-size:.86rem;
+    font-weight:450; line-height:1.38; letter-spacing:normal; font-variant-numeric:tabular-nums }
+  .hb-meta-fase > span { display:block; margin-top:2px }
+  .hb-meta-fase > span > strong { display:inline-block; padding:1px 6px; border-radius:6px; font-size:.8rem;
+    font-weight:650; color:var(--text); background:color-mix(in srgb,var(--green) 15%,var(--bg)) }
   .hb-claves, #hb-detalle-vista:not([hidden]) { display:block; margin-top:.24em; font-size:.84rem; line-height:1.35; color:var(--muted); white-space:normal; text-wrap:pretty; overflow-wrap:anywhere; }
   .hb-claves b, #hb-detalle-vista b { color:var(--text); font-weight:550; }
   #hb-nombre-vista { overflow-wrap:anywhere; }
@@ -20712,7 +20721,7 @@ agStyle.textContent += `
   }
   .ag-esencial #ag-tablero-hoy .ag-it.ok > .ag-box::before {border-color:var(--green)}
   .ag-esencial #ag-tablero-hoy .ag-it:not(.ag-ab,.ag-ver-controles) > .ag-vinculos,
-  .ag-esencial #ag-tablero-hoy .ag-it:not(.ag-ab,.ag-ver-controles) > .t > :not(div:first-child),
+  .ag-esencial #ag-tablero-hoy .ag-it:not(.ag-ab,.ag-ver-controles) > .t > :not(div:first-child,.hb-meta-fase),
   .ag-esencial #ag-tablero-hoy .ag-it:not(.ag-ab,.ag-ver-controles) > .t :is(.duracion-nombre,.ag-jornada),
   .ag-esencial #ag-tablero-hoy .ag-it:not(.ag-ab,.ag-ver-controles) > .ag-fila-controles > :is([data-asa-visual],[data-ex-comp]) {display:none}
   .ag-esencial #ag-tablero-hoy .ag-it:not(.ag-ab,.ag-ver-controles) > .t > div:first-child {flex:1 1 100%;font-weight:600;line-height:1.36}
@@ -20750,6 +20759,10 @@ agStyle.textContent += `
   .ag-esencial #ag-tablero-hoy .ag-sub:not(.ag-ver-controles) > .t {
     grid-area:1/2/2/-1; display:flex; align-items:center; min-height:44px; padding:0 6px 0 0; margin:0;
   }
+  /* En la vista completa ya se ven los enlaces de cada meta. */
+  .ag-tablero :is(.ag-it,.ag-sub) > .t > .hb-meta-fase {display:none}
+  .ag-esencial #ag-tablero-hoy :is(.ag-it,.ag-sub):not(.ag-ab,.ag-ver-controles) > .t > .hb-meta-fase {display:block}
+  .ag-esencial #ag-tablero-hoy .ag-sub > .t:has(.hb-meta-fase) {flex-wrap:wrap}
   .ag-esencial #ag-tablero-hoy .ag-sub:not(.ag-ver-controles) .hb-nombre {line-height:1.4; font-weight:600}
   .ag-esencial #ag-tablero-hoy .ag-sub.ok:not(.ag-ver-controles) > .t {grid-column-end:3}
   .ag-esencial #ag-tablero-hoy .ag-sub.ok:not(.ag-ver-controles) > .ag-paso-acciones {grid-area:1/3}
@@ -21521,6 +21534,11 @@ function agMetas(items, dia = today()) {
       vinculos.set(clave,{attr:'data-mp-ver', id:x.m.id, nombre:'Meta · '+x.m.t,
         detalle:[x.fase,x.f.t,progreso,x.estado].filter(Boolean).join(' · ')});
     }
+    if (it.tipo === 'habito') for (const m of hbMediblesDe(it.ref)) {
+      if (m.origen && mtDe('habito',it.ref).some(o=>o.id===m.origen)) continue;
+      vinculos.set('pt:'+m.id,{attr:'data-hb-medible',id:m.id,nombre:'Meta · '+m.t,
+        detalle:m.inicio>dia?'Por empezar':m.fin<dia?'Plazo cumplido':''});
+    }
     const pares = [[it.tipo, it.ref]];
     if (it.tipo === 'estudio') pares.push(['ruta',f?.ruta]);
     if (it.tipo === 'prio') pares.push(['proyecto',f?.pro]);
@@ -21959,7 +21977,7 @@ function renderAg() {
     const habito = it.tipo === 'habito' ? agFuente(it) : null;
     const mas = [Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div ${agColorFila(it)} class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
-      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${agNombreJornada(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), it, jornada, habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
+      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${agNombreJornada(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), it, jornada, habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${habito && simple && !ab ? window.hbMetaFase?.(habito.id) || '' : ''}${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
       ${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${iniV || agcOn ? agTagHtml(it, cadM, tardeIt) : agHorarioFila(it)}${!iniV && !agcOn ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a">${hbRopaBoton(habito)}<button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
@@ -26095,10 +26113,10 @@ function agRutFilaHtml(g, cadM, its, now, pTodo) {
     const titulo = agTituloEst(it);
     const ropa = window.hbRopaTexto(habito,its);
     const x = cadM.get(it.id), lb = `${titulo}. ${ropa ? ropa+' ' : ''}${x?.prev ? `Después de ${agTrasTxt(x)}${/^\d\d:\d\d$/.test(it.h || '') ? `, hacia las ${fmtHora(it.h)}` : ''}. ` : ''}Abrir su ficha`;
-    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${hbRopaBoton(habito)}${enLista ? agHorarioFila(it) : ''}</div>`;
+    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${habito ? window.hbMetaFase?.(habito.id) || '' : ''}${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${hbRopaBoton(habito)}${enLista ? agHorarioFila(it) : ''}</div>`;
   };
   return `<div ${agColorFila(L,g.r)} class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}">${agRkHtml(L,its)}<button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
-      <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${nombreConDuracionHtml(g.n,ms.reduce((m,it) => m + agMinDe(it),0))}</div><small>${agOrigen(L,'Rutina',true)} · ${hc} de ${n}</small></div>${ab ? '' : agContexto(ms)}<div class="ag-fila-controles">${!ab && corre && !cadDe(tempAct()) ? agPlayHtml(corre,true) : agPlayRutinaHtml(g)}
+      <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${nombreConDuracionHtml(g.n,ms.reduce((m,it) => m + agMinDe(it),0))}</div>${ab ? '' : window.hbMetaFase?.(ms.map(it=>it.ref)) || ''}<small>${agOrigen(L,'Rutina',true)} · ${hc} de ${n}</small></div>${ab ? '' : agContexto(ms)}<div class="ag-fila-controles">${!ab && corre && !cadDe(tempAct()) ? agPlayHtml(corre,true) : agPlayRutinaHtml(g)}
       ${asaVisual(g.n)}<button type="button" class="link" data-rutina-editar="${esc(g.r)}" data-rutina-dia="${today()}" aria-label="Editar rutina ${esc(g.n)}">Editar rutina</button>${view === 'iniciativas' || agcVista() === 'cal' ? agTagHtml(P, P === L ? cadM : null, tarde) : agHorarioFila(P, g.n, tramo)}</div>${ab ? `<div class="ag-ex ag-rut-ex"><div class="ag-subs" role="group" aria-label="Hábitos de ${esc(g.n)}">${ms.slice().sort((a,b) => indice.get(a.ref) - indice.get(b.ref)).map(sub).join('')}</div></div>` : ''}</div>`;
 }
 // La rutina mantiene su lugar en la franja de inicio hasta el último paso.
@@ -35277,7 +35295,7 @@ function icHbHtml() {
   let T = null; try { const T0 = tempDe(cadHabItem(h).id); T = T0 && T0.d === today() ? T0 : null; } catch {}
   const emp = T ? `<button type="button" class="ag-fb-go ag-fb-temp" data-ic="hb-emp" aria-label="Temporizador en marcha. Toca para verlo"><span data-temp-left data-temp-corto>${tempTxt(T, true)}</span></button>` : icB('ag-fb-go', 'hb-emp', 'Empezar');
   const sem = hbSemN(h) ? stats(h).semanas : false;   // 2.22.5 (W) · semanal: racha en semanas y «4 de 6 esta semana»; con meta, su regla
-  return icCard('hb', 'Hábitos', `Hábito${hora && !agHorasOcultas() ? ' · ' + fmtHora(hora) : ''}`, nombreConDuracionHtml(hbParaDia(h).nombre,hbMinDia(h),h), `${hbMt(h) ? esc(hbMtEstado(h, today()).txt) + ' · ' : ''}${rc ? `Racha de ${rc} ${sem ? (rc === 1 ? 'semana' : 'semanas') : rc === 1 ? 'día' : 'días'} · ` : ''}${sem ? esc(hbSemTxt(h)) + ' · ' : ''}${cuenta}`,
+  return icCard('hb', 'Hábitos', `Hábito${hora && !agHorasOcultas() ? ' · ' + fmtHora(hora) : ''}`, nombreConDuracionHtml(hbParaDia(h).nombre,hbMinDia(h),h) + (window.hbMetaFase?.(h.id) || ''), `${hbMt(h) ? esc(hbMtEstado(h, today()).txt) + ' · ' : ''}${rc ? `Racha de ${rc} ${sem ? (rc === 1 ? 'semana' : 'semanas') : rc === 1 ? 'día' : 'días'} · ` : ''}${sem ? esc(hbSemTxt(h)) + ' · ' : ''}${cuenta}`,
     hbMt(h) ? hbMtIcBtns(h) : icB('ag-fb-ok', 'hb-ok', '✓ Hecho') + emp + icB('ag-fb-man', 'hb-no', 'Hoy no'), '', ` data-ic-h="${esc(h.id)}"`);
 }
 // ---------- T5 · Metas de consistencia: la siguiente sin anotar hoy, con sus controles de siempre
@@ -43098,7 +43116,7 @@ window.prDatosMetas=()=>{
     const it=enCurso || items.find(x=>x.h && toMin(x.h)>ahora) || items.find(x=>!x.h);
     if(!it)return {titulo:a?.organizado?'Ver mi agenda':'Organizar mi día',detalle:'Hoy',organizar:!a?.organizado};
     const hora=!agHorasOcultas() && it.h?fmtHora(it.h):'';
-    return {titulo:it.tipo==='ini'?it.t:agTituloEst(it,d),detalle:[enCurso?'Ahora':'Hoy',hora].filter(Boolean).join(' · ')};
+    return {fase:it.tipo==='habito'?window.hbMetaFase?.(it.ref,d):'',titulo:it.tipo==='ini'?it.t:agTituloEst(it,d),detalle:[enCurso?'Ahora':'Hoy',hora].filter(Boolean).join(' · ')};
   }
   function pendientes(metas,plan,periodo){
     const d=today(), semana=hbSemDias(d);
@@ -43147,7 +43165,7 @@ window.prDatosMetas=()=>{
   function resumen(metas,plan){
     const x=siguiente();
     return `<div class="pr-resumen">
-      <button type="button" data-pr-hoy="${x.prioridad?'prioridad':x.organizar?'organizar':'agenda'}"><small>${esc(x.detalle)}</small><b>${esc(x.titulo)}</b></button>
+      <button type="button" data-pr-hoy="${x.prioridad?'prioridad':x.organizar?'organizar':'agenda'}"><small>${esc(x.detalle)}</small><b>${esc(x.titulo)}</b>${x.fase || ''}</button>
       <button type="button" data-pr-revision><b>Esta semana</b><span>${semanaTexto(metas,plan)}</span></button>
     </div>`;
   }
@@ -43181,6 +43199,8 @@ window.prDatosMetas=()=>{
     b.dataset.prHoy=x.prioridad?'prioridad':x.organizar?'organizar':'agenda';
     b.querySelector('small').textContent=x.detalle;
     b.querySelector('b').textContent=x.titulo;
+    b.querySelector('.hb-meta-fase')?.remove();
+    if(x.fase)b.insertAdjacentHTML('beforeend',x.fase);
   }
   window.prActualizarHoy=actualizarHoy;
   setInterval(()=>{if(!document.hidden)actualizarHoy();},60000);
@@ -43456,13 +43476,14 @@ const mpHabito = ref => HT().habits.find(h => h.id === ref && !h.rutina);
 const mpPausa = m => m.pausas.some(p => !p.a);
 const mpDias = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const mpFases = m => mpCalcular(m, HT().log, today());
+const mpCuando = d => d===mpDia(today(),1)?'Mañana':'Desde el '+mtFechaCorta(d);
 function mpResumen(m) {
   const fases = mpFases(m), fin = fases.at(-1).hasta;
   const i = fases.findIndex(f => !f.hasta);
   const actual = fases[i] || fases.at(-1), pendiente = actual.desde > today();
   const total = fases.reduce((v,f) => v + f.n * f.refs.length, 0);
   const n = fases.reduce((v,f) => v + f.avances.reduce((s,a) => s + a.hechas,0), 0);
-  const estado = fin ? 'Completada' : mpPausa(m) ? 'En pausa' : (pendiente ? 'Mañana · ' : '') + 'Fase ' + (i+1) + ' de ' + fases.length;
+  const estado = fin ? 'Completada' : mpPausa(m) ? 'En pausa' : (pendiente ? mpCuando(actual.desde)+' · ' : '') + 'Fase ' + (i+1) + ' de ' + fases.length;
   return {fases, fin, actual, i, estado, n, total, pendiente};
 }
 function mpVinculos(ref, d = today(), incluirOtros = false) {
@@ -43485,8 +43506,66 @@ function mpVinculos(ref, d = today(), incluirOtros = false) {
   }
   return resultados;
 }
-window.mpBoton = ref => mpVinculos(ref).map(x =>
-  `<button type="button" class="mp-vinculo" data-mp-ver="${esc(x.m.id)}">${esc(x.texto)} ›</button>`).join('');
+// Los días de práctica proceden del registro. El trimestre de vencimiento
+// solo se muestra si la meta no tiene su propia secuencia de fases.
+function hbMediblesDe(ref) {
+  const pt=window.PT;
+  return (pt?.keys('metas:g:') || []).map(k=>pt.get(k))
+    .filter(m=>m?.id && m.t && !m.archivo && Array.isArray(m.vinc) && m.vinc.includes(ref));
+}
+function hbEnlacesDe(ref,d) {
+  const practicas=mpVinculos(ref,d,true).map(x=>({
+    id:x.m.id, atributo:'data-mp-ver', titulo:x.m.t, fase:x.fase,
+    detalle:x.f.t, cuenta:x.a.hechas+'/'+x.f.n+(x.f.n===1?' día':' días'), estado:x.estado,
+    orden:!x.estado?0:x.f.hasta===d?1:x.estado==='Completada'?5:x.estado==='En pausa'?4:3
+  }));
+  const smart=mtDe('habito',ref);
+  const otros=[...smart.map(m=>({m,atributo:'data-ag-meta',fecha:m.fecha})),
+    ...hbMediblesDe(ref).filter(m=>!m.origen || !smart.some(s=>s.id===m.origen))
+      .map(m=>({m,atributo:'data-hb-medible',fecha:m.fin}))];
+  for(const {m,atributo,fecha} of otros){
+    const estado=m.hecho?'Completada':m.inicio>d?'Por empezar':fecha && fecha<d?'Plazo cumplido':'';
+    const etapa=m.vinc.find(v=>v.tipo==='habito' && v.ref===ref)?.etapa;
+    const i=etapa?m.etapas?.findIndex(e=>e.id===etapa):-1;
+    practicas.push({id:m.id,atributo,titulo:m.t,estado,fecha,
+      fase:i>=0?'Etapa '+(i+1)+'/'+m.etapas.length:'',detalle:i>=0?m.etapas[i].t:'',
+      orden:!estado?2:estado==='Por empezar'?3:5});
+  }
+  return practicas;
+}
+// Varias filas se pintan en el mismo turno. Compartir solo los plazos, sin
+// retener el progreso de un hábito después de marcar, deshacer o cambiar de cuenta.
+let hbPlazos;
+function hbPlazosDeHoy(){
+  if(!hbPlazos || hbPlazos.perfil!==uidLocal || hbPlazos.dia!==today()){
+    const fases=new Map(window.prDatosMetas().map(m=>[m.id,m.fase]));
+    hbPlazos={perfil:uidLocal,dia:today(),fases};
+    queueMicrotask(()=>{hbPlazos=null;});
+  }
+  return hbPlazos.fases;
+}
+window.hbMetaFase=(refs,d=today())=>{
+  const lista=Array.isArray(refs)?refs:[refs];
+  const vistos=new Set(), enlaces=[];
+  for(const ref of lista)for(const x of hbEnlacesDe(ref,d)){
+    const k=x.atributo+':'+x.id;
+    if(vistos.has(k) || x.orden===5)continue;
+    vistos.add(k);enlaces.push(x);
+  }
+  const x=enlaces.sort((a,b)=>a.orden-b.orden || (a.fecha || '').localeCompare(b.fecha || ''))[0];
+  if(!x)return '';
+  let fase=x.fase;
+  if(!fase && x.fecha){
+    const n=hbPlazosDeHoy().get((x.atributo==='data-ag-meta'?'smart:':'patron:')+x.id);
+    if(n)fase='Vence en fase '+n;
+  }
+  const mas=enlaces.filter(y=>y!==x && y.orden<=2 && y.atributo===x.atributo).length;
+  const texto=[x.detalle,x.cuenta,x.estado].filter(Boolean).join(' · ');
+  return `<span class="hb-meta-fase">Meta · ${esc(x.titulo)}${mas?' · +'+mas:''}${fase || texto?
+    `<span>${fase?`<strong>${esc(fase)}</strong> `:''}${esc(texto)}</span>`:''}</span>`;
+};
+window.mpBoton=ref=>hbEnlacesDe(ref,today()).filter(x=>x.orden!==5).map(x=>
+  `<button type="button" class="mp-vinculo" ${x.atributo}="${esc(x.id)}">Meta · ${esc([x.titulo,x.fase,x.detalle,x.cuenta,x.estado].filter(Boolean).join(' · '))} ›</button>`).join('');
 // Primera fecha posible practicando en los días elegidos. El plazo guardado nunca se desplaza solo.
 function mpFechaPractica(desde, dias, n) {
   if (!dias?.length) return '';
@@ -43568,11 +43647,17 @@ function mpTarjeta(m) {
   </button>`;
 }
 function mpPanel() {
-  const activas = ES.profundas.filter(m => !mpResumen(m).fin && !mpPausa(m));
-  const otras = ES.profundas.filter(m => !activas.includes(m));
+  const activas=[], despues=[], otras=[];
+  for(const m of ES.profundas){
+    const p=mpResumen(m);
+    if(p.fin || mpPausa(m))otras.push(m);
+    else if(p.pendiente || !p.actual.refs.some(ref=>hbAplica(mpHabito(ref),today())))despues.push(m);
+    else activas.push(m);
+  }
   return `<section class="mp-panel"><h3>Metas profundas</h3>
     ${!ES.profundas.length ? '<p class="note">Divide tu meta en fases. Los hábitos de la fase actual aparecerán en tu agenda.</p>' : ''}
     ${activas.map(mpTarjeta).join('')}
+    ${despues.length ? `<details><summary>Otros días · ${despues.length}</summary>${despues.map(mpTarjeta).join('')}</details>` : ''}
     ${otras.length ? `<details><summary>En pausa o completadas · ${otras.length}</summary>${otras.map(mpTarjeta).join('')}</details>` : ''}
     <button class="outline wide" type="button" data-mp-nueva>+ Nueva meta profunda</button></section>`;
 }
@@ -43630,7 +43715,7 @@ function mpFicha(id) {
   const p = mpResumen(m), f = p.actual, pausa = mpPausa(m), fechas = mpCalendario(m);
   const d = p.pendiente ? f.desde : today();
   const identidad = !p.fin && f.refs.length === 1 ? hbParaDia(mpHabito(f.refs[0]),d)?.identidad ?? m.identidad : m.identidad;
-  const inicio = p.fin ? 'Completada el ' + fmtFecha(p.fin) : pausa ? 'El plan está en pausa.' : p.pendiente ? 'La siguiente fase empieza mañana.' : 'Tu práctica de hoy';
+  const inicio = p.fin ? 'Completada el ' + fmtFecha(p.fin) : pausa ? 'El plan está en pausa.' : p.pendiente ? 'Esta fase empieza el '+mpPlazo(d)+'.' : 'Tu práctica de hoy';
   mpMostrar(`<div class="mp-linea"><button id="mp-volver" class="link">‹ Metas profundas</button><button class="link" id="mp-cerrar">Cerrar</button></div>
     <h2>${esc(m.t)}</h2>${identidad ? `<p class="mp-idea">${esc(identidad)}</p>` : ''}
     <div class="mp-linea"><b>${p.estado}</b><span>${p.n}/${p.total} prácticas</span></div>
@@ -43642,7 +43727,7 @@ function mpFicha(id) {
       ${p.pendiente ? f.refs.map(r => `<div class="mp-hoy">${mpOrigen(r)}<p>${esc(hbParaDia(mpHabito(r),d)?.nombre)}</p><button class="link" type="button" data-mp-dia="${esc(r)}">Editar hora y detalles</button></div>`).join('') : f.avances.map(a => mpHoy(a,f)).join('')}` : ''}
     <h3>Plan por fases · Metas SMART</h3>
     ${p.fases.map((fase,i) => `<div class="mp-tramo${i === p.i ? ' actual' : ''}">
-      <div class="mp-linea"><b>${i+1}. ${esc(fase.t)}</b><small>${fase.hasta ? '✓ ' + esc(fmtFecha(fase.hasta)) : i === p.i ? p.pendiente ? 'Mañana' : pausa ? 'En pausa' : 'Actual' : 'Por desbloquear'}</small></div>
+      <div class="mp-linea"><b>${i+1}. ${esc(fase.t)}</b><small>${fase.hasta ? '✓ ' + esc(fmtFecha(fase.hasta)) : i === p.i ? p.pendiente ? esc(mpCuando(d)) : pausa ? 'En pausa' : 'Actual' : 'Por desbloquear'}</small></div>
       ${mpSmart(fase,fechas[i],m.t)}
       ${fase.avances.map(a => `${mpOrigen(a.ref)}<p>${esc(mpHabito(a.ref)?.nombre || 'Revisar hábito')} · <strong>${a.hechas}/${fase.n}</strong></p>
         ${fase.hasta === today() && a.hasta === today() && !mpHabito(a.ref)?.tipoMeta ? `<button class="link" data-mp-deshacer="${esc(a.ref)}">Deshacer lo de hoy</button>` : ''}`).join('')}
@@ -43696,8 +43781,9 @@ function mpFicha(id) {
   });
 }
 document.addEventListener('click', e => {
-  const b = e.composedPath().find(el => el.matches?.('[data-mp-ver],[data-mp-lista],[data-mp-nueva],[data-ag-meta],[data-ag-objetivo]'));
+  const b = e.composedPath().find(el => el.matches?.('[data-mp-ver],[data-mp-lista],[data-mp-nueva],[data-ag-meta],[data-ag-objetivo],[data-hb-medible]'));
   if (!b) return;
+  if (b.dataset.hbMedible) return window.PT?.abrirMeta(b.dataset.hbMedible,today());
   if (b.dataset.agMeta) return mtFicha(b.dataset.agMeta);
   if (b.dataset.agObjetivo) {
     const o = ES.objetivos.find(x => x.id === b.dataset.agObjetivo);
@@ -60668,7 +60754,7 @@ PT.panel('lista',root=>{
           const bloqueo=!hbAplica(h,d) || mark(h,d) || hbNeutro(h,d) || h.tipoMeta || h.mp || agQuitHabDia(d).has(h.id);
           return `<div class="pt-line ptl-fila" data-indice="${j}" ${manual?'draggable="true"':''}>
             <button type="button" data-pt-marca="${j}" ${bloqueo?'disabled':''} class="ptl-cir" aria-label="${hecho?'Completado':suma?'Sumar una unidad':'Completar'} · ${esc(nombre(h))}">${hecho?'✓':bloqueo?'·':suma?'+':'○'}</button>
-            <button type="button" class="ptl-abrir" data-elegir="${j}">${esc(nombre(h))}<small class="pt-soft">${hora(h)?fmtHora(hora(h))+' · ':''}${hbMinDia(h,d)} min${suma?' · '+valor+'/'+h.meta:''}</small></button>
+            <button type="button" class="ptl-abrir" data-elegir="${j}">${esc(nombre(h))}${window.hbMetaFase?.(h.id,d) || ''}<small class="pt-soft">${hora(h)?fmtHora(hora(h))+' · ':''}${hbMinDia(h,d)} min${suma?' · '+valor+'/'+h.meta:''}</small></button>
             ${manual?`<div><button type="button" aria-label="Subir" data-mover="${n-1}" ${n?'':'disabled'}>↑</button><button type="button" aria-label="Bajar" data-mover="${n+1}" ${n<filas.length-1?'':'disabled'}>↓</button></div>`:'<span aria-hidden="true">›</span>'}</div>`;
         }).join('')}</article>`;
       }).join('') || '<p class="pt-soft">Sin hábitos para esta selección.</p>'}
