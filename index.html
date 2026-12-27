@@ -2061,7 +2061,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.72.1';
+const APP_VERSION = '2.72.2';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -3069,6 +3069,9 @@ function regUnir(...origenes) {
 }
 // El inventario se compara localmente. Solo se conserva la referencia visible,
 // nunca copias de las respuestas, el cuerpo de una entrada o una transcripción.
+// Conserva el nombre y la frecuencia de cada hábito ante un guardado ajeno a su plan.
+// El inventario ya compara la copia local previa al guardar. Una sincronización no es una edición.
+function hbCamposPlan() { return ['nombre','creado','dias','semana','semanaHist','intervalo','intervalosAnteriores']; }
 function regInventario(s) {
   const lista = v=>Array.isArray(v)?v:[], e=s.enfoque || {}, marcas=new Map();
   function poner(clave,tipo,t,dia,valor,detalle='',datos={}) {
@@ -3085,6 +3088,8 @@ function regInventario(s) {
     poner(k,grupo,grupo==='Diario'?'Entrada del diario':t,k.split('/').pop(),anotacion?v.valor:t,'',{alta:!anotacion});
   }
   for (const h of lista(s.habits)) {
+    const ficha=marcas.get('Hábito/'+h.id);
+    if(ficha && !h.rutina) ficha.plan=JSON.stringify(hbCamposPlan().map(k=>h[k]));
     const dias=new Set([s.log,s.logMeta,s.progreso].flatMap(m=>Object.keys(m?.[h.id]||{})));
     for (const d of dias) {
       const m=s.log?.[h.id]?.[d], p=s.progreso?.[h.id]?.[d], x=s.logMeta?.[h.id]?.[d];
@@ -3165,6 +3170,10 @@ function regAnotar(en) {
   if (!nocheCopia) return;
   const antes=regBase?.copia===nocheCopia?regBase.marcas:regInventario(JSON.parse(nocheCopia));
   const ahora=regInventario(state), nuevos=[];
+  for(const h of state.habits){
+    const clave='Hábito/'+h.id, previo=antes.get(clave)?.plan, actual=ahora.get(clave)?.plan;
+    if(actual && previo!==actual) h.planMod=Math.max(en,(+h.planMod||0)+1);
+  }
   function cambio(x,pre,accion) {
     const ms=accion!=='Retirado' && x.en && (!pre || x.en!==pre.en) && Math.abs(x.en-en)<60000?x.en:en;
     const z=ms===x.en && Number.isInteger(x.z)?x.z:new Date(ms).getTimezoneOffset();
@@ -3240,6 +3249,11 @@ function unirLog(x, y, n) {
 // reciente, salvo que eligieras «Sin plan» ese día), la graduación (manda lo último que pasó) y los días en que ya cobró su XP.
 function unirHabito(n, o) {
   const F = /^\d{4}-\d\d-\d\d$/, f = v => typeof v === 'string' && F.test(v), fechas = L => (Array.isArray(L) ? L : []).filter(f), r = { ...n };
+  if ((+o.planMod || 0) > (+n.planMod || 0)) {
+    for (const k of [...hbCamposPlan(),'planMod','accionNombre','accionBaseManual']) {
+      if (Object.hasOwn(o,k)) r[k]=o[k]; else delete r[k];
+    }
+  }
   if (n.horarioSemanal || o.horarioSemanal) r.horarioSemanal = hbUnirSemana(o.horarioSemanal, n.horarioSemanal);
   if (n.detallesDia || o.detallesDia) r.detallesDia = hbUnirDetallesDia(o.detallesDia, n.detallesDia);
   if ((+o.ordenEn || 0) > (+n.ordenEn || 0)) { if (typeof o.orden === 'number') r.orden = o.orden; else delete r.orden; r.ordenEn = +o.ordenEn; if (o.trasAntesDelOrden && n.despues === o.trasAntesDelOrden) { r.despues = ''; r.trasAntesDelOrden = o.trasAntesDelOrden; } if (Array.isArray(o.horasOrden)) { r.horas = [...o.horasOrden]; r.horasOrden = [...o.horasOrden]; } }   // 2.21 (M) · el orden más reciente, aunque la otra copia guardara después
@@ -3938,6 +3952,7 @@ async function pushCloud() {
   try {
     await destino.set(JSON.parse(JSON.stringify(state)));
     if (destino !== cloudRef || !comprobarPerfil()) return;
+    clearTimeout(retryTimer); retryTimer = 0;
     pending = false; savedAt = Date.now(); setSync('ok');
   }
   catch (e) {
@@ -3946,7 +3961,8 @@ async function pushCloud() {
     clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (pending && destino === cloudRef) pushCloud(); }, 15000);
   }
   writing = false;
-  if (dirty) { dirty = false; pushCloud(); }
+  // Si falló, el temporizador retomará la copia más reciente sin entrar en un bucle.
+  if (dirty) { dirty = false; if (!pending) pushCloud(); }
 }
 // Lo que no pudo subirse se reintenta al volver la conexión y al volver a la app.
 addEventListener('online', () => { if (pending) pushCloud(); else window.nubePull?.(); });
@@ -4220,23 +4236,70 @@ function signOut() { return salirPerfil(auth); }
 // Un registro por persona en la tabla «estados»: {user_id, data, updated_at}.
 let pollTimer = 0, lastSeen = '';
 async function connectSupabase() {
-  const uid = auth?.uid, conexion = ++conexionPerfil, seen = claveCuenta('habit-seen', uid);
+  const uid = auth?.uid, conexion = ++conexionPerfil;
   const vigente = () => conexion === conexionPerfil && !!sesionActual(uid);
   if (!uid || !vigente()) return;
   setSync('wait');
   let leyendo = false, escrituras = 0;
-  const recordar = fecha => {
-    lastSeen = fecha || lastSeen;
-    try { localStorage.setItem(seen,lastSeen); } catch {}
-  };
-  try { lastSeen = localStorage.getItem(seen) || ''; } catch { lastSeen = ''; }
+  // Solo vale la versión que ESTA pestaña leyó y combinó, nunca la de otra pestaña.
+  lastSeen = '';
+  const ruta = '/rest/v1/estados', filtroCuenta = 'user_id=eq.' + encodeURIComponent(uid);
+  const leer = filtro => supa(ruta+'?select=data,updated_at&'+filtroCuenta+filtro,{token:auth.access_token});
+  const editandoTarea = () => view === 'tareas' && document.querySelector('#msg-dialog[open]');
+  function combinar(row) {
+    if (!row?.updated_at || !row.data || typeof row.data !== 'object' || Array.isArray(row.data))
+      throw new Error('Estado de cuenta incompleto');
+    const remote = normalize(row.data);
+    const merged = mergeStates(JSON.parse(JSON.stringify(state)), remote);
+    const localChanged = canon(merged) !== canon(state);
+    const remoteChanged = canon(merged) !== canon(remote);
+    if (!vigente()) throw new Error('sin sesión');
+    if (localChanged) {
+      // Cambiar de lista en el otro dispositivo no debe redirigir una tarea a medio escribir.
+      if (view === 'tareas' && nubeLista && merged.tareas.listas.some(l => l.id === state.tareas.activa)) {
+        merged.tareas.activa = state.tareas.activa;
+      }
+      snapshotLocal(); state = merged; nocheGuardarLocal();
+    }
+    lastSeen = row.updated_at;
+    if (localChanged) renderAll();
+    return remoteChanged;
+  }
   const destino = { set: async data => {
     if (!vigente() || !(await ensureToken()) || !vigente()) throw new Error('sin sesión');
     escrituras++;
-    const rows = await supa('/rest/v1/estados', { method:'POST', token:auth.access_token,
-      body:{user_id:uid, data, updated_at:new Date().toISOString()},
-      headers:{Prefer:'resolution=merge-duplicates,return=representation'} }).catch(e => { if (e.code === '42P01' || e.status === 404) e.code = 'notable'; throw e; });
-    if (vigente()) recordar(rows?.[0]?.updated_at);
+    // PATCH condicional: cero filas implica otra versión. En el alta simultánea,
+    // solo un POST gana. El perdedor combina las dos copias antes de volver a escribir.
+    for (let intento = 0; intento < 2; intento++) {
+      if (!vigente()) throw new Error('sin sesión');
+      const base = lastSeen;
+      const updated_at = new Date(Math.max(Date.now(),base ? Date.parse(base)+1 : 0)).toISOString();
+      const filtro = base ? '&'+filtroCuenta+'&updated_at=eq.'+encodeURIComponent(base) : '';
+      let filas;
+      try {
+        filas = await supa(ruta+'?select=updated_at'+filtro,{
+          method:base?'PATCH':'POST',token:auth.access_token,
+          body:base?{data,updated_at}:{user_id:uid,data,updated_at},
+          headers:{Prefer:'return=representation'}
+        });
+      } catch (e) {
+        if (e.code === '42P01' || e.status === 404) e.code='notable';
+        if (e.code !== '40001' && e.code !== 'PT409' && !(e.status === 409 && !base)) throw e;
+        filas=[];
+      }
+      if (!vigente()) throw new Error('sin sesión');
+      if (!Array.isArray(filas) || filas.length > 1 || (filas.length && !filas[0]?.updated_at))
+        throw new Error('No se confirmó la versión guardada');
+      if (filas.length) { lastSeen = filas[0].updated_at; return; }
+      if (intento || editandoTarea()) break;
+      const rows = await leer('');
+      if (!vigente() || !Array.isArray(rows) || rows.length !== 1 || editandoTarea()) break;
+      // Usar el estado vivo incluye cambios hechos durante cualquiera de las esperas.
+      if (!combinar(rows[0])) return;
+      data = JSON.parse(JSON.stringify(state));
+      dirty = false;
+    }
+    throw new Error('La copia en la nube cambió. Se reintentará la combinación.');
   }};
   const pull = async (soloCambios = false) => {
     if (!vigente() || leyendo || writing || dirty || pending) return;
@@ -4247,34 +4310,23 @@ async function connectSupabase() {
       if (!(await ensureToken()) || !vigente()) { if (vigente()) setSync('error'); return; }
       // Durante una consulta rápida, PostgREST solo devuelve el documento si cambió.
       const filtro = soloCambios && nubeLista && lastSeen ? '&updated_at=neq.' + encodeURIComponent(lastSeen) : '';
-      const rows = await supa(`/rest/v1/estados?select=data,updated_at&user_id=eq.${encodeURIComponent(uid)}${filtro}`, {token:auth.access_token});
+      const rows = await leer(filtro);
       if (!vigente() || inicio !== escrituras || writing || dirty || pending) return;
-      if (!Array.isArray(rows)) throw new Error('Respuesta de la cuenta incompleta');
+      if (!Array.isArray(rows) || rows.length > 1) throw new Error('Respuesta de la cuenta incompleta');
       // Hasta leer esta cuenta, las ediciones siguen en el dispositivo. Así un guardado
       // temprano no puede sustituir el estado remoto antes de combinar las dos copias.
       const row = rows[0];
       if (!row && filtro) { setSync('ok'); return; }
       if (!row) {
+        lastSeen = '';
         cloudRef = destino;
         if (hayDatosPerfil(state)) pushCloud(); else setSync('ok');
         nubeCombinada(); return;
       }
       if (nubeLista && row.updated_at && row.updated_at === lastSeen) { setSync('ok'); return; }
-      if (!row.data || typeof row.data !== 'object' || Array.isArray(row.data)) throw new Error('Estado de cuenta incompleto');
-      if (view === 'tareas' && document.querySelector('#msg-dialog[open]')) return;
-      const remote = normalize(row.data);
-      const merged = mergeStates(JSON.parse(JSON.stringify(state)), remote);
-      const localChanged = canon(merged) !== canon(state);
-      const remoteChanged = canon(merged) !== canon(remote);
+      if (editandoTarea()) return;
+      const remoteChanged = combinar(row);
       if (!vigente()) return;
-      if (localChanged) {
-        // Cambiar de lista en el otro dispositivo no debe redirigir una tarea a medio escribir.
-        if (view === 'tareas' && nubeLista && merged.tareas.listas.some(l => l.id === state.tareas.activa)) {
-          merged.tareas.activa = state.tareas.activa;
-        }
-        snapshotLocal(); state = merged; nocheGuardarLocal(); renderAll();
-      }
-      recordar(row.updated_at);
       cloudRef = destino;
       if (remoteChanged) pushCloud(); else setSync('ok');
       nubeCombinada();
