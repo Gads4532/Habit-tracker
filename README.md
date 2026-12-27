@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Propósito y metas SMART · 2.66.1
+
+[Propósito](https://gads4532.github.io/Habit-tracker/?v=proposito) ofrece 17 áreas. En **Patrones → Mis áreas personales → Vincular con Propósito**, revisa las parejas y guarda. Puedes editar el nombre, el propósito y las acciones en ambas vistas. Al elegir **Sin vincular** reaparece la ficha anterior sin perder tus metas.
+
+El rumbo se puede consultar siempre. Cada meta tiene su propio plazo. Entra en su área y abre **Otros plazos para una meta SMART**, o elige la fecha en el tercer paso del formulario. Para una meta de hoy basta una etapa.
+
 ## Patrones y widgets de Android · 2.66.0
 
 Abre [Patrones](https://gads4532.github.io/Habit-tracker/?v=patrones) desde Apartados o Hábitos. Para abrir siempre en esa pantalla elige **Ajustes → Al abrir la app → Patrones**. El nuevo tema oscuro se puede cambiar en **Ajustes → Apariencia, teléfono y sonido**.

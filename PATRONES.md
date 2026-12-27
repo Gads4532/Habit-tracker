@@ -18,6 +18,13 @@ Patrones utiliza los registros de Organización Personal. No necesitas una cuent
 | [Conexión de IA](https://pattrn.io/es/docs/connect-ai-apps) | **Importar y conectar** revisa hábitos CSV y JSON antes de añadirlos. Ofrece un [servidor MCP local de solo lectura](herramientas/README.md) basado en un resumen exportado. No da acceso permanente a tu cuenta ni se conecta a Pattrn Cloud. |
 | [Comunidad](https://pattrn.io/es/docs/community) y [amistades](https://pattrn.io/es/docs/friends-and-leaderboard) | **Mi círculo** incluye intercambios mediante código o archivo y un espacio en línea por invitación. Permite compartir plantillas, retos, eventos, encuestas, sugerencias y mensajes, responder, reaccionar y bloquear. La clasificación es voluntaria. Las fotos se comparten por archivo. El modo en línea muestra las 80 publicaciones más recientes y los votos agregados. Pulsa Actualizar para ver novedades. La traducción requiere un navegador compatible. |
 
+## Conectar el plan con Propósito
+
+1. En [Traer o enviar mi plan](https://gads4532.github.io/Habit-tracker/?v=patrones&pt=vinculo), selecciona las áreas que quieres guardar. También puedes crearlas a mano.
+2. En **Mis áreas personales → Vincular con Propósito** revisa las parejas de áreas y guarda. La app sugiere nombres coincidentes. Si el plan contiene las 17 áreas ordenadas también propone esa numeración para las fichas vacías. Cada área se puede vincular una sola vez. Las fichas originales se recuperan con **Sin vincular**.
+3. En **Ver propósito y plazos** consulta el rumbo y crea cada meta con su fecha. Puedes elegir hoy, una o dos semanas, uno, dos o tres meses, cada trimestre hasta tres años, cinco años o una fecha concreta. Las fechas mensuales se ajustan al último día del mes cuando es necesario. Para un objetivo de hoy se admite una sola etapa.
+4. Si necesitas compartir la revisión con Notion, vuelve a **Traer o enviar mi plan** y selecciona las áreas. Se envían el nombre, el propósito y las acciones que elijas. Las metas SMART y sus avances quedan en la aplicación.
+
 ## Interpretar los seis indicadores
 
 La escala de color va de coral por debajo de 40 a ámbar entre 40 y 74 y verde desde 75. Un guion indica que aún no hay datos. El indicador central usa la media de las áreas disponibles. No se asignan puntos por abrir la aplicación.
