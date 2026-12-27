@@ -93,6 +93,12 @@ def probar(browser, ancho):
     q('#actividad-hecha').click()
     expect(boton).to_contain_text('Misión cumplida')
     assert page.evaluate("state.tareas.items.find(t=>t.id==='s').hecha")
+    # Los bonos por práctica están programados 1,4 s después de la marca.
+    # Tomar la referencia una vez contabilizados para aislar el efecto de recargar.
+    page.wait_for_function("""() => {
+        const d=today(), e=state.enfoque, registro=e.xpLog[d] || {};
+        return Object.keys(registro).filter(k=>k.startsWith('sor:')).length === (e.dias[d]?.sorpresas || 0);
+    }""",polling=80)
     fin=xp()
     expect(boton).to_contain_text(str(fin)+' XP')
     abrir()
@@ -101,7 +107,7 @@ def probar(browser, ancho):
     expect(q('[data-j-cambiar]')).to_have_count(0)
     page.reload()
     abrir()
-    assert xp()==fin and fin>puntos
+    assert xp()==fin and fin>puntos, (puntos, fin, xp())
     q('.pr-metrica summary').click()
     q('[data-j-modo=racha]').click()
     expect(q('[data-j-xp]')).to_contain_text('Racha')
