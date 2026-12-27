@@ -107,7 +107,19 @@ def comprobar(browser, ancho):
     p.clock.set_fixed_time('2026-09-15T10:00:00-04:00')
     p.reload()
     assert sorted(p.evaluate('estAcumulados().map(b=>b.id)')) == sorted(ids)
-    p.evaluate('est.terminar(est.rutas()[0].id)')
+    # Terminar no permite descartar los acumulados. Archivar sí permite pausar y volver.
+    assert not p.evaluate('est.terminar(est.rutas()[0].id)')
+    assert sorted(p.evaluate('estAcumulados().map(b=>b.id)')) == sorted(ids)
+    ruta = p.evaluate('est.rutas()[0].id')
+    p.evaluate('id=>est.archivar(id,true)', ruta)
+    assert p.evaluate('estAcumulados().length') == 0
+    p.evaluate('id=>est.archivar(id,false)', ruta)
+    assert sorted(p.evaluate('estAcumulados().map(b=>b.id)')) == sorted(ids)
+    assert p.evaluate('''() => {
+        const r = est.rutas()[0];
+        for (const b of r.plan) est.marcar(b.id,true,{min:40,ej:5,cantidad:5});
+        return !!est.terminar(r.id)?.terminada;
+    }''')
     assert p.evaluate('estAcumulados().length') == 0
     assert not errores, errores
     print(ancho, 'Acumulación, recálculo, parciales, deshacer, mover y cierre verificados.', flush=True)

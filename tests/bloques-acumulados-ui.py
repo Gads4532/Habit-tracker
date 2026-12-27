@@ -32,21 +32,36 @@ def comprobar(browser, ancho):
     p.locator('#bt-f-quitar').click()
     p.clock.set_fixed_time('2026-09-13T21:52:45.123Z')
     p.reload()
-    assert p.evaluate('btAcumulados().map(a=>a.titulo)') == ['Primero', 'Sin abrir']
     foto = p.evaluate("JSON.stringify(state.enfoque.agendaHist)")
-    expect(p.locator('#bt-pendientes')).to_contain_text('Primero')
-    p.evaluate("""document.querySelector('.tabs .tab[data-view="agenda"]').click()""")
-    p.locator('#view-agenda [data-acum-abrir]').click()
-    fila = p.locator('#sheet-body [data-acum-fila]').filter(has_text='Primero')
-    expect(fila).to_have_count(1)
-    fila.locator('[data-acum-ver]').click()
+    historial = p.locator('#bt-hist-fecha')
+    lista = p.locator('#bt-hist-lista')
+    hecho = p.locator('#bt-f-recuperar')
+    expect(p.locator('#bt-pendientes')).to_have_count(0)
+    expect(historial).to_have_value('')
+    expect(lista.locator('[data-bt-ver]')).to_have_count(0)
+    expect(p.locator('#view-bloques')).not_to_contain_text('Primero')
+    expect(p.locator('#view-bloques')).to_contain_text('Futuro')
+    historial.select_option('2026-09-11')
+    expect(lista).to_contain_text('Sin abrir')
+    expect(lista).not_to_contain_text('Primero')
+    historial.select_option('2026-09-10')
+    expect(lista).not_to_contain_text('Sin abrir')
+    expect(lista.locator('[data-bt-ver]').filter(has_text='Terminado')).to_contain_text('Completado')
+    fila = lista.locator('[data-bt-ver]').filter(has_text='Primero')
+    expect(fila).to_contain_text('Sin marcar')
+    assert lista.evaluate("el=>el.scrollWidth <= el.clientWidth+1")
+    lista.locator('[data-bt-ver]').filter(has_text='Retirado').click()
+    expect(hecho).to_have_count(0)
+    p.locator('#bt-f-x').click()
+    fila.click()
+    expect(hecho).to_contain_text('ese día')
     if ancho == 320:
         p.evaluate("""() => {
             window.escrituraLocal = Storage.prototype.setItem;
             Storage.prototype.setItem = () => { throw new DOMException('Cuota agotada', 'QuotaExceededError') };
         }""")
         p.locator('#bt-f-recuperar').click()
-        assert p.evaluate("btAcumulados().length") == 2
+        assert not p.evaluate("bt.lista('2026-09-10')[0].registro?.hecho")
         p.evaluate("() => {Storage.prototype.setItem = window.escrituraLocal}")
     p.locator('#bt-f-recuperar').click()
     expect(p.locator('#bt-f-recuperar')).to_contain_text('Deshacer')
@@ -58,18 +73,20 @@ def comprobar(browser, ancho):
     }""")
     p.reload()
     assert p.evaluate("JSON.stringify(state.enfoque.agendaHist)") == foto
-    assert p.evaluate('btAcumulados().map(a=>a.titulo)') == ['Sin abrir']
+    historial.select_option('2026-09-10')
+    expect(fila).to_contain_text('Completado')
     assert p.evaluate("""() => state.registroActividad.filter(x=>x.tipo==='Bloque de tiempo' &&
         x.t==='Primero' && x.dia==='2026-09-10' && x.accion==='Anotado' && x.en===Date.now()).length""") == 1
     p.clock.set_fixed_time('2026-09-13T21:54:52.231Z')
-    p.evaluate("bt.abrir(bt.lista('2026-09-10')[0].id)")
+    fila.click()
     p.locator('#bt-f-recuperar').click()
     assert p.evaluate("""() => {
         const r = bt.lista('2026-09-10')[0].registro;
         return !r.hecho && r.en===Date.now();
     }""")
     p.reload()
-    assert p.evaluate('btAcumulados().length') == 2
+    historial.select_option('2026-09-10')
+    expect(fila).to_contain_text('Sin marcar')
     assert p.evaluate("""() => {
         const e = state.enfoque, b = bt.lista('2026-09-10')[0];
         const otro = {...b, cambiado:Date.now()+1,t:'Nombre nuevo',registro:{...b.registro,hecho:true,en:b.registro.en-3}};
@@ -80,26 +97,40 @@ def comprobar(browser, ancho):
         const vivo=e.bloquesT.find(x=>x.id===b.id);
         state.tareas.items.push({id:'hija',titulo:'Hacer',hecha:false});
         vivo.items=[{tipo:'tarea',ref:'hija',t:'Hacer'}];
-        if (btAcumulados().length!==1) return false;
         e.agendaHist[b.fecha].push({tipo:'tarea',ref:'hija',t:'Hacer'});
-        const ok = !!fila && !btAcumulados().length;
-        e.agendaHist[b.fecha].pop();
-        vivo.items=[];
-        state.tareas.items.pop();
         save();
-        return ok;
+        return !!fila;
     }""")
-    # Un bloque pendiente conserva su identidad al envejecer y un cierre tardío
-    # sigue disponible para correcciones aunque hayan pasado dos meses.
+    # El bloque se puede anotar en su día aunque una de sus tareas también
+    # tenga fila en Agenda. Anotarlo no altera el estado propio de la tarea.
+    p.reload()
+    historial.select_option('2026-09-11')
+    lista.locator('[data-bt-ver]').filter(has_text='Sin abrir').click()
+    expect(hecho).to_have_count(0)
+    p.locator('#bt-f-x').click()
+    historial.select_option('2026-09-10')
+    fila.click()
+    hecho.click()
+    assert p.evaluate("state.tareas.items.find(x=>x.id==='hija').hecha===false")
+    p.locator('#bt-f-x').click()
+    expect(historial).to_have_value('2026-09-10')
+    expect(fila).to_contain_text('Completado')
+    fila.click()
+    hecho.click()
+    # Tras más de dos meses se puede seguir consultando y corrigiendo en su día.
     p.clock.set_fixed_time('2026-12-03T11:04:59.732Z')
     p.reload()
-    p.evaluate("btAcumulados().find(x=>x.titulo==='Primero').abrir()")
-    p.locator('#bt-f-recuperar').click()
+    expect(historial).to_have_value('')
+    historial.select_option('2026-09-10')
+    fila.click()
+    hecho.click()
     p.reload()
     assert p.evaluate("""() => bt.lista('2026-09-10').find(b=>b.t==='Primero')?.registro.hecho""")
-    assert not p.evaluate("btAcumulados().some(x=>x.titulo==='Primero'||x.titulo==='Retirado')")
+    historial.select_option('2026-09-10')
+    expect(fila).to_contain_text('Completado')
+    expect(lista).not_to_contain_text('Retirado')
     assert not errores, errores
-    print(ancho, 'bloques acumulados, hora precisa, corrección, fusión y exclusiones', flush=True)
+    print(ancho, 'bloques por fecha, hora precisa, corrección, fusión y exclusiones', flush=True)
     p.close()
 
 
