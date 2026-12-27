@@ -88,11 +88,11 @@ def probar(browser):
       const proposito={area:1,horizonte:'corto'};
       const e=normalize({enfoque:{
         proposito:{global:{frase:'x'.repeat(800), paso:{}, cambiado:-1},
-          areas:{0:{frase:'mal'},16:{frase:'mal'},3:{nombre:'z'.repeat(200)},4:null}},
+          areas:{0:{frase:'mal'},18:{frase:'mal'},3:{nombre:'z'.repeat(200)},4:null}},
         metas:[{id:'h',plazo:'medio',proposito},
           {id:'m',modo:'etapas',metrica:'Medalla de estudio',etapas:[{id:'1'},{id:'2'}],
            vinc:[{tipo:'ruta',ref:'r'}],proposito},
-          {id:'n',proposito:{area:16,horizonte:'largo'}},
+          {id:'n',proposito:{area:18,horizonte:'largo'}},
           {id:'p',proposito:{area:1,horizonte:'falso'}}]
       }}).enfoque;
       const {global:g,areas}=e.proposito;
