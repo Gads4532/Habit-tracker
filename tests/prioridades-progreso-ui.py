@@ -37,6 +37,8 @@ def probar(b,ancho):
     expect(q('#pr-progreso [data-pr-ampliar]')).to_have_text('Ver todas (4) ›')
     q('.pr-resumen [data-pr-revision]').click()
     expect(q('.pr-dias button')).to_have_count(7)
+    assert q('.pr-dias').evaluate("e=>getComputedStyle(e).display==='grid' && e.scrollWidth<=e.clientWidth+1")
+    assert q('[data-pr-plazo]').evaluate_all("bs=>bs.every(b=>b.getBoundingClientRect().height>=44)")
     expect(q('[data-pr-vence]')).to_have_count(0)  # Domingo
     q('[data-pr-plazo="mes"]').click()
     expect(q('[data-pr-vence]')).to_have_count(3)  # Hasta el 31
@@ -94,6 +96,8 @@ def probar(b,ancho):
     assert p.evaluate("['#pr-progreso','#pr-diarias','#ag-plan','.pr-directos'].every(s=>{const b=document.querySelector(s);return b.scrollWidth<=b.clientWidth+1})")
     q('.pr-todas').click()
     expect(q('#pr-mis-metas article')).to_have_count(4)
+    assert q('.pr-hoja').evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    assert q('#pr-mis-metas .pr-barra').first.bounding_box()['height']>=6
     q('.pr-hoja input').fill('relatos')
     expect(q('#pr-mis-metas article:visible')).to_have_count(1)
     q('[data-pr-pin="1"]').click()
