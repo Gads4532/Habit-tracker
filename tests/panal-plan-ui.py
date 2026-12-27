@@ -121,6 +121,14 @@ def probar(browser, ancho):
             assert page.evaluate("""id => state.enfoque.metas.find(m =>
               'smart:'+m.id===id).etapas[0].hecho""", clave) is hecho
         if reservar:
+            practica.locator('[data-pa-aprender]').click()
+            ficha = page.locator('#sheet-body .ap-detalle')
+            sin_desborde(ficha)
+            expect(ficha.locator('[data-ap-check]').first).to_be_visible()
+            ficha.locator('[data-ap-fijar]').click()
+            expect(ficha.locator('[data-ap-fijar]')).to_have_text('Desvincular')
+            ficha.locator('[data-ap-volver]').click()
+            expect(selector).to_have_value(clave)
             titulo = 'Revisión de la segunda semana'
             practica.locator('[data-pa-bloque]').click()
             page.locator('#bt-e-t').fill(titulo)
