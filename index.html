@@ -1428,6 +1428,12 @@ main:has(#view-prioridades:not([hidden])) #pr-columna{display:block;scroll-margi
   #pr-progreso [data-pr-revision] span{font-size:.85rem}
 }
 
+#pr-progreso .pr-orden-dia{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px;margin:0 0 10px}
+#pr-progreso .pr-orden-dia button{display:flex;align-items:center;text-align:left;gap:9px;min-height:48px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;min-width:0;overflow-wrap:anywhere}
+#pr-progreso .pr-orden-dia b{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:var(--soft);font-size:.92rem;font-variant-numeric:tabular-nums}
+#pr-progreso .pr-orden-dia span{font-size:.94rem;font-weight:650;line-height:1.25}
+#pr-progreso .pr-orden-dia small{display:block;color:var(--muted);font-size:.82rem;font-weight:450;margin-top:3px}
+#pr-progreso .pr-orden-dia .pr-permanente b{background:color-mix(in srgb,var(--green) 18%,var(--bg))}
 /* FIN PR ESTILO */
 #view-patrones .pt-switch button{background:none;color:var(--pt-ink);padding:8px;min-height:44px;font-size:.86rem;position:relative}
 #view-patrones .pt-switch button[aria-pressed=true]{color:var(--text);font-weight:655}
@@ -1977,7 +1983,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.69.1';
+const APP_VERSION = '2.69.2';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -4304,6 +4310,60 @@ function ordenVistaFusion(a, b) {
   }
   return r;
 }
+// Orden por cuenta. Las prioridades se aplican al leer, sin modificar la
+// secuencia guardada de las rutinas, el horario, la racha ni las marcas.
+function prioridadesActivas(d=today()){
+  const p=state.patrones, lista=[];
+  for(const tipo of ['permanente','temporal']){
+    const x=p?.['prioridad:'+tipo]?.v;
+    if(!x || typeof x.titulo!=='string' || !x.titulo.trim() || typeof x.meta!=='string' ||
+       !Array.isArray(x.habitos) || !Array.isArray(x.metas))continue;
+    if(tipo==='temporal' && (!hbFechaValida(x.desde) || !hbFechaValida(x.hasta) || d<x.desde || d>x.hasta))continue;
+    lista.push({...x,tipo});
+  }
+  return lista;
+}
+function prioridadDelDia(it,lista){
+  if(!it)return -1;
+  return lista.findIndex(x=>it.tipo==='habito'?x.habitos.includes(it.ref):
+    Array.isArray(x.actividades) && x.actividades.includes(it.tipo) && ['estudio','examen'].includes(it.tipo));
+}
+function prioridadEnHabito(h,d,lista){
+  if(!h || !lista.length)return -1;
+  if(!h.rutina)return lista.findIndex(x=>x.habitos.includes(h.id));
+  const pasos=hbHijosOrd(h.id).filter(k=>hbAplica(k,d) && !mark(k,d) && !hbFuera(k,d));
+  return lista.findIndex(x=>pasos.some(k=>x.habitos.includes(k.id)));
+}
+function prioridadEtiqueta(h,d=today()){
+  const lista=prioridadesActivas(d);
+  if(!lista.length || (!h.rutina && (!hbAplica(h,d) || mark(h,d) || hbFuera(h,d))))return '';
+  const i=prioridadEnHabito(h,d,lista);
+  return i<0?'':`<span class="hb-prioridad">${i+1} · ${esc(lista[i].titulo)}</span>`;
+}
+function prioridadOrdenHoy(hoy,d){
+  const lista=prioridadesActivas(d);
+  if(!lista.length)return hoy;
+  const pesos=new Map(hoy.map(h=>{
+    const i=!h.rutina && (mark(h,d) || hbFuera(h,d))?-1:prioridadEnHabito(h,d,lista);
+    return [h,i<0?lista.length:i];
+  }));
+  return hoy.slice().sort((a,b)=>pesos.get(a)-pesos.get(b));
+}
+function prioridadOrdenMetas(filas,pin){
+  const lista=prioridadesActivas();
+  // Primero una tarjeta principal por prioridad. Después, las metas afines
+  // activas. La estrella y el orden normal se conservan para las restantes.
+  const valor=m=>{
+    if(!m.archivada && !m.hecha && !m.pausada && !m.estado){
+      const i=lista.findIndex(x=>x.meta===m.id);
+      if(i>=0)return i;
+      const j=lista.findIndex(x=>x.metas.includes(m.id));
+      if(j>=0 && !m.futura)return lista.length+j;
+    }
+    return lista.length*2+(m.id===pin?0:1);
+  };
+  return filas.slice().sort((a,b)=>valor(a)-valor(b));
+}
 function vistaOrdenada(clave, lista, id = x => x.id) {
   const ids = state.enfoque?.ordenVista?.[clave]?.ids;
   if (!Array.isArray(ids)) return lista;
@@ -4471,7 +4531,7 @@ function render() {
   const hbD = hbDiaVer();   // 2.22.5 (H) · un día anterior: su lista, para verla y llenarla
   if (hbD) { $('#list').innerHTML = hbPasHtml(hbD); return; }
   const cons = top.filter(h => !h.rutina && h.graduado), act = top.filter(h => h.rutina || !h.graduado);
-  const hoy = act.filter(h => h.rutina || isSched(h, t)), otros = act.filter(h => !h.rutina && !isSched(h, t));
+  const hoy = prioridadOrdenHoy(act.filter(h => h.rutina || isSched(h, t)),t), otros = act.filter(h => !h.rutina && !isSched(h, t));
   // 2.21 (C) · Lo pendiente arriba y lo hecho abajo, plegado («Hechos hoy · n»).
   const hbRecien = h => !!hbBajaId && (h.id === hbBajaId || (h.rutina && hbHijosOrd(h.id).some(x => x.id === hbBajaId)));   // 2.21 (F) · primero el pop, después baja
   const hbListo = h => hbHechoHoy(h) || hbSemListoHoy(h);   // 2.22.5 (W) · «Ya cumplido esta semana» va abajo, con lo hecho
@@ -5000,6 +5060,7 @@ function routineHTML(r) {
     <div class="row">
       <button class="check ${checkClass}" data-act="toggle" data-id="${r.id}" aria-label="Abrir rutina">${icon(r.icono)}</button>
       <button class="title" data-act="toggle" data-id="${r.id}" aria-expanded="${open.has(r.id)}">
+        ${prioridadEtiqueta(r)}
         <div class="hb-titulo"><span class="name"><strong>${esc(r.nombre)}</strong></span>${duracionNombreHtml(r.nombre,cuentan.reduce((n,h) => n + hbMinDia(h),0))}</div>
         ${open.has(r.id) ? '' : window.hbMetaFase?.(cuentan.map(h=>h.id)) || ''}
         <span class="hb-progreso">${cuentan.length ? `${done} de ${cuentan.length} hechos` : kids.length ? 'Sin pendientes hoy' : 'Sin hábitos hoy'}</span>
@@ -5101,6 +5162,7 @@ function habitHTML(h) {
       <button class="check ${checkClass}" data-act="${act}" data-id="${h.id}"${mtAttr} style="${style}"
         aria-label="${m ? 'Deshacer' : versionMinima ? 'Marcar versión mínima hecha' : mtAttr ? hbMtPriTxt(mt) : act === 'timer' ? esc('Temporizador de ' + deHoy.nombre) : act === 'plus' ? esc('Añadir 1 ' + hbUnidadCantidad(h, 1)) : 'Marcar hecho'}">${inner}</button>
       <button class="title" data-act="toggle" data-id="${h.id}" aria-expanded="${open.has(h.id)}">
+        ${prioridadEtiqueta(h)}
         <div class="hb-titulo"><span class="name"><strong>${hbNombreHtml(deHoy)}</strong></span>${duracionNombreHtml(deHoy.nombre,hbMinDia(h,t))}</div>
         ${sched ? hbRopaHtml(window.hbRopaTexto?.(h)) : ''}
         ${hbDatosHoy(h, false, open.has(h.id))}
@@ -9038,6 +9100,8 @@ const HB_NOMBRE_CSS = `
   .duracion-nombre { display:inline-block; max-width:100%; vertical-align:baseline; color:color-mix(in srgb,var(--text) 80%,var(--bg)); font-size:.91em; font-weight:650; font-variant-numeric:tabular-nums; white-space:normal; text-wrap:balance; }
   .hb-medida { background:color-mix(in srgb,var(--green) 16%,transparent); color:inherit; font-weight:750; font-variant-numeric:tabular-nums; border-radius:.25em; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
   .hb-medida.corta { display:inline-block; max-width:100%; vertical-align:top; }
+  .hb-prioridad { display:block; font-size:.8rem; color:color-mix(in srgb,var(--green) 48%,var(--text));
+    font-weight:680; line-height:1.35; margin:0 0 3px; white-space:normal; overflow-wrap:anywhere }
   .hb-meta-fase { display:block; min-width:0; flex:1 0 100%; margin-top:4px; white-space:normal;
     overflow-wrap:anywhere; text-align:left; color:color-mix(in srgb,var(--text) 78%,var(--bg)); font-size:.86rem;
     font-weight:450; line-height:1.38; letter-spacing:normal; font-variant-numeric:tabular-nums }
@@ -18711,6 +18775,18 @@ function agSinHoraOrden(L) {
   let RK = new Map(); try { RK = hbRangoMapa(); } catch {}
   const slots = []; R.forEach((it, i) => { if (it.tipo === 'habito' && agRkN(it) === 1e9) slots.push(i); });
   const hs = slots.map(i => R[i]).sort((a, b) => (RK.get(a.ref) ?? 1e7) - (RK.get(b.ref) ?? 1e7)); slots.forEach((i, k) => { R[i] = hs[k]; });
+  // En Agenda solo se adelantan acciones sin hora ni posición manual.
+  // Los pasos de una rutina permanecen juntos y en su secuencia original.
+  const focos=prioridadesActivas();
+  if(focos.length){
+    const orden=it=>{
+      if(agRkN(it)!==1e9)return -1;
+      if(it.tipo==='habito' && hbRutCad(it.ref))return focos.length;
+      const i=prioridadDelDia(it,focos);
+      return i<0?focos.length:i;
+    };
+    R.sort((a,b)=>orden(a)-orden(b));
+  }
   return hbRutListaOrd(R, it => it.tipo === 'habito' ? it.ref : '');   // los de una rutina, en el orden de la rutina
 }
 // La rutina de un hábito si sigue la cadena automática (despues vacío); si va a su hora o detrás de otro elegido, ''.
@@ -20813,6 +20889,10 @@ function agJornada(it, fecha = today()) {
   return it.tipo === 'estudio' ? window.est?.jornadaInfo(it.ref, fecha) || '' : '';
 }
 // Duración y cantidad en una sola línea, incluso en la lista compacta.
+function agEtiquetaPrioridad(it){
+  const lista=prioridadesActivas(), i=prioridadDelDia(it,lista);
+  return i<0?'':`<span class="hb-prioridad">${i+1} · ${esc(lista[i].titulo)}</span>`;
+}
 function agNombreJornada(nombre, it, jornada, habito) {
   const minutos = agMinNombre(it);
   if (!jornada) return nombreConDuracionHtml(nombre, minutos, habito);
@@ -21977,7 +22057,7 @@ function renderAg() {
     const habito = it.tipo === 'habito' ? agFuente(it) : null;
     const mas = [Kt.cls ? '' : edad, cadM.get(it.id)?.falta ? `«${esc(cadM.get(it.id).falta)}» no está hoy` : '', mv >= 3 ? `<span class="ag-mov">Movida ${mv} veces</span>` : ''].filter(Boolean).join(' · ');
     return `<div ${agColorFila(it)} class="row ag-it${ok ? ' ok' : ''}${Kt.cls}${fo ? ' ag-foco' : ''}${it.tipo === 'estudio' && !fo ? ' ag-est' : ''}${pTodo ? ' og-r' : ''}${ab ? ' ag-ab' : ''}" data-id="${esc(it.id)}"${pTodo ? ` data-ok="${esc(it.id)}"` : ''}${Kt.st}>${agRkHtml(it, its)}<button class="box ag-box${ok ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="${jornada ? (ok ? 'Desmarcar jornada' : 'Marcar jornada como hecha') : 'Hecha'}" aria-pressed="${ok}"></button>
-      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div><span class="ag-tema">${agNombreJornada(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), it, jornada, habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${habito && simple && !ab ? window.hbMetaFase?.(habito.id) || '' : ''}${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
+      <div class="t rel-t" role="button" tabindex="0" data-exp="${esc(it.id)}" aria-expanded="${ab}"><div>${ok?'':agEtiquetaPrioridad(it)}<span class="ag-tema">${agNombreJornada(fo ? agbFocoTitulo(it) : jornada?.titulo || agTituloEst(it), it, jornada, habito)}</span>${hbRopaHtml(window.hbRopaTexto(habito,its))}${agJornadaHtml(jornada)}</div><small>${agOrigen(it)}${fo ? ' · Bloque protegido' : jornada?.ruta && jornada.ruta !== jornada.titulo ? '<span class="ag-ruta-detalle"> · '+esc(jornada.ruta)+'</span>' : ''}${Kt.cls && edad ? ` · ${edad}` : ''}</small>${habito && simple && !ab ? window.hbMetaFase?.(habito.id) || '' : ''}${hbDatosHoy(habito, true, ab)}${jornada && !ab ? '' : relMarkHtml(relKeyIt(it))}</div>${agContexto(it)}${!iniV && !agcOn ? '<div class="ag-fila-controles">' : ''}${ok ? '' : agPlayHtml(it,true) + agEjerciciosBtn(it)}
       ${!iniV && !agcOn ? asaVisual(it.t) : agArrPuede(it) === '' ? '<button type="button" class="ag-asa" data-asa tabindex="-1" aria-label="Arrastrar para mover" title="Arrastrar">⠿</button>' : ''}${iniV || agcOn ? agTagHtml(it, cadM, tardeIt) : agHorarioFila(it)}${!iniV && !agcOn ? '</div>' : ''}${ab ? `<div class="ag-ex">${mas ? `<small class="ag-ex-m">${mas}</small>` : ''}${agDetHtml(it, cadM, fo ? '' : agEtqCat(it))}${ivIrFilaHtml(it, ok)}<div class="ag-ex-a">${hbRopaBoton(habito)}<button type="button" class="link" data-ag-categoria="${esc(it.id)}">Categoría</button>${!ok && !fo && !['evento','estudio','bt'].includes(it.tipo) ? `<button type="button" class="link ag-ficha" data-ag-hecho-directo="${esc(it.id)}">✓ Hecho</button>` : ''}${it.tipo === 'estudio' && !fo && typeof it.ref === 'string' && it.ref ? `<button type="button" class="link ag-ficha ag-comp" data-ex-comp="${esc(it.ref)}" data-ex-it="${esc(it.id)}" aria-label="${esc((ok ? 'Editar lo estudiado de ' : 'Completar ') + (it.t || ''))}">${ok ? 'Editar' : 'Completar'}</button>` : ''}<button type="button" class="link ag-ficha" data-open="${esc(it.id)}">Abrir ficha</button><button type="button" class="ag-dots" data-mas="${esc(it.id)}" aria-label="Más acciones">⋯</button></div></div>` : ''}</div>`; };
   // 2.21.3 (C) · Los hábitos de una rutina van en UNA fila (la del primero de hoy); el resto, como siempre.
   const RG = agRutGrupos(ordV), esLead = it => RG.lead.has(it.id), visE = it => !RG.de.has(it.id) || esLead(it);
@@ -24784,6 +24864,7 @@ function qhFuentes() {
     } else if (enMarcha) min=temporizador?tempLeft(reloj)/60:(sesion.fin-Date.now())/60000;
     min=Math.max(0,Math.ceil(+min || 0));
     salida.push({id:op.id || clave(it),tipo,titulo,min,ahora,enMarcha:!!enMarcha,enAgenda:op.enAgenda!==false,
+      ordenDia:prioridadDelDia(it,prioridadesActivas(d)),
       detalle:[cuando,!oculta && dia===d && h && fmtHora(h),detalle].filter(Boolean).join(' · '),
       energia:intensidad(titulo,min,estudio), incentivo:op.incentivo || '',
       prioridad:enMarcha?110:ahora?(estudio?105:100):vencido?Math.max(prioridad,estudio?90:65):prioridad,
@@ -25002,7 +25083,9 @@ function qhFiltrar(L,p,n) {
   const peso=x=>x.prioridad + (x.enMarcha?80:x.ahora?50:0) + (n===1 && x.tipo==='bienestar'?30:0)
     + (n===2 && ['ocio','bienestar'].includes(x.tipo)?6:0) + (n>=4 && x.tipo==='estudio'?9:0)
     + (n>=3 && !x.breve && x.energia===n?4:0);
-  return candidatos.sort((a,b)=>peso(b)-peso(a));
+  if(!candidatos.some(x=>x.ordenDia>=0))return candidatos.sort((a,b)=>peso(b)-peso(a));
+  const orden=x=>x.enMarcha?-2:x.ahora?-1:x.ordenDia>=0?x.ordenDia:3;
+  return candidatos.sort((a,b)=>orden(a)-orden(b) || peso(b)-peso(a));
 }
 
 const QH_SECCIONES={agenda:'agenda',habitos:'hoy',tareas:'tareas',estudio:'estudio'};
@@ -26113,7 +26196,7 @@ function agRutFilaHtml(g, cadM, its, now, pTodo) {
     const titulo = agTituloEst(it);
     const ropa = window.hbRopaTexto(habito,its);
     const x = cadM.get(it.id), lb = `${titulo}. ${ropa ? ropa+' ' : ''}${x?.prev ? `Después de ${agTrasTxt(x)}${/^\d\d:\d\d$/.test(it.h || '') ? `, hacia las ${fmtHora(it.h)}` : ''}. ` : ''}Abrir su ficha`;
-    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${habito ? window.hbMetaFase?.(habito.id) || '' : ''}${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${hbRopaBoton(habito)}${enLista ? agHorarioFila(it) : ''}</div>`;
+    return `<div ${agColorFila(it)} class="ag-sub${o ? ' ok' : ''}" data-ref="${esc(it.ref)}" data-sub="${esc(it.id)}"><button type="button" class="asa-visual hb-num-visual hb-paso-num" data-asa-visual aria-label="Mover paso ${(indice.get(it.ref) ?? 0)+1} · ${esc(titulo)}">${(indice.get(it.ref) ?? 0)+1}<span aria-hidden="true">⠿</span></button><button type="button" class="box ag-box${o ? ' on' : ''}" data-chk="${esc(it.id)}" aria-label="Hecho: ${esc(titulo)}" aria-pressed="${o}"></button><div class="t" role="button" tabindex="0" data-open="${esc(it.id)}" aria-label="${esc(lb)}" title="${esc(lb)}"><div class="hb-nombre">${o?'':agEtiquetaPrioridad(it)}${nombreConDuracionHtml(titulo,agMinDe(it),habito)}${hbRopaHtml(ropa)}</div><small>${sm}</small>${habito ? window.hbMetaFase?.(habito.id) || '' : ''}${hbDatosHoy(habito, true, true)}</div>${agContexto(it)}<button type="button" class="link ag-sub-cat" data-ag-categoria="${esc(it.id)}" aria-label="Cambiar categoría de ${esc(titulo)}">${icon('lapiz')}</button><div class="ag-paso-acciones">${o ? '' : agPlayHtml(it,true)}${enLista ? `<button class="link" data-editar-paso="${esc(it.ref)}">Editar hábito</button>` : ''}</div>${hbRopaBoton(habito)}${enLista ? agHorarioFila(it) : ''}</div>`;
   };
   return `<div ${agColorFila(L,g.r)} class="row ag-it ag-rut${ok ? ' ok' : ''}${ab ? ' ag-ab' : ''}${pTodo ? ' og-r' : ''}" data-id="${esc(L.id)}"${pTodo ? ` data-ok="${esc(L.id)}"` : ''} data-rut="${esc(g.r)}" data-rut-ids="${esc(ms.map(x => x.id).join(' '))}">${agRkHtml(L,its)}<button type="button" class="box ag-box ag-rut-box${ok ? ' on' : hc ? ' part' : ''}" data-exp="${esc(k)}" aria-expanded="${ab}" aria-label="${esc(g.n)}: ${hc} de ${n} hechos. Toca para elegir cuáles marcar"></button>
       <div class="t" role="button" tabindex="0" data-exp="${esc(k)}" aria-expanded="${ab}"><div>${nombreConDuracionHtml(g.n,ms.reduce((m,it) => m + agMinDe(it),0))}</div>${ab ? '' : window.hbMetaFase?.(ms.map(it=>it.ref)) || ''}<small>${agOrigen(L,'Rutina',true)} · ${hc} de ${n}</small></div>${ab ? '' : agContexto(ms)}<div class="ag-fila-controles">${!ab && corre && !cadDe(tempAct()) ? agPlayHtml(corre,true) : agPlayRutinaHtml(g)}
@@ -42952,12 +43035,16 @@ window.prDatosMetas=()=>{
   const valor=m=>m.pct==null?'—':m.pct+'%';
   const tono=m=>m.pct==null?'gris':m.pct>=75?'verde':'ambar';
   const cierre=`<button type="button" class="link" data-pr-cerrar>Cerrar</button>`;
-  const lista=()=>{
-    const filas=window.prDatosMetas(), id=window.PT.get(pin);
-    const i=filas.findIndex(x=>x.id===id);
-    if(i>0)filas.unshift(filas.splice(i,1)[0]);
-    return filas;
-  };
+  const lista=()=>prioridadOrdenMetas(window.prDatosMetas(),window.PT.get(pin));
+  function ordenDia(metas){
+    const botones=prioridadesActivas().map((x,i)=>{
+      const j=metas.findIndex(m=>m.id===x.meta);
+      if(j<0)return '';
+      const plazo=x.tipo==='permanente'?'Siempre':'Hasta el '+new Date(x.hasta+'T12:00').toLocaleDateString('es',{day:'numeric',month:'long'});
+      return `<button class="pr-${x.tipo}" type="button" data-pr-orden="${j}"><b>${i+1}</b><span>${esc(x.titulo)}<small>${esc(plazo)}</small></span></button>`;
+    }).join('');
+    return botones?`<nav class="pr-orden-dia" aria-label="Orden de prioridades">${botones}</nav>`:'';
+  }
   function anotar(m,volver){
     const perfil=uidLocal, previo=lectura(m);
     showSheet(`<section class="pr-hoja" data-sin-hecho><div class="pr-tit"><h2>Mi motivo</h2>${cierre}</div>
@@ -43113,7 +43200,11 @@ window.prDatosMetas=()=>{
     const activa=reloj?.d===d && !reloj.pausa && tempLeft(reloj)>0 && items.find(x=>x.id===reloj.id);
     const enCurso=activa || items.find(x=>x.h && toMin(x.h)<=ahora && ahora<toMin(x.h)+agMinDe(x));
     if(!enCurso && prioridad)return {titulo:prioridad.t,detalle:'Prioridad de hoy',prioridad:true};
-    const it=enCurso || items.find(x=>x.h && toMin(x.h)>ahora) || items.find(x=>!x.h);
+    // No interrumpir un bloque ni desplazar una cita. Para los huecos,
+    // respetar el orden de prioridades entre las acciones sin hora.
+    const lista=prioridadesActivas(d);
+    const libre=lista.map((_,i)=>items.find(x=>!x.h && prioridadDelDia(x,lista)===i)).find(Boolean);
+    const it=enCurso || items.find(x=>x.h && toMin(x.h)>ahora) || libre || items.find(x=>!x.h);
     if(!it)return {titulo:a?.organizado?'Ver mi agenda':'Organizar mi día',detalle:'Hoy',organizar:!a?.organizado};
     const hora=!agHorasOcultas() && it.h?fmtHora(it.h):'';
     return {fase:it.tipo==='habito'?window.hbMetaFase?.(it.ref,d):'',titulo:it.tipo==='ini'?it.t:agTituloEst(it,d),detalle:[enCurso?'Ahora':'Hoy',hora].filter(Boolean).join(' · ')};
@@ -43211,7 +43302,7 @@ window.prDatosMetas=()=>{
     if(panel.hidden)return;
     const metas=lista(), m=metas[0], plan=m?window.prFases(metas):null, activa=pt.get(pin), cuenta=uidLocal;
     salto.hidden=!m;
-    const cabecera=`${m?resumen(metas,plan):''}<div class="pr-tit">
+    const cabecera=`${m?ordenDia(metas)+resumen(metas,plan):''}<div class="pr-tit">
       <h2>Mis metas${m?` <span>${metas.length}</span>`:''}</h2>
       ${m?'<button type="button" id="pr-salto-dia">Hoy ↓</button>':'<button type="button" data-pr-revision>Semana</button>'}
       <button type="button" class="pr-todas">${m?'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/></svg> Buscar':'Crear meta'}</button>
@@ -43250,6 +43341,7 @@ window.prDatosMetas=()=>{
       if(b.matches('.pr-areas'))return pt.ir('areas',today());
       if(b.matches('.pr-todas,.pr-empezar'))return m?todas():mtNueva();
       const {prFicha,prMotivo,prFijarMeta}=b.dataset;
+      if(b.dataset.prOrden!=null)return metas[+b.dataset.prOrden].abrir();
       if(prFicha!=null)return metas[+prFicha].abrir();
       if(prMotivo!=null)return anotar(metas[+prMotivo],closeSheet);
       if(prFijarMeta!=null){
@@ -43654,6 +43746,9 @@ function mpPanel() {
     else if(p.pendiente || !p.actual.refs.some(ref=>hbAplica(mpHabito(ref),today())))despues.push(m);
     else activas.push(m);
   }
+  const focos=prioridadesActivas().map(x=>x.meta);
+  const rango=m=>{const i=focos.indexOf('profunda:'+m.id);return i<0?focos.length:i;};
+  activas.sort((a,b)=>rango(a)-rango(b));
   return `<section class="mp-panel"><h3>Metas profundas</h3>
     ${!ES.profundas.length ? '<p class="note">Divide tu meta en fases. Los hábitos de la fase actual aparecerán en tu agenda.</p>' : ''}
     ${activas.map(mpTarjeta).join('')}
@@ -60548,10 +60643,7 @@ PT.telefono=(tipos,fecha)=>{
           estado:m.archivada?'Archivada':m.pausada?'En pausa':m.futura?'Próxima':m.hecha?'Cumplida':'',hecha:m.hecha===true});
       }
       const lista=ids?[...ids].map(id=>vistas.get(id)).filter(Boolean):[...vistas.values()];
-      const destacada=PT.get('prioridad:destacada');
-      const i=lista.findIndex(m=>m.id===destacada);
-      if(i>0)lista.unshift(lista.splice(i,1)[0]);
-      return lista;
+      return prioridadOrdenMetas(lista,PT.get('prioridad:destacada'));
     }catch{return [];}
   }
   PT.widgetDetalles=(tipos,fecha)=>{
@@ -60738,7 +60830,8 @@ PT.panel('lista',root=>{
       if(ajustes.orden===2)return (orden.indexOf(a.id)+1||1e9)-(orden.indexOf(b.id)+1||1e9);
       return (hora(a)||'99').localeCompare(hora(b)||'99');
     });
-    const lista=todos.filter(h=>(ajustes.vista || hbAplica(h,d)) && (!ajustes.estado || isDone(h,d)===(ajustes.estado===2)));
+    const visibles=todos.filter(h=>(ajustes.vista || hbAplica(h,d)) && (!ajustes.estado || isDone(h,d)===(ajustes.estado===2)));
+    const lista=ajustes.vista || ajustes.orden?visibles:prioridadOrdenHoy(visibles,d);
     const categorias=ajustes.grupo===1?[...new Set(lista.map(h=>limpio(detalle(h).seccion)||'Sin sección'))]:ajustes.grupo===2?['Todos']:tipos;
     const manual=ajustes.orden===2;
     root.innerHTML=`<div class="pt-line"><button class="link" data-pt-ver="hoy">Registrar en Hábitos ›</button><button type="button" class="link" data-pt-ir="evitar">Dejar un hábito ›</button></div>
@@ -60754,7 +60847,7 @@ PT.panel('lista',root=>{
           const bloqueo=!hbAplica(h,d) || mark(h,d) || hbNeutro(h,d) || h.tipoMeta || h.mp || agQuitHabDia(d).has(h.id);
           return `<div class="pt-line ptl-fila" data-indice="${j}" ${manual?'draggable="true"':''}>
             <button type="button" data-pt-marca="${j}" ${bloqueo?'disabled':''} class="ptl-cir" aria-label="${hecho?'Completado':suma?'Sumar una unidad':'Completar'} · ${esc(nombre(h))}">${hecho?'✓':bloqueo?'·':suma?'+':'○'}</button>
-            <button type="button" class="ptl-abrir" data-elegir="${j}">${esc(nombre(h))}${window.hbMetaFase?.(h.id,d) || ''}<small class="pt-soft">${hora(h)?fmtHora(hora(h))+' · ':''}${hbMinDia(h,d)} min${suma?' · '+valor+'/'+h.meta:''}</small></button>
+            <button type="button" class="ptl-abrir" data-elegir="${j}">${prioridadEtiqueta(h,d)}${esc(nombre(h))}${window.hbMetaFase?.(h.id,d) || ''}<small class="pt-soft">${hora(h)?fmtHora(hora(h))+' · ':''}${hbMinDia(h,d)} min${suma?' · '+valor+'/'+h.meta:''}</small></button>
             ${manual?`<div><button type="button" aria-label="Subir" data-mover="${n-1}" ${n?'':'disabled'}>↑</button><button type="button" aria-label="Bajar" data-mover="${n+1}" ${n<filas.length-1?'':'disabled'}>↓</button></div>`:'<span aria-hidden="true">›</span>'}</div>`;
         }).join('')}</article>`;
       }).join('') || '<p class="pt-soft">Sin hábitos para esta selección.</p>'}
