@@ -2,6 +2,14 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Estudio pendiente y días anteriores · 2.64.0
+
+En [Agenda](https://gads4532.github.io/Habit-tracker/?v=agenda) solo se acumula el estudio. Para completar un hábito, una tarea u otra actividad anterior, vuelve a su fecha y toca el círculo. Usa **Anotar** para explicar qué pasó. El registro conserva tanto la fecha de la actividad como la hora en que la anotaste.
+
+- En **Estudio pendiente**, **Quitar** saca una sesión libre de la lista. Su día original sigue disponible y la sesión queda sin marcar.
+- Para cualquier ruta, elige **Compensar** en Agenda o [Estudio](https://gads4532.github.io/Habit-tracker/?v=estudio). Revisa la fecha y la hora y pulsa **Guardar compensación**. Se conserva el objetivo de minutos y cantidad, junto con el material y el avance registrado. Solo cuenta como hecha al registrar el trabajo pendiente.
+- Si no cumples la compensación, puedes volver a programarla. Cada sesión cuenta una sola vez. Si queda estudio vencido o una compensación por completar, puedes **Archivar** la ruta y retomarla más tarde. **Terminar la ruta** espera a que registres ese trabajo.
+
 ## Diario guiado · 2.62.0
 
 En [Journaling](https://gads4532.github.io/Habit-tracker/?v=journal), pulsa **Escribir**. Cada tema propone tres preguntas sobre una experiencia, su significado y un paso concreto. Se muestran una a una y basta responder una. **Otros temas** permite elegir entre 42. En **Más opciones** puedes copiar solo las preguntas para continuar en ChatGPT.
