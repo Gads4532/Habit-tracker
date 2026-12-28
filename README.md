@@ -2,6 +2,15 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Agenda y consistencia · 2.74.0
+
+Mientras haya una actividad pendiente en su intervalo, la verás fija encima de las pestañas. **Sí, estoy en ello** registra que estás trabajando y deja el resultado pendiente. **Aún no** ofrece empezar o reprogramar cuando la actividad lo permite. Si se solapan varias, se muestra primero la que tiene el reloj en marcha y, en su defecto, la de inicio más reciente. Al terminar el intervalo se actualiza el encabezado.
+
+- Abre [Agenda](https://gads4532.github.io/Habit-tracker/?v=agenda) para ver las metas de consistencia programadas, los pasos pendientes de cada rutina y los plazos del día. Toca una meta para anotar el resultado. Puedes corregir los seis días anteriores. Los demás días son de consulta.
+- Para cambiar el orden, arrastra desde el asa de puntos junto a la actividad. Abre la rutina para mover sus pasos.
+- En **Prioridades** verás la consistencia por área y el porcentaje de días cumplidos entre los programados en los últimos siete días. El promedio de la fase se calcula por separado. La ficha de cada hábito muestra sus días y la frecuencia semanal.
+- La regla **Máximo 1 café al día** incluye las 12:00 PM. Si tomaste uno, confirma si fue a tiempo. Si no tomaste café, registra cero. Un día sin registro queda pendiente.
+
 ## Aprendizaje · 2.72.0
 
 Abre [Aprendizaje](https://gads4532.github.io/Habit-tracker/?v=aprendizaje) desde **Apartados**. La tarjeta superior propone una acción. Puedes buscar entre 57 prácticas, filtrarlas por tema o área y volver a las que dejaste a medias. En **¿Para qué sirve?** encontrarás una explicación y el pasaje de referencia de Adrià Solà Pastor. Los pasos, las áreas y los minutos son adaptaciones para la app. El símbolo ≈ indica un tiempo aproximado.
@@ -16,7 +25,7 @@ En [Prioridades](https://gads4532.github.io/Habit-tracker/?v=prioridades) ves la
 
 - **Áreas** muestra un hexágono por área y el promedio de la fase en el centro. Debajo aparecen los nombres y los porcentajes. En un plan agrupado, los colores identifican categorías y puedes plegar cada una.
 - Toca un área del plan para elegir una meta y ver **Hábitos**, **Tareas** y **Eventos**. Marca las etapas o abre una para editarla. Puedes reservar tiempo o programar una revisión semanal. El bloque queda vinculado al guardar. Usa **Ver contexto** para profundizar en el propósito y los proyectos.
-- El contador del plan incluye solo sus metas SMART. En **Buscar → Otros registros** siguen disponibles los seguimientos, las reglas y las medallas. Si no has configurado un plan, se mantienen las áreas y las metas de todas las fuentes. **Por clasificar** permite asignar un área a las que aún no tienen.
+- El contador del plan incluye sus metas SMART y las metas de consistencia activas. En **Buscar → Otros registros** siguen disponibles los seguimientos, las reglas y las medallas. Si no has configurado un plan, se mantienen las áreas y las metas de todas las fuentes. **Por clasificar** permite asignar un área a las que aún no tienen.
 - **Análisis** compara las áreas y las fases. Toca una barra para ver el detalle. Abajo puedes revisar los siete últimos días de hábitos y abrir cada fecha. Las metas medibles con vencimiento en la fase tienen el mismo peso. Una meta compartida cuenta una vez en el total general. Se excluyen pausas, archivos y datos sin medida. El guion indica que falta una medida para esa fase. La consistencia diaria se calcula aparte.
 - **Metas** conserva las tarjetas grandes con el área, el plazo, las cantidades y el motivo. Toca la estrella para destacar una meta, el motivo para cambiarlo o el título para consultar su ficha. En un plan agrupado, despliega un área para ver sus tarjetas. Los seis indicadores generales siguen disponibles en Patrones. Si todavía no hay metas puedes crear la primera desde Prioridades.
 - **Mi misión** permite elegir entre una y tres acciones de hoy. También puedes empezar desde un área con hábitos pendientes. Toca una acción para registrarla o iniciar su temporizador cuando proceda. Una misión terminada usa las mismas marcas de Agenda. Al día siguiente eliges de nuevo. Toca una insignia para ver sus requisitos o abre **Progreso en la app** para alternar entre racha y niveles con puntos.
