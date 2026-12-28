@@ -56,11 +56,16 @@ def probar(browser, ancho):
     expect(p.locator('#ag-add')).to_be_in_viewport()
     expect(filas).to_have_count(4)
     expect(hechas).to_have_text('Completadas (8)')
-    expect(hechas).to_be_in_viewport(ratio=1)
+    expect(p.locator('#seg-actividad')).to_have_text('Repasar estadística')
     expect(clase).to_be_in_viewport(ratio=1)
+    # El encabezado fijo conserva la actividad a la vista al recorrer las completadas.
+    hechas.scroll_into_view_if_needed()
+    expect(hechas).to_be_in_viewport(ratio=1)
+    expect(p.locator('#seg-actividad')).to_be_in_viewport(ratio=1)
     expect(clase.locator('.ag-intervalo-corto')).to_have_text('3:00 PM–3:50 PM')
+    expect(tablero.locator('[data-asa-visual]:visible')).to_have_count(4)
     for selector in ['.ag-accesos','.ag-av','.ag-destino','#ag-foco','#ag-salto','.ag-cuenta-hoy',
-                     '.ag-desliza','.ag-pie-hoy','.ag-origen','.duracion-nombre','[data-asa-visual]']:
+                     '.ag-desliza','.ag-pie-hoy','.ag-origen','.duracion-nombre']:
         expect(p.locator('.ag-simple '+selector+':visible' if selector!='#ag-salto'
                          else '#ag-salto:visible')).to_have_count(0)
     sin_desborde()
