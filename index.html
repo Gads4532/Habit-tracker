@@ -40,6 +40,11 @@
     -webkit-font-smoothing: antialiased; }
   main { max-width: 520px; margin: 0 auto; padding-block: max(12px,env(safe-area-inset-top,0px)) calc(24px + env(safe-area-inset-bottom, 0px));
     padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  main:has(> #view-caldia[data-semana]:not([hidden])) { max-width:1440px }
+  #pr-progreso .pr-semana-visual { display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:12px 14px;margin:10px 0;border-radius:17px;background:var(--soft);border:1px solid var(--line);line-height:1.25 }
+  #pr-progreso .pr-semana-visual svg { flex:none;color:var(--green) }
+  #pr-progreso .pr-semana-visual span {flex:1;font-size:1rem;font-weight:650}
+  #pr-progreso .pr-semana-visual small {display:block;margin-top:2px;color:color-mix(in srgb,var(--text) 72%,var(--bg));font-size:.83rem;font-weight:450}
   main:has(> #view-agenda:not([hidden],[data-vista="lista"])) {max-width:1440px;}
   html, body { height:100%; min-height:0; overflow:hidden; }
   #marco-app { height:100%; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
@@ -2061,7 +2066,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.72.3';
+const APP_VERSION = '2.73.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -3044,7 +3049,21 @@ function hbEnIntervalo(h,d,semana) {
   if (!tramo) return semana;
   return tramo.n?aplicar(tramo.n,tramo.de):tramo.dias?.includes((new Date(d+'T12:00').getDay()+6)%7) ?? semana;
 }
-const isSched = (h, day) => !(h.creado > day) && mpVigente(h, day) && (h.diasPuntuales?.[day] === true || hbEnIntervalo(h,day,(h.dias || ALL_DAYS).includes(wd(day)) || !!hbSemanaEn(h,day)?.desde));
+// Una práctica trasladada no queda como falta en la fecha original.
+// Se respetan las demás pausas y se mantiene el historial de marcas.
+var hbTraslados;
+function hbTrasladado(h,d){
+  const reglas=state.enfoque?.agPausas;
+  if(!reglas)return false;
+  if(hbTraslados?.reglas!==reglas){
+    const porDia=new Set();
+    for(const [id,r] of Object.entries(reglas))if(id.startsWith('semana-') && !r.baja && r.desde===r.hasta && r.clave?.startsWith('habito:'))
+      porDia.add(r.desde+'|'+r.clave.slice(7));
+    hbTraslados={reglas,porDia};
+  }
+  return hbTraslados.porDia.has(d+'|'+h.id);
+}
+const isSched = (h, day) => !(h.creado > day) && !hbTrasladado(h,day) && mpVigente(h, day) && (h.diasPuntuales?.[day] === true || hbEnIntervalo(h,day,(h.dias || ALL_DAYS).includes(wd(day)) || !!hbSemanaEn(h,day)?.desde));
 const progressOf = (h, day) => state.progreso[h.id]?.[day] || 0;
 // Cronómetro: segundos acumulados más lo que corre desde `start`.
 const elapsedOf = h => { const t = state.timers[h.id]; return t ? t.acum + (t.start ? (Date.now() - t.start) / 1000 : 0) : 0; };
@@ -44638,7 +44657,11 @@ function prSimbolo(numero, nombre, indice) {
     const foco=panel.contains(document.activeElement)?document.activeElement:null;
     const idx=foco?.closest('article')?.querySelector('[data-pr-ficha]')?.dataset.prFicha;
     const antes=idx!=null?foco.closest('article').dataset.clave:null;
+    const semana='<button type="button" class="pr-semana-visual" data-pr-semana-visual><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 13v3M12 14v4M16 13v2"/></svg><span>Mi semana<small>Ver y organizar horarios</small></span>›</button>';
     panel.innerHTML=html;
+    const resumenDia=panel.querySelector('.pr-resumen');
+    if(resumenDia)resumenDia.insertAdjacentHTML('afterend',semana);
+    else panel.insertAdjacentHTML('afterbegin',semana);
     if(antes){
       const nuevo=metas.findIndex(x=>x.id===antes);
       const clave=['pr-ficha','pr-fijar-meta','pr-motivo'].find(k=>foco.hasAttribute('data-'+k));
@@ -44647,6 +44670,7 @@ function prSimbolo(numero, nombre, indice) {
     panel.onclick=e=>{
       const b=e.target.closest('button');
       if(!b || cuenta!==uidLocal || view!=='prioridades')return;
+      if(b.hasAttribute('data-pr-semana-visual'))return semAbrir();
       if(b.hasAttribute('data-pr-revision'))return revisar();
       if(b.hasAttribute('data-pr-mision'))return aventura();
       if(b.dataset.prHoy==='organizar')return document.getElementById('ag-org').click();
@@ -51689,6 +51713,84 @@ const CD_CSS = `
   .cd-bar > .cd-res { flex: 1 1 140px; min-width: 0; margin: 0; }
   .cd-add { flex: none; margin-left: auto; min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--text); background: transparent; color: var(--text); font-weight: 600; font-size: .9rem; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
   .cd .cd-bar ~ .agc .agc-tl, .cd .cd-bar ~ * .agc-tl { cursor: copy; } .cd .agc-tl .agc-b { cursor: auto; }   /* solo de hoy en adelante (con «+ Agregar») */
+
+.sv,.sv-modos{--sv-muted:color-mix(in srgb,var(--text) 73%,var(--bg));--sv-bd:color-mix(in srgb,var(--text) 14%,var(--bg));--sv-surface:color-mix(in srgb,var(--text) 5%,var(--bg));font-variant-numeric:tabular-nums}
+.cd .sv-modos,.cd .sv-titulo,.cd .sv-acciones,.cd .sv-cab,.cd .sv-claves {display:flex;align-items:center;gap:6px}
+.cd .sv-modos{background:var(--sv-surface);border-radius:14px;padding:4px;margin:0 auto 12px;max-width:530px}
+.cd .sv-modos button{flex:1;font-size:.95rem;font-weight:650;min-height:39px;border-radius:11px;color:var(--sv-muted)}
+.cd .sv-modos button[aria-pressed=true]{color:var(--bg);background:var(--text)}
+.sv button:focus-visible,.sv-modos button:focus-visible,.sv-destino{outline:2px solid currentColor;outline-offset:1px}
+.cd .sv-titulo{margin:0 auto 8px;max-width:520px;justify-content:space-between}
+.sv-titulo strong{font-size:.96rem;letter-spacing:-.02em;text-align:center;line-height:1.15}
+.sv-titulo button,.sv-acciones button,.sv-cab button{border:1px solid var(--sv-bd);border-radius:13px;font-size:.85rem;font-weight:650;min-height:40px;padding:4px 11px;background:var(--sv-surface)}
+.sv-titulo button:not(.sv-hoy){font-size:1.42rem;min-width:40px;padding:0}
+.sv-mapa{display:grid;grid-template-columns:42px repeat(7,minmax(0,1fr));gap:3px}
+.sv-mapa>button,.sv-eje{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:5px 3px;border-radius:12px;min-width:0;font-size:.78rem;color:var(--sv-muted);background:var(--sv-surface)}
+.sv-mapa>button[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--text);color:var(--text);background:color-mix(in srgb,var(--text) 10%,var(--bg))}
+.sv-mapa>button[aria-current] b{color:var(--bg);background:var(--text)}
+.sv-nombre{display:flex;flex-direction:column;align-items:center;justify-content:center;height:45px;font-weight:550;line-height:1.15;font-size:.73rem}
+.sv-nombre b{padding:4px;font-size:.94rem;min-width:26px;border-radius:10px;color:var(--text)}
+.sv-horas{display:block;position:relative;height:clamp(124px,18vh,210px);background:repeating-linear-gradient(to bottom,var(--sv-bd) 0 1px,transparent 1px 25%);border-bottom:1px solid var(--sv-bd);border-radius:3px}
+.sv-horas i{display:block;position:absolute;min-height:4px;border-radius:3px;border:0.6px solid var(--bg);box-sizing:border-box}
+.sv-horas i.hecha{opacity:.55}
+.sv-horas .sv-ahora{display:block;position:absolute;height:2px;left:-2px;right:-2px;background:var(--text)}
+.sv-horas .sv-ahora:before{content:'';position:absolute;width:6px;height:6px;border-radius:50%;background:var(--text);top:-2px;left:-2px}
+.sv-horas i.cruce,.sv-claves i.cruce{outline:1.5px solid var(--red);outline-offset:-1px;z-index:1}
+.sv-eje{background:none;text-align:right;font-size:.68rem;letter-spacing:-.03em;padding-inline:0 2px}
+.sv-eje .sv-horas{background:none;border:0}
+.sv-eje .sv-horas span{position:absolute;right:0;transform:translateY(-50%)}
+.sv-cifra,.sv-eje>span{display:block;line-height:20px;white-space:nowrap}
+.sv-cifra{font-weight:650}
+.cd .sv-claves{justify-content:center;flex-wrap:wrap;column-gap:12px;row-gap:4px;margin:12px auto;font-size:.73rem;color:var(--sv-muted)}
+.sv-claves i{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:4px}
+.cd .sv-acciones{justify-content:center;margin:10px 0 18px}
+.sv-acciones button{flex:1;max-width:235px;line-height:1.2}
+.sv-lista{max-width:670px;margin:auto auto 20px;min-width:0}
+.sv-cab{justify-content:space-between;margin-bottom:10px}
+.sv-cab h3{margin:0;font-size:1.1rem;color:var(--text);letter-spacing:-.02em;font-weight:700}
+.sv-cab button{color:var(--bg);background:var(--text)}
+.sv-lista h4{font-size:.88rem;color:var(--sv-muted);font-weight:600;margin:17px 0 9px}
+.sv .sv-fila{display:flex;align-items:center;gap:10px;text-align:left;width:100%;margin-bottom:6px;background:color-mix(in srgb,var(--sv) 10%,var(--bg));border-radius:12px;padding:11px 10px 11px 12px;line-height:1.32;min-height:58px;overflow-wrap:anywhere}
+.sv-fila .sv-reloj{display:block;font-weight:650;font-size:.8rem;flex:none;width:68px;letter-spacing:-.02em}
+.sv-datos{display:block;flex:1;min-width:0;border-left:3px solid var(--sv);padding-left:10px}
+.sv-fila small,.sv-fila .sv-tipo{display:block;font-size:.78rem;color:var(--sv-muted);font-weight:500;line-height:1.35}
+.sv-fila strong{display:block;font-size:.96rem;line-height:1.29;margin:2px 0;font-weight:650}
+.sv-icono{color:var(--sv-muted);flex:none;font-size:1.12rem}
+.sv-tipo em{background:var(--text);color:var(--bg);font-size:.69rem;font-style:normal;padding:2px 6px;margin-left:4px;border-radius:9px;white-space:nowrap;font-weight:700}
+.sv-tipo em.sv-alerta{background:color-mix(in srgb,var(--red) 22%,var(--bg));color:var(--text)}
+.sv-hecha strong{font-weight:500;color:var(--sv-muted)}
+@media(hover:hover){.sv button:hover,.sv-modos button:hover{box-shadow:inset 0 0 0 1px var(--sv-muted)}.sv-fila[draggable=true]{cursor:grab}}
+@media(min-width:760px){.sv-todas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}.sv-todas .sv-lista{margin:0;width:100%}}
+@media(min-width:1100px){
+  .sv:has(.sv-todas){padding-left:44px}
+  .sv:has(.sv-todas) .sv-mapa{margin-left:-44px}
+  .sv-todas{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+  .sv-todas .sv-cab{flex-direction:column;align-items:stretch;text-align:center}
+  .sv-todas .sv-cab h3{font-size:.91rem;min-height:28px}
+  .sv-todas .sv-fila{flex-direction:column;align-items:stretch;padding:9px;gap:5px;border-top:3px solid var(--sv)}
+  .sv-todas .sv-datos{border:0;padding:0}
+  .sv-todas .sv-datos strong{font-size:.86rem}
+  .sv-todas .sv-icono{display:none}
+  .sv-todas .sv-reloj{display:flex;flex-wrap:wrap;width:auto;gap:4px}
+  .sv-todas .sv-reloj small:before{content:'– '}
+}
+@media(max-width:360px){.sv-mapa{gap:2px;grid-template-columns:39px repeat(7,minmax(0,1fr))}.sv-nombre{font-size:.67rem}.sv-mapa>button{padding-inline:1px}.sv-acciones button{font-size:.79rem;padding:4px}.sv-titulo strong{font-size:.83rem}}
+
+.sv-cab h3,.sv-lista h4{text-transform:none!important}
+.sv-mapa .sv-horas i.sv-descanso{opacity:.34}
+.sv-horas i:not(.sv-descanso){min-height:5px;border:0;box-shadow:0 0 0 .45px var(--bg)}
+.sv-horas i.cruce{outline-offset:0}
+.sv-horas i:hover{z-index:3}
+.sv-mapa>button[aria-pressed=true] .sv-nombre{font-weight:700}
+.sv .sv-tipo em{display:inline-block}
+@media(min-width:1100px){.sv-todas .sv-lista:not(:has([data-sv-add])) .sv-cab{min-height:74px;justify-content:flex-start}}
+
+
+.sv-bandeja{margin:0 auto 15px;max-width:670px;border:1px solid var(--sv-bd);border-radius:14px;padding:0 12px}
+.sv-bandeja summary{padding:10px 0;cursor:pointer;font-size:.93rem;font-weight:600}
+.sv-bandeja button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;font-size:.9rem;min-height:44px;border-top:1px solid var(--sv-bd);padding:8px 0;overflow-wrap:anywhere}
+.sv-bandeja button b{font-size:.83rem;color:var(--sv-muted);flex:none}
+
   ${CD_AGC_CSS}`;
 if (cdHost) {
   cdR = cdHost.attachShadow({ mode: 'open' });
@@ -51886,21 +51988,532 @@ function rutinaDiaGuardar(rid, d, inicio, fin, filas, general = false) {
   return { ok: true, datos: rutinaDiaDatos(rid, d), filas: calculo.filas };
 }
 // Lo de la Agenda de otro día (lo que pasó o lo que ya está organizado): solo para ver.
-function cdAgOtroE(d) {
+const SEM_FORM_CSS = `
+.sv-form .sv-linea,.sv-form .sv-rapido,.sv-form .sv-campos,.sv-form .sv-fecha{display:flex;align-items:end;gap:8px;margin:12px 0}
+.sv-form .sv-campos label,.sv-form .sv-fecha label{flex:1;min-width:0;margin:0;color:var(--text);font-size:.87rem;font-weight:600}
+.sv-form input{margin-top:5px;width:100%;min-width:0;box-sizing:border-box;font-size:1rem;min-height:48px;color:var(--text);background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:8px}
+.sv-form .sv-linea{justify-content:space-between;margin-top:0;align-items:center;font-size:.86rem}
+.sv-form h2{overflow-wrap:anywhere;line-height:1.2}
+.sv-form .sv-rapido button,.sv-form .sv-fecha button{font-weight:550;min-height:44px;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:4px 11px;font-size:.86rem}
+.sv-form .sv-rapido button{flex:1 1 auto;padding-inline:5px}
+.sv-form [role=status]{font-size:.9rem;line-height:1.4;padding:12px;background:color-mix(in srgb,var(--green) 12%,var(--bg));border-radius:12px;overflow-wrap:anywhere;margin:14px 0}
+.sv-form [role=status].sv-aviso{background:color-mix(in srgb,var(--warn) 17%,var(--bg))}
+.sv-form .sv-enlaces>div{border-left:3px solid var(--line);padding-left:12px;margin:14px 0;font-size:.9rem;overflow-wrap:anywhere}
+.sv-form .wide{margin-top:9px}
+.sv-form button:disabled{opacity:.55}
+
+.sv-form .sv-dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0}
+.sv-form .sv-dias button{display:flex;flex-direction:column;align-items:center;font-size:.73rem;border-radius:12px;min-height:48px;color:var(--text);background:var(--soft);border:1px solid var(--line);justify-content:center}
+.sv-form .sv-dias b{font-size:.92rem}
+.sv-form .sv-dias button[aria-pressed=true]{color:var(--bg);background:var(--text)}
+
+`;
+
+// Semana del calendario. La selección es local a la vista. Los días se proyectan
+// desde las mismas fuentes del calendario, sin guardar una segunda agenda.
+let semInicio = '', semVisual = false, semCompleta = false, semDias = [], semArrastre = null;
+const semNombres = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+const semTipos = {prioridad:'Prioridad', estudio:'Estudio', habito:'Hábito', tarea:'Tarea', evento:'Evento', sueno:'Sueño', meta:'Plazo'};
+const semColor = x => ({prioridad:'#32bb8a',estudio:'#8d82ee',habito:'#36aec0',tarea:'#609bee',evento:'#de9942',sueno:'#8891ac',meta:'#d87fb4'})[x];
+const semFecha = (d,formato) => new Date(d+'T12:00').toLocaleDateString('es',formato);
+const semBreve = d => semFecha(d,{day:'numeric',month:'short'}).replace(/\./g,'');
+const semPlan = d => d===today()?ES.agendaHoy:planDia(d);
+const semHora = n => n>=1440?'24:00':minToHm(n);
+const semReloj = n => fmtHora(minToHm(n%1440));
+const semDespertar = x => x.cx?.k?.startsWith('suenod:');
+const semOcupa = x => !x.salt && !semDespertar(x);
+const semClave = x => x.cx?.k || [x.it.tipo,x.it.ref || x.it.id || x.id].join(':');
+function semDia(d) {
+  const t=today(), refs=new Map(), R=cdArmar(d,refs), items=[], prioridades=prioridadesActivas(d);
+  const vistos=new Set(), plan=semPlan(d);
+  function incluir(e,it,s) {
+    if(!it || !e.t || it.mov)return;
+    const tipo=it.tipo, id=it.ref, hab=tipo==='habito'?cdHab(id):null;
+    if(d>=t && (agQuitado(plan,agQuitClave(it)) || agEnPausa(it,d)))return;
+    if(tipo==='habito' && (!hab || (hab.archivado && d>=t) || (d>=t && !mark(hab,d) && hbFuera(hab,d))))return;
+    if(d>=t && tipo==='plan' && agFuente(it)?.fecha!==d)return;
+    if(d>=t && tipo==='tarea'){
+      const viva=tareaViva(id,d);
+      if(viva?.fecha>d && !viva.hecha)return;
+      if(viva && viva.id!==id){it={...it,_tareaDia:viva.id}; e={...e,t:viva.titulo,ok:!!viva.hecha};}
+    }
+    const clave=e.cx?.k || agQuitClave(it) || e.id;
+    if(vistos.has(clave))return;
+    vistos.add(clave);
+    const salt=hab && (R.hab.get(id)?.salt || ''), fin=s===null?null:s+e.min;
+    const pr=prioridadDelDia(e.tk==='estudio'?{tipo:'estudio'}:it,prioridades);
+    const grupo=e.tk==='sueno'?'sueno':e.tk==='meta'?'meta':e.tk==='estudio'||tipo==='examen'?'estudio':
+      prioridades[pr]?.actividades?.includes('estudio')?'estudio':pr>=0||tipo==='prio'?'prioridad':hab?'habito':['plan','evento','bt'].includes(tipo)?'evento':'tarea';
+    const ok=e.ok || (d>=t && ['estudio','tarea','plan'].includes(tipo) && (it._tareaDia?e.ok:agHecho(it,d)));
+    items.push({...e,d,it,s,fin,pr,prioridad:prioridades[pr]?.titulo,grupo,ok:!!ok,salt,choque:false});
+  }
+  for(const u of agcUnidades(R.E,R.hijo))u.segs.forEach((e,i)=>{
+    const c=e.cx;
+    const it=refs.get(e.id) || (c?{tipo:c.kind==='est'?'estudio':c.kind,ref:c.ref,t:e.t,h:e.h,min:e.min}:
+      {tipo:'habito',ref:e.id.slice(4),t:e.t,h:e.h,min:e.min});
+    incluir(e,it,u.lay[i].m0);
+  });
+  // Una iniciativa prevista puede existir aún solo en el plan del día.
+  if(d>t && d<=agpMax())for(const it of asFilas(d)){
+    if(!it.ref || !['ini','tarea','cons','prio','estudio'].includes(it.tipo) || vistos.has(agQuitClave(it)))continue;
+    incluir({id:it.id || 'sem:'+agQuitClave(it),t:it.t,h:it.h,min:agMinDe(it),tk:agcTipoDe(it)},it,it.h?toMin(it.h):null);
+  }
+  const rango=x=>x.s!==null?x.s:x.grupo==='meta'?2000:1600;
+  items.sort((a,b)=>rango(a)-rango(b)||(a.pr<0?99:a.pr)-(b.pr<0?99:b.pr));
+  const conHora=items.filter(x=>x.s!==null && !x.salt);
+  const columnas=conHora.map(x=>({s:x.s,e:x.fin,x}));
+  agcColumnas(columnas);
+  for(const {x,col,cols} of columnas) {
+    x.col=col; x.cols=cols;
+    x.choque=d>=t && !x.ok && semOcupa(x) && conHora.some(y=>x!==y && semOcupa(y) && !y.ok && x.s<y.fin && y.s<x.fin);
+  }
+  return {d,items,conHora,libres:items.filter(x=>x.s===null && x.grupo!=='meta'),plazos:items.filter(x=>x.s===null && x.grupo==='meta')};
+}
+function semVinculos(x){
+  const lista=agMetas(x.it,x.d);
+  if(x.it.tipo==='habito'){
+    const enlaces=hbEnlacesDe(x.it.ref,x.d);
+    // Para la semana futura, usar la etapa programada en la fecha elegida.
+    for(const m of mtDe('habito',x.it.ref)){
+      if(m.hecho || m.inicio>x.d || m.fecha && m.fecha<x.d || !mtPlanAccion(HT(),m)?.porEtapa)continue;
+      const pasos=mtEtapas(m), etapa=pasos.find(e=>e.fecha && e.fecha>=x.d);
+      if(!etapa)continue;
+      const i=lista.findIndex(y=>y.id===m.id);
+      if(!mtPracticaDe(m,etapa)?.habitos?.some(h=>h.id===x.it.ref)){
+        if(i>=0)lista.splice(i,1);
+        continue;
+      }
+      const detalle='Etapa '+(1+pasos.indexOf(etapa))+'/'+pasos.length+' · '+etapa.t;
+      const v={id:m.id,nombre:'Meta · '+m.t,detalle,porFecha:true};
+      if(i<0)lista.push(v);else lista[i]=v;
+    }
+    for(const v of lista){
+      const y=enlaces.find(o=>o.id===v.id);
+      if(!v.porFecha && y?.fase)v.detalle=[y.fase,y.detalle].filter(Boolean).join(' · ');
+    }
+  }
+  return lista;
+}
+function semModos(){
+  return `<nav class="sv-modos" aria-label="Vista de calendario"><button type="button" data-sv-modo="dia" aria-pressed="${!semVisual}">Día</button><button type="button" data-sv-modo="semana" aria-pressed="${semVisual}">Semana</button></nav>`;
+}
+function semMapa(d){
+  const ini=semDias[0].d, fin=semDias[6].d, t=today();
+  const usado=new Set(semDias.flatMap(y=>y.items.map(x=>x.grupo)));
+  const numero=(n,label)=>`<span class="sv-cifra" aria-label="${n} ${label}">${n || '·'}</span>`;
+  const eje=`<div class="sv-eje" aria-hidden="true"><div class="sv-nombre"></div><div class="sv-horas">${[0,6,12,18,24].map(h=>`<span style="top:${100*h/24}%">${h}</span>`).join('')}</div><span>Sin hora</span>${usado.has('meta')?'<span>Plazos</span>':''}</div>`;
+  return `<div class="sv-titulo">
+    <button type="button" data-sv-nav="-7" aria-label="Semana anterior" ${daysBetween(t,ini)<-359?'disabled':''}>‹</button>
+    <strong aria-live="polite">${semBreve(ini)}${ini.slice(0,4)!==fin.slice(0,4)?' '+ini.slice(0,4):''} – ${semBreve(fin)} ${fin.slice(0,4)}</strong>
+    <button type="button" data-sv-nav="7" aria-label="Semana siguiente" ${daysBetween(t,fin)>358?'disabled':''}>›</button>
+    <button type="button" class="sv-hoy" data-sv-nav="0">Hoy</button>
+  </div><div class="sv-mapa" role="group" aria-label="Semana por horas">${eje}
+    ${semDias.map(({d:dia,items,conHora,libres,plazos},i)=>{
+      const choque=items.some(x=>x.choque);
+      return `<button type="button" data-sv-dia="${dia}" aria-pressed="${dia===d}" ${dia===t?'aria-current="date"':''}
+        aria-label="${esc(fechaLarga(dia))}, ${conHora.length} con hora, ${libres.length} sin hora, ${plazos.length} plazos${choque?', hay cruces':''}">
+        <span class="sv-nombre">${semNombres[wd(dia)]}<b>${+dia.slice(-2)}</b></span>
+        <span class="sv-horas" aria-hidden="true">${conHora.map(x=>`<i title="${esc(semReloj(x.s)+' · '+x.t)}" class="${x.choque?'cruce':''} ${x.ok?'hecha':''} ${x.grupo==='sueno'?'sv-descanso':''}" style="top:${x.s/14.4}%;height:${x.min/14.4}%;left:${x.col*100/x.cols}%;width:${100/x.cols}%;background:${semColor(x.grupo)}"></i>`).join('')}
+        ${dia===t?`<b class="sv-ahora" style="top:${nowMin()/14.4}%"></b>`:''}</span>
+        ${numero(libres.length,'sin hora')}${usado.has('meta')?numero(plazos.length,'plazos'):''}</button>`;
+    }).join('')}</div>
+    <div class="sv-claves">${Object.keys(semTipos).filter(k=>usado.has(k)).map(k=>`<span><i style="background:${semColor(k)}"></i>${semTipos[k]}</span>`).join('')}${semDias.some(y=>y.items.some(x=>x.choque))?'<span><i class="cruce"></i>Cruce</span>':''}</div>`;
+}
+function semFila(x,i){
+  const n=nowMin(), hoy=x.d===today(), activo=hoy && x.s!==null && !x.ok && !x.salt && x.s<=n && x.fin>n;
+  const vinculos=semVinculos(x), v=vinculos[0], meta=v?[v.detalle?.split(' · ')[0],v.nombre.replace(/^Meta · /,'')].filter(Boolean).join(' · '):'';
+  const fijo=semBloqueo(x), arrastrar=!fijo && semCambiaDia(x);
+  const tipo=x.prioridad?`${x.pr+1} · ${x.prioridad}`:x.rut || (x.etq || semTipos[x.grupo]).split(' · ')[0];
+  return `<button type="button" class="sv-fila${x.ok||x.salt?' sv-hecha':''}" data-sv-fila="${i}" data-sv-fecha="${x.d}" style="--sv:${semColor(x.grupo)}"
+    ${arrastrar?'draggable="true"':''} aria-haspopup="dialog">
+    ${x.s===null?'':`<span class="sv-reloj">${semReloj(x.s)}${semDespertar(x)?'':`<small>${semReloj(x.fin)}</small>`}</span>`}
+    <span class="sv-datos"><span class="sv-tipo">${esc(tipo)}${x.grupo!=='meta' && !semDespertar(x)?' · '+esc(fmtMin(x.min)):''}
+      ${x.ok?'<em>Hecho</em>':x.salt?`<em>${esc(x.salt)}</em>`:activo?'<em>Ahora</em>':''}${x.choque?'<em class="sv-alerta">Cruce</em>':''}</span>
+      <strong>${esc(x.t)}</strong>${meta?`<small>${esc(meta)}</small>`:''}</span>
+    <span class="sv-icono" aria-hidden="true">${fijo?'›':'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3"/></svg>'}</span></button>`;
+}
+function semAgenda(y) {
+  const {d,items,libres,plazos}=y, nombre=cap(semFecha(d,{weekday:'long',day:'numeric'}));
+  const grupo=(titulo,L)=>L.length?`${titulo?`<h4>${titulo}</h4>`:''}${L.map(x=>semFila(x,items.indexOf(x))).join('')}`:'';
+  return `<section class="sv-lista" data-sv-col="${d}">
+    <div class="sv-cab"><h3>${nombre}</h3>${d>=today()?`<button type="button" data-sv-add="${d}" aria-label="Agregar el ${nombre}">+ Agregar</button>`:''}</div>
+    ${grupo('',items.filter(x=>x.s!==null))}${grupo('Sin hora',libres)}${grupo('Plazos y etapas',plazos)}
+    ${!items.length?'<p class="meta">Sin actividades para este día.</p>':''}</section>`;
+}
+// Las tareas sin fecha quedan fuera del calendario hasta que se decide cuándo hacerlas.
+function semBandeja(){
+  const asignadas=new Set();
+  for(const plan of [ES.agendaHoy,ES.agendaPlan,...Object.values(ES.agendaPlanes || {})]){
+    if(plan?.fecha>=today())for(const it of plan.items || [])if(it.tipo==='tarea')asignadas.add(it.ref);
+  }
+  return (HT().tareas?.items || []).filter(t=>t && !t.hecha && !t.fecha && !asignadas.has(t.id) && !t.est?.examen);
+}
+function semPendiente(t){
+  return {id:t.id,d:today(),sinFecha:true,s:null,t:t.titulo,min:agMinDe({tipo:'tarea',min:t.min}),grupo:'tarea',
+    it:{tipo:'tarea',t:t.titulo,ref:t.id,h:'',min:t.min}};
+}
+function semBandejaHtml(d){
+  const lista=semBandeja();
+  if(!lista.length || d<today() || d>agpMax())return '';
+  return `<details class="sv-bandeja"><summary>Tareas sin fecha · ${lista.length}</summary>${lista.map(t=>
+    `<button type="button" data-sv-pendiente="${esc(t.id)}"><span>${esc(t.titulo)}</span><b>Programar</b></button>`).join('')}</details>`;
+}
+function semPintar(forzar){
+  const d=cdDia(), ini=semInicio && d>=semInicio && d<=agpDia(semInicio,6)?semInicio:agpDia(d,-wd(d));
+  semInicio=ini;
+  semDias=Array.from({length:7},(_,i)=>semDia(agpDia(ini,i)));
+  const visibles=semCompleta?semDias:semDias.filter(y=>y.d===d);
+  const html=semModos()+`<div class="sv">${semMapa(d)}
+    <div class="sv-acciones"><button type="button" data-sv-todos aria-pressed="${semCompleta}">${semCompleta?'Solo el día elegido':'Ver los 7 días'}</button>
+    ${d>=today() && d<=agpMax() && !semCompleta?'<button type="button" data-sv-lote>Editar varias horas</button>':''}</div>
+    ${semBandejaHtml(d)}<div class="sv-agendas${semCompleta?' sv-todas':''}">${visibles.map(semAgenda).join('')}</div></div>`;
+  if(forzar || cdSig!==html){
+    const abierta=cdW.querySelector('.sv-bandeja')?.open;
+    cdSig=html;cdW.innerHTML=html;
+    if(abierta)cdW.querySelector('.sv-bandeja')?.setAttribute('open','');
+  }
+  cdFecha();
+}
+
+function semBloqueo(x){
+  const {it,d}=x;
+  if(d<today())return 'Día anterior · solo lectura';
+  if(x.ok || x.salt)return x.salt || 'Actividad completada';
+  if(x.grupo==='meta')return x.etq || 'Plazo de la meta';
+  if(x.grupo==='sueno')return 'El horario se ajusta en Sueño.';
+  if(it.tipo==='evento')return 'Este evento se modifica en Google Calendar.';
+  if(it.tipo==='examen' || it.tipo==='pend' || (it.tipo==='tarea' && agFuente(it)?.est?.examen))return 'La fecha se ajusta en Estudio.';
+  if(d>agpMax())return 'Puedes organizar los próximos 60 días.';
+  if(it.tipo==='estudio'){
+    const b=agFuente(it);
+    if(!b || b.d!==d || b.compensacion || estVencido(window.est.ruta(b.ruta)||{},b))return 'Esta sesión se gestiona desde Estudio.';
+  }
+  if(it.tipo==='habito' && mark(cdHab(it.ref),d))return 'Actividad registrada';
+  if(it.tipo==='tarea' && it._tareaDia)return 'Abre la tarea recurrente para ajustar la siguiente fecha.';
+  if(it.tipo==='bt')return 'Ajusta el bloque completo y sus actividades.';
+  if(x.cx?.own==='fijo' && it.tipo!=='plan')return 'Horario fijo';
+  return '';
+}
+function semCambiaDia(x){
+  const {tipo,ref}=x.it;
+  if(tipo==='habito'){
+    const h=cdHab(ref);
+    return !!h && !hbRutDe(h) && !hbPrevio(h) && !h.horas?.[1];
+  }
+  if(tipo==='tarea'){
+    if(x.sinFecha)return true;
+    const f=agFuente(x.it);
+    return !!f && !f.repite && !f.est && !f.gid && (!f.fecha || f.fecha===x.d);
+  }
+  return tipo==='plan' || tipo==='estudio' && (agFuente(x.it)?.preparada || !agJornada(x.it,x.d));
+}
+function semErrorDestino(x,d) {
+  if(!hbFechaValida(d) || d<today() || d>agpMax())return 'Elige una fecha desde hoy hasta dentro de 60 días.';
+  if(d===x.d && !x.sinFecha)return '';
+  if(!semCambiaDia(x))return 'Esta actividad conserva su día.';
+  const {tipo,ref}=x.it, f=agFuente(x.it), p=semPlan(d);
+  if(tipo==='estudio'){
+    const r=window.est.ruta(f.ruta);
+    if(!r || r.archivada || r.terminada || !r.fecha || d>=r.fecha)return 'Elige un día anterior al examen.';
+  }
+  if(tipo==='habito'){
+    if(f.creado>d || !mpVigente(f,d) || hbFuera(f,d) || mark(f,d) || cdProt(f,d))return 'El hábito no está disponible en esa fecha.';
+    if(isSched(f,d) && !semPausa(f,d))return 'Ese día ya toca este hábito. Elige otro día.';
+  }
+  if(agQuitado(p,agQuitClave(x.it)) || p?.ocultos?.includes(ref) || p?.ocultos?.includes(agQuitClave(x.it)) ||
+     (agEnPausa(x.it,d) && !(tipo==='habito' && semPausa(f,d))))return 'La actividad está en pausa ese día.';
+  if(tipo!=='habito' && p?.items?.some(it=>it.tipo===tipo && it.ref===ref))return 'La actividad ya figura en esa fecha.';
+  if(p?.items?.length>=200)return 'Ese día está lleno.';
+  return '';
+}
+// Al trasladar una práctica, la fecha de origen se pausa una sola vez. Una
+// vuelta a esa fecha solo deshace la pausa creada aquí, nunca las del usuario.
+function semPausa(h,d){
+  const reglas=Object.entries(ES.agPausas || {}).filter(([,r])=>!r.baja && r.clave==='habito:'+h.id && r.desde<=d && (!r.hasta || r.hasta>=d) && (!r.dias.length || r.dias.includes(wd(d))));
+  return reglas.length===1 && reglas[0][0].startsWith('semana-') && reglas[0][1].desde===d && reglas[0][1].hasta===d?reglas[0]:null;
+}
+function semAjustarHabito(x,d,h,min){
+  const f=cdHab(x.it.ref);
+  if(rutinaDiaConHorario(f.id,d)){
+    const r=rutinaDiaAjustar(f.id,d,{h,min});
+    if(!r?.ok)throw Error(r?.error || 'Revisa el intervalo de la rutina.');
+    return;
+  }
+  const mover=x.d!==d, pausa=mover && semPausa(f,d);
+  if(mover){
+    const reglas={...ES.agPausas};
+    if(pausa)reglas[pausa[0]]={...pausa[1],baja:true,m:Math.max(Date.now(),pausa[1].m+1)};
+    reglas['semana-'+crypto.randomUUID()]={clave:'habito:'+f.id,nombre:x.t,desde:x.d,hasta:x.d,dias:[],m:Date.now()};
+    ES.agPausas=reglas;
+    if(f.diasPuntuales?.[x.d])f.diasPuntuales[x.d]=false;
+  }
+  agHorarioDia(f,d,h,min,mover || x.s!==toMin(h),mover || x.min!==min);
+}
+function semGuardar(x,d,h,min){
+  const {it}=x,{tipo,ref}=it, origen=semPlan(x.d), otro=d!==x.d, f=agFuente(it);
+  const coincide=a=>a.tipo===tipo && (ref?a.ref===ref:a.id===it.id);
+  const fila=origen?.items?.find(coincide);
+  if(x.sinFecha){
+    if(!f || f.hecha || f.fecha)throw Error('La tarea cambió. Vuelve a abrirla.');
+    Object.assign(f,{fecha:d,hora:h,min,mod:Date.now()});
+    const plan=d===today()?agenda():agPlanDe(d);
+    if(!plan.items.some(coincide))plan.items.push(agFilaTarea(f,crypto.randomUUID()));
+    plan.vistos=[...new Set([...(plan.vistos || []),'tarea:'+ref])];
+  }else if(tipo==='habito')semAjustarHabito(x,d,h,min);
+  else if(tipo==='tarea' && f?.repite){
+    if(otro)throw Error('Esta tarea conserva su día.');
+    const plan=d===today()?agenda():agPlanDe(d);
+    const copia=fila || agFilaTarea(f,crypto.randomUUID());
+    if(!fila)plan.items.push(copia);
+    Object.assign(copia,{h,min,horaHoy:1,minMan:1});
+    delete copia.ha;
+  }else if(tipo==='tarea' || tipo==='plan' || tipo==='estudio'){
+    if(!f || f.hecha || f.hecho)throw Error('La actividad cambió. Vuelve a abrirla.');
+    if(tipo==='estudio'){
+      const b=window.est.moverBloque(ref,d,h,min);
+      if(!b || b.d!==d)throw Error('Revisa la fecha y el horario de estudio.');
+    }else{
+      segMovimiento(it,x.d,d,h);
+      if(tipo==='tarea'){
+        if(otro)f.movida=(+f.movida || 0)+1;
+        f.mod=Date.now();
+      }
+      if(otro)f.fecha=d;
+      Object.assign(f,{hora:h,min});
+    }
+    // Conservar los vínculos de la fila existente. Las actividades sin fila
+    // se siguen proyectando desde sus fuentes de datos.
+    if(otro && fila){
+      origen.items=origen.items.filter(a=>!coincide(a));
+      if(x.d===today() && fila.id && fila.id!==ref){
+        forget(fila.id);
+        agmAnotar(x.d,fila,d);
+      }
+    }
+    const destino=semPlan(d);
+    let copia=destino?.items?.find(coincide);
+    if(!copia && (fila || (d===today() && tipo!=='estudio'))){
+      copia={...(fila || {tipo,ref,t:x.t,hecho:false}),id:crypto.randomUUID(),alta:Date.now()};
+      (d===today()?agenda():agPlanDe(d)).items.push(copia);
+    }
+    if(copia){
+      Object.assign(copia,{h,min}); delete copia.ha;
+      if(tipo!=='estudio'){copia.minMan=1;copia.horaHoy=1;}
+    }
+    if(x.cx?.k && cxPos(x.d,x.cx.k)?.min)cxPosPoner(x.d,x.cx.k,{min:otro?null:min});
+  }else if(fila){
+    if(d===today())agCambiarHorario(fila,h,min);
+    else if(!agAplicarHoraFutura(fila,h,min,d))throw Error('Revisa el intervalo de la actividad.');
+  }else if(x.cx?.own==='proy'){
+    const p=ES.proyectos.find(p=>p.id===ref && p.cuando===d);
+    if(!p)throw Error('Revisa el proyecto.');
+    Object.assign(p,{hora:h,min});
+  }else if(x.cx?.own==='ini'){
+    Object.assign(ini4Semana().items[iniIdx(ref)],{hora:h,min});
+  }else if(x.cx?.own==='')cxPosPoner(d,x.cx.k,{h,min});
+  else if(d>today() && ['ini','cons','prio'].includes(tipo)){
+    const plan=agPlanDe(d), guardado={...it,id:crypto.randomUUID(),alta:Date.now()};
+    delete guardado._v;plan.items.push(guardado);
+    agAplicarHoraFutura(guardado,h,min,d);
+  }else throw Error('Abre el día para editar esta actividad.');
+  for(const a of new Set([origen,semPlan(d)]))if(a?.organizado)a.organizado=Math.max(Date.now(),+a.organizado+1);
+  guardar({exigirLocal:true});
+}
+function semSeleccion(d,completa=false){
+  cdSel=d===today()?null:d;
+  semCompleta=completa;agcScroll.cd=null;cdRender(true);
+}
+function semFicha(x,destino=x.d){
+  const cuenta=uidLocal, uid=auth?.uid, hoy=today(), bloqueo=semBloqueo(x), dia=semCambiaDia(x);
+  const {tipo,ref}=x.it, habit=tipo==='habito'?cdHab(ref):null, rid=habit && hbRutDe(habit);
+  const vinculos=semVinculos(x);
+  const mas=x.sinFecha?'Ver tareas':habit?'Editar horario semanal':tipo==='bt'?'Editar bloque':x.grupo==='sueno'?'Abrir Sueño':
+    x.grupo==='meta'?'Ver meta':x.grupo==='estudio'?'Abrir Estudio':x.d===hoy && !x.cx && agPorId(x.id)?'Ver actividad':'Ver día';
+  const base=()=>hoy===fechaElegida()?Math.max(nowMin(),0):0;
+  const inicio=x.s===null?'':semHora(x.s);
+  const editar=!bloqueo;
+  showSheet(`<form class="sv-form" id="sv-editor" data-sin-hecho>
+    <style>${SEM_FORM_CSS}</style>
+    <div class="sv-linea"><span>${esc(x.prioridad || semTipos[x.grupo])} · ${x.sinFecha?'Sin fecha':semBreve(x.d)}</span><button type="button" class="link" data-sv-cerrar>Cerrar</button></div>
+    <h2>${esc(x.t)}</h2>
+    ${bloqueo?`<p>${x.s===null?'':semReloj(x.s)+' – '+semReloj(x.fin)+' · '}${esc(bloqueo)}</p>`:
+      `<p class="meta">${habit?'Solo esta vez · '+esc(agDiasTexto(habit)):dia?'Cambia la fecha, la hora o la duración.':esc(cap(fechaLarga(x.d)))+' · Solo este día'}</p>
+      ${dia?`<div class="sv-dias">${semDias.map(y=>`<button type="button" data-sv-elegir="${y.d}" aria-label="${esc(fechaLarga(y.d))}" ${y.d<hoy || y.d>agpMax()?'disabled':''}>${semNombres[wd(y.d)]}<b>${+y.d.slice(-2)}</b></button>`).join('')}</div><div class="sv-fecha"><label>Fecha<input type="date" name="fecha" min="${hoy}" max="${agpMax()}" value="${destino}" required></label>
+        <button type="button" data-sv-masdia>+1 día</button></div>`:''}
+      <div class="sv-campos"><label>Inicio<input name="inicio" type="time" value="${inicio}" required></label>
+        <label>Minutos<input name="minutos" type="number" inputmode="numeric" min="1" max="720" step="1" value="${x.min}" required></label></div>
+      <div class="sv-rapido"><button type="button" data-sv-delta="-15">−15 min</button><button type="button" data-sv-delta="15">+15 min</button>
+        <button type="button" data-sv-hueco>Buscar hueco</button></div>
+      <div role="status" aria-live="polite"></div><button type="submit" class="primary wide">Guardar horario</button>`}
+    <div class="sv-enlaces">${vinculos.map(v=>`<div><strong>${esc(v.nombre)}</strong>${v.detalle?`<br>${esc(v.detalle)}`:''}</div>`).join('')}</div>
+    <button type="button" class="outline wide" data-sv-mas>${mas}</button>
+    ${habit && editar?`<button type="button" class="link wide" data-sv-hab>${rid?'Editar la rutina':'Más opciones del hábito'}</button>`:''}
+    </form>`);
+  sheet.scrollTop=$('#sheet-body').scrollTop=0;
+  const form=$('#sv-editor'), vigente=()=>cuenta===uidLocal && uid===auth?.uid && hoy===today() && form.isConnected;
+  const volver=()=>{closeSheet();cdRender(true);};
+  form.querySelector('[data-sv-cerrar]').onclick=closeSheet;
+  form.querySelector('[data-sv-mas]').onclick=()=>{
+    if(!vigente())return volver();
+    if(x.sinFecha){closeSheet();irA('tareas');return;}
+    if(habit)return horarioSemanaEditor(rid || ref,volver);
+    if(tipo==='bt' && btGet(ref))return btEditor(btGet(ref));
+    if(['eta','meta'].includes(tipo))return mtFicha(ref);
+    if(x.grupo==='sueno' || x.grupo==='estudio' || x.grupo==='meta'){closeSheet();irA(x.grupo==='meta'?'metas':x.grupo);return;}
+    if(x.d===hoy && !x.cx && agPorId(x.id))return agItemSheet(agPorId(x.id),false);
+    closeSheet();semVisual=false;semSeleccion(x.d);
+  };
+  form.querySelector('[data-sv-hab]')?.addEventListener('click',()=>{
+    if(!vigente())return volver();
+    if(rid)return rutinaDiaEditor(rid,x.d,ref,volver);
+    agHoraHabito(x.d,ref,'dia',volver);
+  });
+  if(!editar)return;
+  const {fecha,inicio:hora,minutos}=form.elements, estado=form.querySelector('[role=status]'), boton=form.querySelector('[type=submit]');
+  const fechaElegida=()=>fecha?fecha.value:x.d;
+  const avisar=(msg,err=false)=>{estado.textContent=msg;estado.classList.toggle('sv-aviso',err);};
+  function validar(buscar=false,final=false){
+    const d=fechaElegida(), min=+minutos.value;
+    boton.disabled=true;
+    for(const b of form.querySelectorAll('[data-sv-elegir]'))b.setAttribute('aria-pressed',String(d===b.dataset.svElegir));
+    const err=semErrorDestino(x,d);
+    if(err)return avisar(err,true);
+
+    if(!Number.isInteger(min) || min<1 || min>720)return avisar('Indica entre 1 y 720 minutos.',true);
+    const y=(!final && semDias.find(y=>y.d===d)) || semDia(d);
+    const ocupados=y.conHora.filter(a=>semOcupa(a) && !(x.d===d && semClave(x)===semClave(a)));
+    if(buscar){
+      let t=Math.max(d===today()?Math.ceil(nowMin()/5)*5:0,hora.value?toMin(hora.value):0);
+      for(const a of ocupados)if(t<a.fin && t+min>a.s)t=a.fin;
+      if(t+min>1440){validar();avisar('No queda un hueco de esa duración desde esa hora.',true);return;}
+      hora.value=semHora(t);
+    }
+    if(!hora.value)return avisar('Elige el inicio o busca el primer hueco libre.');
+    if(x.it.tipo==='habito' && cdHab(x.it.ref)?.horas?.[1] && hora.value>=cdHab(x.it.ref).horas[1])return avisar('Elige una hora anterior a la segunda práctica.',true);
+    const s=toMin(hora.value),fin=s+min;
+    if(fin>1440)return avisar('La actividad debe terminar dentro del día.',true);
+    if(d===hoy && s<nowMin() && (x.d!==d || x.s!==s))return avisar('Elige una hora que aún no haya pasado.',true);
+    const cruces=ocupados.filter(a=>!a.ok && s<a.fin && a.s<fin);
+    const texto=semReloj(s)+' – '+semReloj(fin);
+    avisar(texto+(cruces.length?' · Coincide con '+cruces.map(a=>a.t).join(', '):' · Sin cruces'),!!cruces.length);
+    boton.textContent=cruces.length?'Guardar con cruce':'Guardar horario';
+    boton.disabled=x.d===d && x.s===s && x.min===min;
+    return !boton.disabled;
+  }
+  form.oninput=()=>validar();
+  for(const b of form.querySelectorAll('[data-sv-elegir]'))b.onclick=()=>{fecha.value=b.dataset.svElegir;validar();};
+  form.querySelector('[data-sv-masdia]')?.addEventListener('click',()=>{fecha.value=agpDia(fecha.value || x.d,1);validar();});
+  form.querySelector('[data-sv-hueco]').onclick=()=>validar(true);
+  for(const b of form.querySelectorAll('[data-sv-delta]'))b.onclick=()=>{
+    const s=(hora.value?toMin(hora.value):base())+Number(b.dataset.svDelta);
+    hora.value=semHora(Math.min(1439,Math.max(0,s)));validar();
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!vigente())return volver();
+    const actual=x.sinFecha?semBandeja().filter(t=>t.id===x.it.ref).map(semPendiente)[0]:semDia(x.d).items.find(a=>semClave(a)===semClave(x));
+    if(!actual || semBloqueo(actual) || x.t!==actual.t || x.s!==actual.s || x.min!==actual.min){
+      avisar('La actividad cambió. Ciérrala y vuelve a abrirla.',true);boton.disabled=true;return;
+    }
+    const antes=estado.textContent;
+    if(!validar(false,true) || antes!==estado.textContent)return;
+    const d=fechaElegida(), error=semErrorDestino(actual,d);
+    if(error)return avisar(error,true);
+    if(!comprobarPerfil())return volver();
+    const anterior=JSON.stringify(state);
+    try{semGuardar(actual,d,hora.value,+minutos.value);}
+    catch(err){
+      // Las fuentes comparten el mismo estado. Un fallo de almacenamiento
+      // no debe dejar un traslado parcial en la siguiente actualización.
+      if(cuenta===uidLocal && uid===auth?.uid){
+        const copia=JSON.parse(anterior);
+        for(const k of Object.keys(state))if(!(k in copia))delete state[k];
+        Object.assign(state,copia);
+      }
+      avisar(err.name==='QuotaExceededError'?'No hay espacio para guardar el horario.':err.message || 'No se pudo guardar el cambio.',true);
+      return;
+    }
+    closeSheet();semSeleccion(d,semCompleta);
+    toast('Guardado · '+semBreve(d)+' · '+fmtHora(hora.value));
+  };
+  validar();
+}
+
+function semAbrir(){
+  semInicio=today();semVisual=true;semCompleta=innerWidth>=1100;cdSel=null;cdSig='';
+  if(view!=='caldia')irA('caldia');else cdRender(true);
+  if(view==='caldia')contenidoApp.scrollTo(0,0);
+}
+window.abrirSemanaVisual=semAbrir;
+if(cdW){
+  const obtener=b=>semDias.find(y=>y.d===b.dataset.svFecha)?.items[+b.dataset.svFila];
+  cdW.addEventListener('click',e=>{
+    const b=e.target.closest('button');
+    if(!b || !cdW.contains(b))return;
+    const k=b.dataset;
+    if(k.svModo){
+      if(semVisual===(k.svModo==='semana'))return;
+      semVisual=k.svModo==='semana';if(semVisual)semInicio=cdDia();
+      semSeleccion(cdDia(),semVisual && innerWidth>=1100);return;
+    }
+    if(!semVisual)return;
+    if(k.svPendiente){
+      const t=semBandeja().find(t=>t.id===k.svPendiente);
+      if(t)semFicha(semPendiente(t),cdDia());
+      return;
+    }
+    if(k.svDia)return semSeleccion(k.svDia);
+    if(k.svNav!=null){
+      semInicio=+k.svNav?agpDia(semInicio,+k.svNav):today();
+      return semSeleccion(semInicio,!!+k.svNav && semCompleta);
+    }
+    if(k.svTodos!=null)return semSeleccion(cdDia(),!semCompleta);
+    if(k.svAdd){semSeleccion(k.svAdd,semCompleta);return cdaAbrir({foco:cdW.querySelector('[data-sv-add="'+k.svAdd+'"]')});}
+    if(k.svLote!=null){const d=cdDia();return agPanelHoras(d,d===today()?agItems():agmFilas(d));}
+    if(k.svFila!=null){const x=obtener(b);if(x)semFicha(x);}
+  });
+  const destino=e=>e.target.closest('[data-sv-dia],[data-sv-col]');
+  cdW.addEventListener('dragstart',e=>{
+    const b=e.target.closest('.sv-fila[draggable=true]');
+    if(!b)return;
+    const x=obtener(b);if(!x)return;
+    semArrastre={x,cuenta:uidLocal};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','');
+  });
+  function limpiar(){semArrastre=null;cdW.querySelectorAll('.sv-destino').forEach(el=>el.classList.remove('sv-destino'));}
+  cdW.addEventListener('dragend',limpiar);
+  cdW.addEventListener('dragover',e=>{
+    const el=destino(e);
+    if(!semArrastre || !el)return;
+    e.preventDefault();e.dataTransfer.dropEffect='move';
+    cdW.querySelectorAll('.sv-destino').forEach(y=>y.classList.remove('sv-destino'));el.classList.add('sv-destino');
+  });
+  cdW.addEventListener('drop',e=>{
+    const el=destino(e), a=semArrastre;limpiar();
+    if(!el || !a || a.cuenta!==uidLocal)return;
+    e.preventDefault();
+    const d=el.dataset.svDia || el.dataset.svCol;
+    if(d>=today() && d<=agpMax())semFicha(a.x,d);
+    else toast('Elige un día entre hoy y los próximos 60 días.');
+  });
+  sheet.addEventListener('close',()=>{if(view==='caldia' && semVisual)cdRender();});
+  setInterval(()=>{if(!document.hidden && view==='caldia' && semVisual && !semArrastre && !sheet.open)cdRender();},60000);
+}
+
+function cdAgOtroE(d, refs) {
   const t = today(); let L = [];
   try { if (d < t) L = agdItems0(d).map(it=>({...it,hecho:agdHecho(d,it)})); else { const P = planDia(d); L = P && Array.isArray(P.items) ? P.items : []; } } catch {}
   // cdExtras pinta las preparadas con la hora de la ruta y permite arrastrarlas.
   if (d > t) L = L.filter(it => it && !agPreparadaFutura(it,d));
-  return agVisibles(L,d).filter(it => it && it.t && it.tipo !== 'habito').map((it, i) => ({ id: 'cdo:' + i, jornada: agJornada(it), t: String(it.t), h: /^\d\d:\d\d$/.test(it.h || '') ? it.h : '', min: agMinDe(it), tk: agcTipoDe(it), color: agColorTipo(it), ok: !!it.hecho, lock: true, rs: false, meta: false, open: false, chk: false, pill: '', cad: '', etq: agCategoriaTexto(it), rut: '' }));
+  return agVisibles(L,d).filter(it => it && it.t && it.tipo !== 'habito').map((it, i) => { refs?.set('cdo:'+i,it); return { id: 'cdo:' + i, jornada: agJornada(it), t: String(it.t), h: /^\d\d:\d\d$/.test(it.h || '') ? it.h : '', min: agMinDe(it), tk: agcTipoDe(it), color: agColorTipo(it), ok: !!it.hecho, lock: true, rs: false, meta: false, open: false, chk: false, pill: '', cad: '', etq: agCategoriaTexto(it), rut: '' }; });
 }
 // El día entero: E y hijo para agcHtml. Los hábitos llevan id 'cdh:ID'; el primero de una cadena lleva la hora (la de ese día o la suya).
-function cdArmar(d) {
+function cdArmar(d, refs) {
   const t = today(), hoy = d === t, pasado = d < t, E = [], hijo = new Map(), hab = new Map();
   let its = [];
   if (hoy) {
-    try { its = agItems(); const r = agcAgendaE(its, agCadenaMapa(agenda())); const eT = cdEstIds(its); for (const e of r.E) E.push({ ...e, pill: '', ...(eT.has(e.id) ? { tk: 'estudio' } : {}) }); for (const [k, v] of r.hijo) hijo.set(k, v); }   // 2.23.1 (A) · la tarea de una ruta, como Estudio
+    try { its = agItems(); if(refs)for(const it of its)refs.set(it.id,it); const r = agcAgendaE(its, agCadenaMapa(agenda())); const eT = cdEstIds(its); for (const e of r.E) E.push({ ...e, pill: '', ...(eT.has(e.id) ? { tk: 'estudio' } : {}) }); for (const [k, v] of r.hijo) hijo.set(k, v); }   // 2.23.1 (A) · la tarea de una ruta, como Estudio
     catch (e) { console.warn('Calendario del día', e); }
-  } else E.push(...cdAgOtroE(d));
+  } else E.push(...cdAgOtroE(d,refs));
   const ag = E.length, ya = new Set(its.filter(it => it && it.tipo === 'habito').map(it => it.ref));   // un hábito que siguiera en la Agenda: una sola vez
   let RK = new Map(); try { RK = hbRangoMapa(); } catch {}
   // La cadena se arma con todos los que tocan ese día, también los protegidos (como hbCadenaHoy en Hábitos); después se esconden los
@@ -51952,6 +52565,8 @@ function cdNavTxt(d) {
 }
 function cdRender(forzar = false) {
   if (!cdW || view !== 'caldia') return;
+  cdHost.toggleAttribute('data-semana',semVisual);
+  if(semVisual)return semPintar(forzar);
   if (agcArr && Date.now() - agcArrT < 20000) { agcPend = true; return; }   // en medio de un arrastre: al soltar
   const d = cdDia(), t = today(), hoy = d === t, pasado = d < t, R = cdArmar(d), ancho = document.documentElement.clientWidth || innerWidth;
   const sig = JSON.stringify([d, t, ancho, R.E, [...R.hijo], cdFiltro(), state.calMas?.dias?.[d]]);   // 2.23.0 (F) · con el filtro
@@ -51963,7 +52578,7 @@ function cdRender(forzar = false) {
     : `Arrastra desde ⠿ para cambiar su hora ese día.${R.ag ? ' Lo de la agenda de ese día se cambia en la Agenda.' : ''}`;
   const ayuda2 = pasado ? ayuda : ayuda + ' Toca una hora libre para agregar algo ahí.';   // 2.23.1 (A)
   const res = n ? [R.ag ? `${R.ag} en la agenda` : '', R.hb ? `${R.hb} ${R.hb === 1 ? 'hábito' : 'hábitos'}` : '', R.xn ? `${R.xn} más` : ''].filter(Boolean).join(' · ') : '';
-  cdW.innerHTML = `<nav class="cd-nav" aria-label="Elegir día"><button type="button" class="cd-fl" data-cd-ir="-1" aria-label="Día anterior">‹</button><p class="cd-dia" aria-live="polite">${esc(N.k)}<small>${esc(N.f)}</small></p><button type="button" class="cd-fl" data-cd-ir="1" aria-label="Día siguiente">›</button>${hoy ? '' : '<button type="button" class="cd-hoy" data-cd-ir="0">Hoy</button>'}</nav>
+  cdW.innerHTML = semModos() + `<nav class="cd-nav" aria-label="Elegir día"><button type="button" class="cd-fl" data-cd-ir="-1" aria-label="Día anterior">‹</button><p class="cd-dia" aria-live="polite">${esc(N.k)}<small>${esc(N.f)}</small></p><button type="button" class="cd-fl" data-cd-ir="1" aria-label="Día siguiente">›</button>${hoy ? '' : '<button type="button" class="cd-hoy" data-cd-ir="0">Hoy</button>'}</nav>
     ${pasado ? (cdFiltroRes(R, FV) || (res ? `<p class="cd-res">${esc(res)}</p>` : '')) : `<div class="cd-bar">${cdFiltroRes(R, FV) || (res ? `<p class="cd-res">${esc(res)}</p>` : '')}<button type="button" class="cd-add" data-cd-add aria-haspopup="dialog">+ Agregar</button></div>`}
     ${hoy?segPanelHtml():''}
     ${d > t && d <= agpMax() && !vacActiva() ? '<button type="button" class="outline wide" data-cd-revisar>Revisar y agendar este día</button>' : ''}
@@ -52472,7 +53087,7 @@ cdW?.addEventListener('click', rutinaDiaAbrirDesde);
 function cdVista() {
   if (!cdHost) return;
   // El reloj pudo iniciarse o pausarse en otra vista sin cambiar las actividades.
-  if (!cdHost.hidden && view !== 'caldia') cdSig = '';
+  if (!cdHost.hidden && view !== 'caldia') { cdSig = '';semVisual=false;semDias=[];semArrastre=null; }
   cdHost.hidden = view !== 'caldia';
   if (view === 'caldia') cdRender(); else { if (cdSel) { cdSel = null; cdFecha(true); } agcScroll.cd = null; }
 }
@@ -63852,6 +64467,7 @@ const abrirVista = (url, desdeAviso = false) => {
   if (vacActiva() && (desdeAviso || ['n', 'off', 'temp', 'tk'].some(k => parametros.has(k)) || /[#&]clave=/.test(enlace.hash))) return;
   if (v === 'google-tasks' || v === 'google-calendar') { window.cxAjustes?.('google'); return; }
   if (v === 'notion') { window.cxAbrirNotion?.(); return; }
+  if (v==='caldia' && parametros.get('modo')==='semana') return window.abrirSemanaVisual();
   if (v === 'todo') v = 'rapido';
   if (v === 'patrones' && parametros.has('pt') && window.opAbrirPatrones(parametros.get('pt'),false)) return;
   if (v) document.querySelector(`.tabs .tab[data-view="${CSS.escape(v)}"]`)?.click();
