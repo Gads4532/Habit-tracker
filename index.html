@@ -757,6 +757,7 @@
   .cs-h { font-size: 1.1rem; font-weight: 600; letter-spacing: -.01em; margin: 0 0 2px; }
   .cs-p { color: var(--muted); font-size: .88rem; margin: 0 0 10px; }
   .cs-card { border-top: 1px solid var(--line); padding: 16px 0; }
+  .cs-card [data-cs-anteriores] { min-height:44px; color:color-mix(in srgb,var(--text) 78%,var(--bg)); }
   .cs-grupo { margin: 24px 0 0; }
   .cs-grupo-cab { display: flex; align-items: center; gap: 10px; min-height: 44px; }
   .cs-grupo-cab h3 { margin: 0; flex: 1; min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
@@ -1386,6 +1387,31 @@ body:has(#view-prioridades:not([hidden])) #ag-plan .ag-fechas.ag-semana-aviso{ba
 @media(max-width:369px){#view-prioridades #pr-diarias h2{font-size:.94rem}#view-prioridades #pr-diarias:not(:has(li)) #pr-elegir{font-size:.77rem}#view-prioridades .pr-directos .acceso:is([data-abrir],[data-pr-ir]){padding-inline:9px;gap:6px;font-size:.86rem}}
 @media(hover:hover){#pr-progreso button:hover,#view-prioridades .pr-directos .acceso:hover{filter:brightness(1.25);text-decoration:underline;text-underline-offset:3px}}
 
+
+#pr-agenda {--pd-fg:color-mix(in srgb,var(--text) 75%,var(--bg));--pd-borde:color-mix(in srgb,var(--text) 12%,var(--bg));--pd-acento:color-mix(in srgb,var(--green) 66%,var(--text))}
+#pr-agenda .pd-panel {background:var(--soft);border-radius:18px;margin:10px 0;padding:4px 14px 8px;overflow-wrap:anywhere}
+#pr-agenda button {min-height:44px;font-weight:600;line-height:1.3;font-size:.93rem;border-radius:10px}
+#pr-agenda button:focus-visible {outline:2px solid currentColor;outline-offset:1px}
+#pr-agenda .pd-cab,#pr-agenda .pd-fila {display:flex;align-items:center;gap:10px;justify-content:space-between}
+#pr-agenda .pd-cab h2 {margin:0;font-size:1.08rem;line-height:1.24;letter-spacing:-.02em}
+#pr-agenda .pd-cab button,#pr-agenda .pd-resto {color:var(--pd-acento);font-size:.87rem;flex:none}
+#pr-agenda .pd-panel p {margin:0 0 7px;font-size:.86rem;color:var(--pd-fg)}
+#pr-agenda .pd-fila {width:100%;text-align:left;padding-block:7px;border-radius:0;border-top:1px solid var(--pd-borde)}
+#pr-agenda .pd-titulo {flex:1;min-width:0;font-weight:550}
+#pr-agenda .pd-hora,#pr-agenda .pd-fin,#pr-agenda .pd-valor {font-variant-numeric:tabular-nums;font-size:.82rem;color:var(--pd-fg)}
+#pr-agenda .pd-hora {color:var(--pd-acento);min-width:5.1em}
+#pr-agenda .pd-valor {border-radius:9px;padding:5px 8px;max-width:40%;text-align:center;background:var(--bg)}
+#pr-agenda .pd-ok {color:var(--pd-acento)}
+#pr-agenda .pd-altas {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}
+#pr-agenda .pd-altas button {background:var(--bg);border:1px solid var(--pd-borde)}
+#pr-agenda .pd-altas button:first-child {color:var(--bg);background:var(--text);border:0}
+@media(max-width:369px){
+  #pr-agenda .pd-panel{padding-inline:10px}
+  #pr-agenda .pd-cab h2{font-size:.98rem}
+  #pr-agenda .pd-cab,#pr-agenda .pd-fila{gap:6px}
+  #pr-agenda .pd-fila{font-size:.88rem}
+  #pr-progreso .pr-tit #pr-salto-dia{padding-inline:4px}
+}
 
 #pr-columna{display:contents}
 main:not(:has(#view-prioridades:not([hidden]))) #pr-volver-metas{display:none}
@@ -2123,7 +2149,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.74.0';
+const APP_VERSION = '2.75.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -2366,6 +2392,7 @@ function normalize(s) {
   if (!Number.isSafeInteger(s.inicioCuenta?.mod) || s.inicioCuenta.mod<=0 ||
       typeof s.inicioCuenta.vista!=='string' || !/^[a-z0-9_-]{1,48}$/.test(s.inicioCuenta.vista)) delete s.inicioCuenta;
   if (s.registroActividad) s.registroActividad=regUnir(s.registroActividad);
+  if ('consDesde' in s) s.consDesde=consDesdeFusion(s.consDesde);
   if (s.patrones) s.patrones=ptFusionar(s.patrones);
   if (!nocheValida(s.permisoNocturno)) delete s.permisoNocturno;
   if (!hbFechaValida(s.despertoEl)) delete s.despertoEl;
@@ -2437,6 +2464,18 @@ function normalize(s) {
 // ES.consLog = { 'AAAA-MM-DD': { id: { ok: true | false | null, v: 'HH:MM' | número | '', en } } } (120 días; ok null = quitado).
 // Funciones de nivel superior y sin constantes declaradas después: normalize() corre al cargar el estado.
 // ====================================================================
+// La fecha de reinicio de cada contador es independiente del alta, del calendario y de las anotaciones.
+function consDesdeFusion(a,b,borrados) {
+  const fechas=new Map();
+  for (const mapa of [a,b]) {
+    if (!mapa || typeof mapa!=='object' || Array.isArray(mapa)) continue;
+    for (const [id,d] of Object.entries(mapa)) {
+      if (!id || id.length>60 || borrados?.has(id) || !hbFechaValida(d)) continue;
+      if (d>(fechas.get(id) || '')) fechas.set(id,d);
+    }
+  }
+  return Object.fromEntries(fechas);
+}
 // Calendarios por fecha de entrada en vigor; dias conserva el último para clientes anteriores.
 function consCalendario(a, b) {
   const hist = {};
@@ -3866,6 +3905,7 @@ function mergeStates(a, b) {
   const out = normalize({ ...older, ...newer });
   if (a.patrones || b.patrones) out.patrones=ptFusionar(a.patrones,b.patrones);
   if (a.registroActividad || b.registroActividad) out.registroActividad=regUnir(a.registroActividad,b.registroActividad);
+  if (a.consDesde || b.consDesde) out.consDesde=consDesdeFusion(a.consDesde,b.consDesde,dead);
   if ((older.inicioCuenta?.mod||0)>(newer.inicioCuenta?.mod||0)) out.inicioCuenta=older.inicioCuenta;
   // Una copia antigua de la misma solicitud nunca deshace su confirmación.
   const pa=older.pausaWidgets, pb=newer.pausaWidgets;
@@ -8374,7 +8414,7 @@ function pintarPrioridades(editar, mensaje = '') {
   const conexiones = '<button type="button" class="link" id="pr-cx">Conexiones</button>';
   // El acceso destacado no altera los apartados que la persona fijó en este dispositivo.
   const sugerencia = !editar && !ids.includes('quehacer') && vistaDeEntrada()==='quehacer';
-  panel.innerHTML = `${sugerencia ? `<div id="pr-quehacer">${boton('quehacer')}</div>` : ''}${editar ? '' : '<section id="pr-diarias"></section>'}
+  panel.innerHTML = `${sugerencia ? `<div id="pr-quehacer">${boton('quehacer')}</div>` : ''}${editar ? '' : '<section id="pr-diarias"></section><div id="pr-agenda"></div>'}
     <div class="acceso-barra">
       ${editar ? conexiones : '<h3>Mis apartados</h3>'}
       <button type="button" data-edit>${editar ? 'Listo' : '+ Añadir apartado'}</button>
@@ -8386,7 +8426,7 @@ function pintarPrioridades(editar, mensaje = '') {
     ${editar ? `<div class="acceso-seccion"><h3>Mis apartados</h3><span role="status">${esc(mensaje)}</span></div>` : ''}
     <div class="${editar ? 'acceso-orden' : 'acceso-grid pr-directos'}">${lista || sugeridos}</div>
     ${editar ? '' : `<div class="acceso-seccion">${conexiones}${lista ? '<button type="button" data-ordenar>Ordenar o quitar</button>' : ''}</div>`}`;
-  if (!editar) window.pintarPrioridadesDiarias?.();
+  if (!editar) { window.pintarPrioridadesDiarias?.(); window.prPintarAgenda?.(); }
   const campo = panel.querySelector('#pr-buscar');
   if (campo) {
     const texto = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -12977,7 +13017,8 @@ function phResumen(tipo,id){
   const obj=phObjeto(tipo,id);
   if(!obj)return closeSheet();
   const volver=()=>phResumen(tipo,id);
-  showSheet(`<h2>${esc(obj.t || obj.nombre)}</h2>${phSeccion(phVinculos(tipo,id),false,tipo==='consistencia')}
+  const retoma=tipo==='consistencia' && csRetoma(obj);
+  showSheet(`<h2>${esc(obj.t || obj.nombre)}</h2>${retoma?`<p>${esc(retoma)}</p>`:''}${phSeccion(phVinculos(tipo,id),false,tipo==='consistencia')}
     <div class="actions"><button type="button" class="link" data-ph-editar>Editar meta</button>
     <button type="button" class="primary" data-ph-fin>Cerrar</button></div>`);
   phActivar($('#sheet-body'),volver,()=>phElegir(tipo,id,volver));
@@ -21193,6 +21234,9 @@ agStyle.textContent += `
   #ag-cs-hoy button .ag-cs-estado {padding:4px 8px;border-radius:8px;background:var(--soft);}
   #ag-cs-hoy .ag-cs-fila {border-top:1px solid var(--line);}
   #ag-cs-hoy .ag-cs-ok {color:var(--green);}
+  #ag-cs-hoy [data-cs-todas] {display:flex;align-items:center;justify-content:space-between;gap:6px;border-radius:0;border-top:1px solid var(--line);width:100%;padding:6px 15px;font-weight:600;font-size:.88rem;text-align:left;}
+  #ag-cs-hoy [data-cs-todas] span {font-size:1.2rem}
+  #ag-cs-hoy .cs-sin-hoy {margin:8px 14px}
   #ag-libres {--tono:color-mix(in srgb,#14a692 63%,var(--text)); margin:0 0 10px; scroll-margin-block:54px 84px; border:1px solid color-mix(in srgb,var(--tono) 30%,var(--bg)); border-radius:15px; background:color-mix(in srgb,var(--tono) 5%,var(--bg));}
   #ag-libres [hidden] {display:none!important;}
   #ag-libres button {min-height:44px;}
@@ -44006,7 +44050,7 @@ window.prDatosMetas=()=>{
       ?csSemana(c,hoy).filter(x=>x.cuenta):[];
     const n=semana.filter(x=>x.ok).length;
     agregar('cons:'+c.id,c,c.t,'Consistencia','',semana.length?100*n/semana.length:null,
-      semana.length?cantidad(n,semana.length,'días'):csRegla(c),categorias.get(csCategoriaId(c)) || unir(porConsistencia.get(c.id) || []),'',
+      semana.length?cantidad(n,semana.length,'días'):csRetoma(c) || csRegla(c),categorias.get(csCategoriaId(c)) || unir(porConsistencia.get(c.id) || []),'',
       semana.some(x=>x.d===hoy && x.ok),()=>phResumen('consistencia',c.id),n>0);
   }
   // Un hábito corriente no es una meta. Solo se incluyen los que tienen
@@ -44636,18 +44680,25 @@ function prSimbolo(numero, nombre, indice) {
         ${por?`<span>${esc(por)}</span>`:'+ Añadir motivo'}
       </button></article>`;
   }
-  function siguiente(agenda=agendaDeHoy()){
-    const {d,a,p,copia,visible}=agenda;
-    const prioridad=ES.prioridades?.fecha===d && ES.prioridades.items.find(x=>!x.hecho);
-    const filas=new Map(), reloj=tempAct(), ahora=nowMin();
+  function filasDelDia(agenda,completa=false){
+    const {d,p,copia,visible}=agenda;
+    const filas=new Map();
     const cadena=agCadenaMapa(copia), horaCadena=agHorasEnCadena(cadena,false);
     for(const it of copia.items){
-      if(!visible(it) || ['bt','evento','prio'].includes(it.tipo))continue;
+      if(!visible(it) || (!completa && ['bt','evento','prio'].includes(it.tipo)))continue;
       const k=agQuitClave(it) || it.id;
       if(filas.has(k))continue;
       if(it.tipo==='ini'){
         const f=(ES.iniciativas4?.dia===d && ES.iniciativas4.items.find(x=>x.k===it.ref)) || p?.ini?.[it.ref];
         if(!f?.t || f.hecho)continue;
+      }else if(it.tipo==='bt'){
+        const b=btFuenteAg(it);
+        if(!b || b.fecha!==d)continue;
+        // Leer una iniciativa a través de btFuente puede inicializar hoy.
+        const partes=(b.items || []).map(x=>x.tipo==='ini'?
+          {existe:true,hecho:(ES.iniciativas4?.dia===d && ES.iniciativas4.items.find(i=>i.k===x.ref)?.hecho) || p?.ini?.[x.ref]?.hecho}:
+          btFuente(x,d)).filter(x=>x.existe);
+        if(partes.length?partes.every(x=>x.hecho):it.hecho)continue;
       }else if(!agVivo(it) || !agPendienteHoy(it))continue;
       if(it.tipo==='habito'){
         const previa=cadena.get(it.id)?.prev;
@@ -44657,7 +44708,12 @@ function prSimbolo(numero, nombre, indice) {
       if(it.tipo==='tarea')it.t=agFuente(it)?.titulo || it.t;
       filas.set(k,it);
     }
-    const items=[...filas.values()].sort(agOrden);
+    return [...filas.values()].sort(agOrden);
+  }
+  function siguiente(agenda=agendaDeHoy()){
+    const {d,a}=agenda;
+    const prioridad=ES.prioridades?.fecha===d && ES.prioridades.items.find(x=>!x.hecho);
+    const items=filasDelDia(agenda), reloj=tempAct(), ahora=nowMin();
     const activa=reloj?.d===d && !reloj.pausa && tempLeft(reloj)>0 && items.find(x=>x.id===reloj.id);
     const enCurso=activa || items.find(x=>x.h && toMin(x.h)<=ahora && ahora<toMin(x.h)+agMinDe(x));
     if(!enCurso && prioridad)return {titulo:prioridad.t,detalle:'Prioridad de hoy',prioridad:true};
@@ -44919,7 +44975,80 @@ function prSimbolo(numero, nombre, indice) {
     contenidoApp.scrollTo(0,0);
     panel.querySelector('.pr-todas')?.focus({preventScroll:true});
   };
+  // La vista previa se construye con copias. Solo al abrir una fila se
+  // materializa el día y se resuelve su identificador de Agenda.
+  function pintarDiaPrioridades(){
+    const box=document.getElementById('pr-agenda');
+    if(!box || view!=='prioridades' || vacActiva())return;
+    const agenda=agendaDeHoy(true), {d}=agenda, perfil=uidLocal;
+    const orden=filasDelDia(agenda,true), ahora=nowMin(), sinHora=agHorasOcultas();
+    const turno=it=>!it.h?2:toMin(it.h)>ahora?1:toMin(it.h)+agMinDe(it)>ahora?0:3;
+    orden.sort((a,b)=>turno(a)-turno(b));
+    const activas=csActivas(), metas=activas.filter(c=>csToca(c,d));
+    const hechas=metas.filter(c=>csReg(c,d)?.ok).length;
+    const actividad=it=>{
+      const tiempo=sinHora?'':it.h?fmtHora(it.h):'Sin hora';
+      return `<button type="button" class="pd-fila" data-pd-fila="${esc(agQuitClave(it)||it.id)}" aria-haspopup="dialog">
+        ${tiempo?`<span class="pd-hora">${esc(tiempo)}</span>`:''}<span class="pd-titulo">${esc(agTituloEst(it,d))}</span>
+        <span class="pd-fin">${turno(it)===0?'Ahora':it.min?esc(fmtMin(it.min)):'›'}</span></button>`;
+    };
+    const meta=c=>{
+      const {r,estado}=agConsEstado(c,d,true);
+      return `<button type="button" class="pd-fila" data-pd-meta="${esc(c.id)}" aria-haspopup="dialog">
+        <span class="pd-titulo">${esc(c.t)}</span><span class="pd-valor${r?.ok?' pd-ok':''}">${r?.ok?'✓ ':''}${esc(estado)}</span></button>`;
+    };
+    const html=`<section class="pd-panel" aria-labelledby="pd-ag-t">
+      <div class="pd-cab"><h2 id="pd-ag-t">Agenda de hoy</h2>
+        <button type="button" data-pd-dia>Ver día <span aria-hidden="true">›</span></button></div>
+      ${orden.length?orden.slice(0,2).map(actividad).join(''):'<p>Sin actividades pendientes para hoy.</p>'}
+      <div class="pd-altas">
+        <button type="button" data-pd-actividad aria-haspopup="dialog">+ Actividad</button>
+        <button type="button" data-pd-bloque aria-haspopup="dialog">+ Bloque</button>
+      </div>
+    </section>
+    <section class="pd-panel" id="pr-consistencia" aria-labelledby="pd-cons-t">
+      <div class="pd-cab"><h2 id="pd-cons-t">Metas de consistencia</h2>
+        <button type="button" data-pd-todas>Ver todas <span aria-hidden="true">›</span></button></div>
+      ${metas.length?`<p class="pd-estado">${hechas} de ${metas.length} cumplidas hoy</p>${metas.slice(0,3).map(meta).join('')}
+        ${metas.length>3?`<button type="button" class="pd-resto" data-pd-todas>Ver las ${metas.length} de hoy</button>`:''}`:
+        activas.length?'<p>Sin metas programadas para hoy.</p>':'<button type="button" class="pd-resto" data-pd-nueva>+ Nueva meta</button>'}
+    </section>`;
+    // En cuentas aún sin plan ni metas, mantener «Añadir apartado» a mano.
+    const sinPlan=!activas.length && !agenda.a?.organizado && orden.every(it=>it.tipo==='sueno');
+    const diarias=document.getElementById('pr-diarias');
+    if(sinPlan && box.nextElementSibling)box.parentElement.append(box);
+    if(!sinPlan && diarias && diarias.nextElementSibling!==box)diarias.after(box);
+    if(box._contenido===html && box._perfil===perfil && box._dia===d)return;
+    const posicion=[...box.querySelectorAll('button')].indexOf(document.activeElement);
+    box._contenido=html; box._perfil=perfil; box._dia=d;
+    box.innerHTML=html;
+    if(posicion>=0)box.querySelectorAll('button')[posicion]?.focus({preventScroll:true});
+    box.onclick=e=>{
+      const b=e.target.closest('button');
+      if(!b || !box.contains(b) || view!=='prioridades' || vacActiva() || !comprobarPerfil())return;
+      if(d!==today() || perfil!==uidLocal)return pintarDiaPrioridades();
+      if(b.hasAttribute('data-pd-dia'))return window.opAbrirAgendaHoy();
+      if(b.hasAttribute('data-pd-actividad'))return agAddSheet('libre');
+      if(b.hasAttribute('data-pd-bloque'))return window.bt.ui.editor({fecha:d});
+      if(b.hasAttribute('data-pd-todas'))return irA('consistencia');
+      if(b.hasAttribute('data-pd-nueva'))return csNueva();
+      if(b.dataset.pdMeta){
+        const c=csGet(b.dataset.pdMeta);
+        if(c && !c.archivada && csToca(c,d))return csdpTocar(c,d);
+      }
+      if(b.dataset.pdFila){
+        const it=agItems().find(it=>(agQuitClave(it)||it.id)===b.dataset.pdFila);
+        if(it && !it.mov && !it.oc && agPendienteHoy(it))return agItemSheet(it);
+      }
+      pintarDiaPrioridades();
+    };
+  }
+  window.prPintarAgenda=pintarDiaPrioridades;
+  sheet.addEventListener('close',()=>{
+    if(view==='prioridades' && !sheet.open)actualizarHoy();
+  });
   function actualizarHoy(){
+    pintarDiaPrioridades();
     const b=panel.querySelector('[data-pr-hoy]');
     if(view!=='prioridades' || panel.hidden)return;
     const agenda=agendaDeHoy(), mision=panel.querySelector('[data-pr-mision] b');
@@ -44953,7 +45082,7 @@ function prSimbolo(numero, nombre, indice) {
     salto.hidden=!hay;
     const cabecera=`<div class="pr-tit">
       <h2>Mis metas${m?` <span>${metas.length}</span>`:''}</h2>
-      ${hay?'<button type="button" id="pr-salto-dia">Hoy ↓</button>':''}
+      ${hay?'<button type="button" id="pr-salto-dia">Agenda ↓</button>':''}
       <button type="button" class="pr-todas">${m?'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/></svg> Buscar':'Crear meta'}</button>
     </div>`;
     const selector=hay?`<div class="pr-modos" role="group" aria-label="Vista de metas">
@@ -54034,7 +54163,15 @@ function csTodas() { if (!Array.isArray(ES.consistencias)) ES.consistencias = []
 function csGet(id) { return typeof id === 'string' && id ? csTodas().find(c => c && c.id === id) || null : null; }
 function csActivas() { return csTodas().filter(c => c && !c.archivada).sort((a, b) => (+a.orden || 0) - (+b.orden || 0)); }
 function csLog() { if (!ES.consLog || typeof ES.consLog !== 'object' || Array.isArray(ES.consLog)) ES.consLog = {}; return ES.consLog; }
-function csToca(c, d) { return !!c && (!c.creado || c.creado <= d) && consDiasEn(c, d).includes(wd(d)); }
+function csInicioCuenta(c) {
+  const d=state.consDesde?.[c?.id];
+  return typeof d==='string' ? d : '';
+}
+function csRetoma(c) {
+  const d=csInicioCuenta(c);
+  return d && d>today() ? 'Se retoma el '+new Date(d+'T12:00').toLocaleDateString('es',{day:'numeric',month:'long'}) : '';
+}
+function csToca(c, d) { return !!c && (!c.creado || c.creado <= d) && d>=csInicioCuenta(c) && consDiasEn(c, d).includes(wd(d)); }
 function csReg(c, d) { const r = csLog()[d]?.[c.id]; if (r && typeof r === 'object' && (csCb(c) || 'okc' in r)) { const ok = csCbV(c, r); return ok === null ? null : ok === r.ok ? r : { ...r, ok }; } return r && (r.ok === true || r.ok === false) ? r : null; }   // 2.22.5 (K) · combinada: el veredicto de las dos partes
 function csDiaMas(d, n) { return dayKey(addDays(new Date(d + 'T12:00'), n)); }
 function csHora12(hm) { return fmtHora(hm) || hm; }
@@ -54136,7 +54273,7 @@ function csSub(c) {
 }
 function csEstado(c, d) {
   const r = csReg(c, d);
-  if (!csToca(c, d)) return { txt: d === today() ? 'Hoy no toca' : 'No tocaba', cls: '' };
+  if (!csToca(c, d)) return { txt: csRetoma(c) || (d === today() ? 'Hoy no toca' : 'No tocaba'), cls: '' };
   if (csCb(c)) return csCbEstado(c, d);   // 2.22.5 (K)
   if (!r) return { txt: csTemprano(c, d) ? `Hoy: se anota esta noche, desde las ${csHora12(csHM(toMin(c.hora) - 240))}` : 'Hoy: sin anotar', cls: '' };
   if (c.tipo === 'max' || c.tipo === 'min') { const v = +r.v || 0;
@@ -54149,7 +54286,7 @@ function csEstado(c, d) {
 function csSemana(c, hasta = today()) {
   const L = [];
   for (let i = 6; i >= 0; i--) {
-    const d = csDiaMas(hasta, -i), r = csReg(c, d), toca = csToca(c, d);
+    const d = csDiaMas(hasta, -i), toca = csToca(c, d), r = toca && csReg(c, d);
     const pausa = toca && !r?.ok && vacDia(d);
     L.push({ d, toca, pausa, cuenta: toca && !pausa, ok: !!r?.ok, no: !!r && !r.ok });
   }
@@ -54238,8 +54375,20 @@ function csCero(c) {
 }
 
 // ---------- El apartado en la pestaña
+function csAnteriores(c) {
+  const desde=csInicioCuenta(c);
+  if (!desde) return [];
+  return Object.keys(csLog()).filter(d=>d<desde && csdpHay(c,d)).sort().reverse();
+}
+function csHistorialAnterior(c) {
+  const filas=csAnteriores(c).map(d=>`<li><b>${esc(d.split('-').reverse().join('/'))}</b> · ${esc(csdpRegistro(c,d))}</li>`);
+  showSheet(`<h2>${esc(c.t)}</h2><p class="meta">Estos registros son anteriores al reinicio y quedan fuera del conteo actual.</p>
+    <ul>${filas.join('')}</ul><button type="button" class="primary wide" id="cs-cerrar-historial">Cerrar</button>`);
+  $('#cs-cerrar-historial').onclick=closeSheet;
+}
 function csTarjeta(c) {
   const t = today(), d = csDiaDe(c), st = csEstado(c, d), r = csReg(c, d), toca = csToca(c, d), S = csSemana(c), n7 = S.filter(x => x.toca && x.ok).length, programados = S.filter(x => x.cuenta).length, mej = csMejorRacha(c);
+  const resumen = programados ? `${n7} de ${programados} ${programados === 1 ? 'día programado' : 'días programados'} esta semana` : 'Sin días programados esta semana';
   let acc = '';
   if (!toca || (!r && csTemprano(c, d))) acc = '';
   else if (c.tipo === 'max' || c.tipo === 'min') {
@@ -54254,7 +54403,8 @@ function csTarjeta(c) {
       <button type="button" class="cs-ed" data-cs-ed="${esc(c.id)}" aria-label="Editar ${esc(c.t)}">⋯</button></div>
     ${acc ? `<div class="cs-acc">${acc}</div>` : ''}
     ${toca && c.tipo === 'min' && c.n > 0 ? `<progress class="cs-progreso" max="${c.n}" value="${Math.min(c.n, Number(csRaw(c, d)?.v) || 0)}" aria-label="Progreso de ${esc(c.t)}"></progress>` : ''}
-    <div class="cs-sem" aria-label="${n7} de ${programados} días programados esta semana"><span class="cs-dots" aria-hidden="true">${dots}</span><span class="cs-n7">${n7} de ${programados} días programados esta semana${mej ? ` · mejor racha: ${mej} ${mej === 1 ? 'día' : 'días'}` : ''}</span></div>
+    <div class="cs-sem" aria-label="${resumen}"><span class="cs-dots" aria-hidden="true">${dots}</span><span class="cs-n7">${resumen}${mej ? ` · mejor racha: ${mej} ${mej === 1 ? 'día' : 'días'}` : ''}</span></div>
+    ${csAnteriores(c).length ? `<button type="button" class="link" data-cs="${esc(c.id)}" data-cs-anteriores aria-haspopup="dialog">Historial anterior</button>` : ''}
   </div>`;
 }
 function csEditorCategoria(contenedor, { categoria: original = null, alGuardar, alCancelar }) {
@@ -54408,6 +54558,7 @@ function csRender() {
   if (csOrdenando) ordWire(el.querySelector('.cs-ord-l'), K => { const en = Date.now(), por = new Map(csActivas().map(c => [c.id, c])); K.forEach((id, k) => { const c = por.get(id); if (c) { c.orden = k; c.cambiado = en; } }); guardar(); csRender(); });
 }
 function csPintarTodo() {
+  if (view === 'prioridades') window.prPintarAgenda?.();
   try { csRender(); } catch (e) { console.warn('Metas de consistencia', e); }
   try { if (view === 'inicio') renderInicio(); } catch {}
   try { if (agEnVista()) renderAg(); } catch {}
@@ -54434,7 +54585,8 @@ function csPintarTodo() {
     }
     if (b.id === 'cs-ordenar') { csOrdenando = !csOrdenando; csRender(); return; }
     if (!c) return;
-    if (b.dataset.csSi) csCumpli(c);
+    if (b.hasAttribute('data-cs-anteriores')) csHistorialAnterior(c);
+    else if (b.dataset.csSi) csCumpli(c);
     else if (b.dataset.csNo) csAnotar(c, false, '');
     else if (b.dataset.csHh) csCbHora(c, b.dataset.csHh === 'si');   // 2.22.5 (K)
     else if (b.dataset.csPaso) csPaso(c, +b.dataset.csPaso);
@@ -54660,17 +54812,22 @@ INI_ESTADO.consistencia = () => {
 { const f0 = INI_ESTADO.hoy; INI_ESTADO.hoy = () => { const a = f0 ? f0() : '', L = csActivas().filter(c => csToca(c, csDiaDe(c))); if (!L.length) return a; const n = L.filter(c => csReg(c, csDiaDe(c))?.ok).length; if (!iniOcultas().includes('consistencia')) return a;   /* 2.22.3 (M) · ya lo dice su propia fila */ return `${a ? a + ' · ' : ''}consistencia: ${n} de ${L.length}`; }; }
 
 // Cada día de Agenda respeta el orden, la fecha de alta y el historial de días de cada meta.
+function agConsEstado(c,d,anotar) {
+  const hoy=today();
+  const r = csReg(c, d), v = csRaw(c, d)?.v;
+  const estado = d > hoy ? '' : csCb(c) && csdpHay(c, d) && !r ? (typeof v === 'number' ? 'Falta hora' : 'Falta cantidad')
+    : csCb(c) && r?.ok === false ? (typeof v === 'number' && c.tipo === 'max' && v > c.n ? 'Sobre el límite' : csCbH(csRaw(c, d)) === false ? 'Fuera de hora' : `${v}/${c.n}`)
+    : typeof v === 'number' ? `${v}/${c.n}` : r?.ok ? 'Cumplida' : csdpHay(c, d) ? 'Anotada'
+    : !anotar ? 'Sin anotar' : csdpNoSe(c, d) ? 'Más tarde' : 'Anotar';
+  return {r,estado};
+}
 function agConsHoyHtml(d = today()) {
   const hoy = today(), metas = csActivas().filter(c => csToca(c, d));
   if (d !== hoy && !metas.length) return '';
   const anotar = csdpEnPlazo(d);
   const hechas = metas.filter(c => csReg(c, d)?.ok).length;
   const fila = c => {
-    const r = csReg(c, d), v = csRaw(c, d)?.v;
-    const estado = d > hoy ? '' : csCb(c) && csdpHay(c, d) && !r ? (typeof v === 'number' ? 'Falta hora' : 'Falta cantidad')
-      : csCb(c) && r?.ok === false ? (typeof v === 'number' && c.tipo === 'max' && v > c.n ? 'Sobre el límite' : csCbH(csRaw(c, d)) === false ? 'Fuera de hora' : `${v}/${c.n}`)
-      : typeof v === 'number' ? `${v}/${c.n}` : r?.ok ? 'Cumplida' : csdpHay(c, d) ? 'Anotada'
-      : !anotar ? 'Sin anotar' : csdpNoSe(c, d) ? 'Más tarde' : 'Anotar';
+    const {r,estado}=agConsEstado(c,d,anotar);
     const texto = `<span>${esc(c.t)}</span>${estado ? `<span class="ag-cs-estado${r?.ok ? ' ag-cs-ok' : ''}">${r?.ok ? '✓ ' : ''}${esc(estado)}</span>` : ''}`;
     return `<div class="ag-cs-fila">
       ${anotar ? `<button type="button" class="ag-cs-registro" data-cs-hoy-anotar="${esc(c.id)}" aria-label="Anotar ${esc(c.t)} · ${esc(csdpEstado(c, d))}">${texto}</button>`
@@ -54683,7 +54840,8 @@ function agConsHoyHtml(d = today()) {
       ${d > hoy ? `<strong>${metas.length}</strong>` : metas.length ? `<strong aria-label="${hechas} de ${metas.length} cumplidas">${hechas}/${metas.length}</strong>` : ''}
       ${d === hoy ? '<button type="button" data-cs-hoy-add aria-label="Añadir meta de consistencia">+</button>' : ''}
     </header>
-    ${metas.map(fila).join('')}
+    ${metas.map(fila).join('') || '<p class="cs-sin-hoy">Sin metas programadas para hoy.</p>'}
+    ${d===hoy?'<button type="button" data-cs-todas>Ver todas las metas de consistencia <span aria-hidden="true">›</span></button>':''}
   </section>`;
 }
 // ---------- Agenda, revisión semanal y asistente
@@ -54693,7 +54851,7 @@ window.csAgendaHtml = () => {
     return `<section id="ag-cs"><h3>Metas de consistencia</h3><button type="button" class="outline" id="ag-cs-add">+ Meta de consistencia</button>
       ${L.length ? L.map(c => {
         const d = csDiaDe(c), toca = csToca(c, d);
-        return `<div class="ag-cs-meta"><p><strong>${esc(c.t)}</strong><br><small>${esc(toca ? csEstado(c, d).txt : 'Hoy no está programada')}</small></p>
+        return `<div class="ag-cs-meta"><p><strong>${esc(c.t)}</strong><br><small>${esc(toca ? csEstado(c, d).txt : csRetoma(c) || 'Hoy no está programada')}</small></p>
           <div class="ag-cs-acciones">${toca ? `<button type="button" class="link" data-ag-cs-anotar="${esc(c.id)}">Anotar</button>` : ''}
           <button type="button" class="link" data-ag-cs-edit="${esc(c.id)}" aria-label="Editar ${esc(c.t)}">Editar</button></div></div>`;
       }).join('') : '<p class="meta">Aún no tienes metas de consistencia.</p>'}</section>`;
@@ -54702,6 +54860,7 @@ window.csAgendaHtml = () => {
 agR.addEventListener('click', e => {
   const b = e.target.closest?.('#ag-cs button, #ag-cs-hoy button');
   if (!b) return;
+  if (b.hasAttribute('data-cs-todas')) return irA('consistencia');
   if (b.id === 'ag-cs-add' || b.hasAttribute('data-cs-hoy-add')) csNueva();
   else if (b.dataset.csHoyEditar) csEditar(b.dataset.csHoyEditar);
   else if (b.dataset.csHoyAnotar) {
@@ -54719,7 +54878,7 @@ window.csRevHtml = () => {
     const L = csActivas(); if (!L.length) return '';
     const t = today();
     return `<h3>Tus metas de consistencia</h3><div class="rows" id="rv-cs">${L.map(c => { const S = csSemana(c, t), n = S.filter(x => x.toca && x.ok).length, tot = S.filter(x => x.cuenta).length;
-      return `<div class="row"><span class="dot" style="--c:${n ? 'var(--green)' : 'var(--line)'}"></span><span class="t"><div>${esc(c.t)}</div><small>${n} de ${tot} ${tot === 1 ? 'día' : 'días'} esta semana</small></span></div>`; }).join('')}</div>
+      return `<div class="row"><span class="dot" style="--c:${n ? 'var(--green)' : 'var(--line)'}"></span><span class="t"><div>${esc(c.t)}</div><small>${esc(csRetoma(c) || `${n} de ${tot} ${tot === 1 ? 'día' : 'días'} esta semana`)}</small></span></div>`; }).join('')}</div>
       <p class="meta">Una semana es una foto, no un juicio: lo que sigue cuenta igual.</p>`;
   } catch { return ''; }
 };
@@ -59995,8 +60154,12 @@ function csdpDia(d, may = true) { const x = new Date(d + 'T12:00'), s = d === to
 // ¿Hay algo anotado ese día? (lo quitado queda como { ok: null, v: '' }: no cuenta)
 function csdpHay(c, d) { const r = csRaw(c, d); return !!r && (r.ok === true || r.ok === false || typeof r.v === 'number' || (typeof r.v === 'string' && r.v !== '') || csCbH(r) !== null || r.okc === true || r.okc === false); }
 function csdpEstado(c, d) {
+  if (d<csInicioCuenta(c) && csdpHay(c,d)) return 'anterior al reinicio · '+csdpRegistro(c,d);
   if (!csToca(c, d)) return c.creado && d < c.creado ? 'la meta aún no existía' : 'no tocaba';
   if (!csdpHay(c, d)) return vacDia(d) ? 'vacaciones' : 'sin anotar';
+  return csdpRegistro(c,d);
+}
+function csdpRegistro(c, d) {
   const r = csRaw(c, d), g = csReg(c, d), ok = g ? g.ok : null;
   if (c.tipo === 'max' || c.tipo === 'min') {
     if (typeof r.v !== 'number') return ok === false ? 'fuera de hora, cantidad sin anotar' : 'falta la cantidad';
@@ -60026,6 +60189,7 @@ function csdpNoSe(c, d) {
   const t = today();
   if (!/^\d{4}-\d\d-\d\d$/.test(d || '') || d > t) return 'Ese día aún no llega.';
   if (d < csDiaMas(t, -6)) return '';
+  if (d<csInicioCuenta(c)) return csdpHay(c,d) ? csdpEstado(c,d) : csRetoma(c) || 'Ese día es anterior al reinicio.';
   if (!csToca(c, d)) return c.creado && d < c.creado ? 'Ese día la meta aún no existía.' : 'Ese día no tocaba.';
   if (d > csDiaDe(c)) return 'Lo de hoy se anota más tarde.';   // de madrugada, el día de hoy aún no empieza para la meta
   if (d === t && !csdpHay(c, d) && csTemprano(c, d)) return `Lo de hoy se anota esta noche, desde las ${csHora12(csHM(toMin(c.hora) - 240))}.`;
