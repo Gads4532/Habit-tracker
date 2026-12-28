@@ -95,7 +95,6 @@ def probar(browser, ancho):
     expect(meta).to_contain_text('1/2')
     assert lista.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), ancho
 
-    pulsar(p.locator('.ag-elegir-vista summary'))
     pulsar(p.get_by_role('button', name='Una a una', exact=True))
     tarjeta = p.locator('.ag-una')
     expect(tarjeta.locator('h2')).to_have_text('Repasar el guion')
@@ -108,6 +107,12 @@ def probar(browser, ancho):
     calendario = p.locator('.agc-vista')
     guion = calendario.locator('[data-agc-it=paso] .agc-x')
     expect(guion).to_be_visible()
+    expect(guion.locator('.agc-tt')).to_have_text('Repasar el guion')
+    expect(guion.locator('small')).to_contain_text('9:00 AM')
+    assert 'Meta · Preparar la exposición' in guion.get_attribute('aria-label')
+    assert 'Objetivo SMART · Ensayar cinco veces' in guion.get_attribute('title')
+    # El modo completo añade a la hora el texto de los vínculos.
+    p.evaluate("localStorage.setItem(claveCuenta('op-vista'), 'completa'); renderAll()")
     for texto in ['Tarea', 'Meta · Preparar la exposición', 'Objetivo SMART · Ensayar cinco veces']:
         expect(guion).to_contain_text(texto)
         assert texto in guion.get_attribute('aria-label')

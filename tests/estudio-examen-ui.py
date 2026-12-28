@@ -16,7 +16,9 @@ def probar(browser, ancho):
     ruta = p.evaluate("""unidad => {
       const r=est.crear({nombre:'Parcial',materiaNombre:'Cálculo II',temas:['Integrales'],fecha:dayKey(addDays(new Date(),12)),metaTipo:'ej',metaEj:40,config:{diasAntes:14,ejDia:4,unidadEj:unidad}});
       const b=r.plan.find(x=>x.tipo==='estudio') || r.plan[0];
-      r.plan=[-1,1,2].map((v,i)=>({...b,id:r.id+':s'+i,d:dayKey(addDays(new Date(),v)),sn:i+1,tipo:'estudio'}));
+      // El examen parcial se guarda en una sesión de hoy. Una sesión vencida
+      // exigiría completar toda la carga, cubierta en estudio-compensacion-ui.py.
+      r.plan=[0,1,2].map((v,i)=>({...b,id:r.id+':s'+i,d:dayKey(addDays(new Date(),v)),sn:i+1,tipo:'estudio'}));
       save(); return r.id;
     }""", "documentos de ejercicios" if ancho == 390 else "")
     p.reload()
@@ -31,7 +33,6 @@ def probar(browser, ancho):
     expect(fila.locator('.ag-tema')).to_have_css('font-weight','700')
     expect(fila.locator('.ag-jornada > strong')).to_have_text('1/3')
     expect(fila.locator('.ag-avance strong')).to_have_text(['0/2','0/3'])
-    p.locator('.ag-elegir-vista summary').click()
     p.get_by_role('button',name='Una a una',exact=True).click()
     abrir = p.get_by_role('button',name='Modo examen',exact=True)
     abrir.click()

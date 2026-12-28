@@ -45,7 +45,7 @@ def probar(browser, ancho):
     form.locator('[type=submit]').click()
     expect(form).not_to_be_visible()
     assert js("[view,state.enfoque.agendaHoy.items.find(it=>it.id==='x').t,state.enfoque.agendaHoy.items.find(it=>it.id==='x').min,state.enfoque.agendaHoy.items.find(it=>it.id==='x').h]") == ['agenda','Leer en casa',35,'17:00']
-    q('[data-ag-por-horas]').click()
+    q('[data-agc-vista=cal]').click()
     q('#view-agenda .agc-x[data-open=x]').click()
     form.locator('[data-sv-masdia]').click()
     form.locator('[name=titulo]').fill('Taller')

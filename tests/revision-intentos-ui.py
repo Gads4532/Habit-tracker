@@ -103,7 +103,12 @@ def probar(browser):
     comprobar(0)  # Cuatro intentos de un mismo ejercicio no completan la guía.
 
     abrir()
-    p.evaluate("lector.marcar('D1-2',false)")
+    # El primer ejercicio ya tenía cuatro intentos. Una clave duplicada tampoco suma dos veces.
+    assert p.evaluate("""()=>{
+        const ex=[{n:1},{n:2},{n:2}];
+        const lote=lector.completarSeccion('D1',ex);
+        return [lote.cantidad,lector.completarSeccion('D1',ex).cantidad,lector.intentos('D1-2').length];
+    }""") == [1,0,1]
     salir()
     comprobar(1)
     p.reload()
@@ -157,6 +162,10 @@ def probar(browser):
     p.reload()
     p.evaluate("document.querySelector('[data-view=estudio]').click()")
     comprobar(1, 40, True)
+    abrir()
+    assert p.evaluate("lector.completarSeccion('D1',[{n:1},{n:2}]).cantidad") == 0
+    salir()
+    comprobar(1, 40, True)  # La medalla conserva una sola recompensa de 150 XP.
     abrir()
     p.evaluate("lector.marcar('D1-2',false)")
     salir()

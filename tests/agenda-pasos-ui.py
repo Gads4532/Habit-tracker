@@ -78,7 +78,6 @@ def probar(browser, ancho):
     assert p.evaluate("state.tareas.items.find(x=>x.titulo.includes('laboratorio')).min===35")
     expect(estudio.locator("[name=inicio]")).to_have_value("14:10")
     expect(estudio.locator("[name=fin]")).to_have_value("14:55")
-    p.locator('.ag-elegir-vista summary').click()
     p.locator('[data-agc-vista="cal"]').first.click()
     grafico = p.locator('.agc-x').filter(has_text="Estudio libre").first
     expect(grafico).to_contain_text("11:50 PM–12:15 AM (+1 día)")

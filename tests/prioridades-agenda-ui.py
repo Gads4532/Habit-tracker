@@ -9,6 +9,74 @@ HTML = (Path(__file__).resolve().parents[1] / 'index.html').read_bytes()
 APP = 'https://app.test/?v=prioridades'
 
 
+def comprobar_rutina_y_estudio(p):
+    js, q = p.evaluate, p.locator
+    js("""()=>{
+        // El segundo paso depende del primero y el tercero tiene hora propia.
+        // El orden de almacenamiento difiere del orden visual.
+        const horas=['13:45','','14:45','14:15',''];
+        state.habits=[{id:'pa',rutina:true,nombre:'Preparar la tarde'},...[2,0,3,1,4].map(i=>({
+          id:'paso'+i,nombre:['Ordenar el escritorio','Leer un capítulo','Planificar la sesión','Domingo','Oculto'][i],
+          padre:'pa',orden:i,modo:'check',meta:1,dias:i===3?[6]:[0,1,2,3,4,5,6],horas:horas[i]?[horas[i]]:[],
+          despues:i===2?'0':'',duracionesHora:{[horas[i]]:10},creado:'2026-11-01',beneficios:[],contras:[]
+        }))];
+        state.enfoque.agendaHoy={fecha:today(),organizado:Date.now(),ocultos:['sueno:bajar','habito:paso4'],items:[]};
+        const {id}=est.crear({materiaNombre:'Álgebra',nombre:'Problemas',fecha:'2027-01-03',
+          metaTipo:'ambas',metaEj:20,meta:{min:240},temas:[{t:'Ecuaciones de primer grado'}],
+          config:{horaPref:'16:00',minDia:40,bloqueMin:40,vispera:'normal',repasos:false,ejDia:5}});
+        est.ruta(id).plan[0].d='2026-12-28';
+        save();renderAll();
+    }""")
+    panel = q('#pr-agenda')
+    rutina = panel.locator('[data-pd-rutina="pa"]')
+    titulo = rutina.locator('summary')
+    pasos = rutina.locator('[data-pd-fila]')
+    estudio = panel.locator('[data-pd-fila^="estudio:"]')
+    expect(titulo).to_contain_text('Preparar la tarde')
+    assert panel.inner_text().count('Preparar la tarde') == 1
+    expect(pasos.first).to_be_hidden()
+    expect(estudio.locator('.pd-titulo')).to_have_text('Álgebra')
+    assert js("estAcumulados().length") == 1
+    antes = js('JSON.stringify(state.enfoque.agendaHoy)')
+    titulo.click()
+    expect(pasos.last).to_be_visible()
+    expect(pasos.locator('.pd-num')).to_have_text(['1.', '2.', '3.'])
+    expect(pasos.locator('.pd-titulo')).to_have_text(['Ordenar el escritorio', 'Leer un capítulo', 'Planificar la sesión'])
+    expect(pasos.nth(1)).to_contain_text('1:55 PM')
+    assert panel.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    assert rutina.evaluate("e=>[...e.querySelectorAll('summary,button')].every(b=>b.getBoundingClientRect().height>=44)")
+    assert js('JSON.stringify(state.enfoque.agendaHoy)') == antes
+    assert js("()=>{const copia=JSON.stringify(state);prPintarAgenda();return JSON.stringify(state)===copia}")
+    pasos.nth(1).click()
+    editor = q('#sv-editor')
+    expect(editor.locator('h2')).to_have_text('Leer un capítulo')
+    editor.locator('[name=minutos]').fill('14')
+    editor.locator('[type=submit]').click()
+    expect(editor).to_be_hidden()
+    assert js("state.enfoque.agendaHoy.items.find(x=>x.ref==='paso1').min") == 14
+    js("""()=>{
+        state.log.paso0={[today()]:'full'};
+        localStorage.setItem('ag-horas-ocultas','1');
+        prPintarAgenda();
+    }""")
+    expect(pasos.first).to_be_visible()
+    expect(pasos.first).to_contain_text('Hecho')
+    expect(pasos.nth(1).locator('.pd-num')).to_have_text('2.')
+    expect(rutina).not_to_contain_text('PM')
+    expect(q('#pr-consistencia')).not_to_have_attribute('open', '')
+    titulo.click()
+    expect(pasos.first).to_be_hidden()
+    js("""()=>{
+        state.log.paso1=state.log.paso2={[today()]:'full'};
+        localStorage.removeItem('ag-horas-ocultas');
+        prPintarAgenda();
+    }""")
+    expect(rutina).to_have_count(0)
+    expect(estudio.locator('b')).to_have_text('Álgebra')
+    estudio.click()
+    expect(q('#sheet-body h2').first).to_contain_text('Ecuaciones de primer grado')
+
+
 def probar(browser, ancho):
     p = browser.new_page(viewport={'width': ancho, 'height': 850}, service_workers='block',
                          timezone_id='America/Caracas', color_scheme='dark' if ancho > 320 else 'light',
@@ -113,9 +181,12 @@ def probar(browser, ancho):
     resumen.click()
     q('#pr-consistencia [data-pd-todas]').click()
     expect(q('#view-consistencia')).to_be_visible()
+    p.clock.set_fixed_time('2026-12-29T13:30:00-04:00')
+    p.reload()
+    comprobar_rutina_y_estudio(p)
     assert not errores, errores
     p.close()
-    print(ancho, 'Agenda, altas, consistencia y navegación verificadas', flush=True)
+    print(ancho, 'Agenda, rutinas, estudio, altas, consistencia y navegación verificadas', flush=True)
 
 
 if __name__ == '__main__':

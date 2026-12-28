@@ -19,6 +19,9 @@ def probar(b, ancho):
     p.goto(APP)
     q=p.locator
     expect(q('#pt-total')).to_have_text('—')
+    expect(q('.pt-score')).to_have_accessible_name('Áreas de vida · Sin datos')
+    expect(q('.pt-score')).to_have_attribute('title','Áreas de vida · Sin datos')
+    expect(q('.pt-hex').first).to_have_accessible_name('Cuerpo · Sin datos')
     expect(q('.pt-hex')).to_have_count(6)
     assert p.evaluate("document.documentElement.dataset.estilo==='luz'")
     q('.pt-hex').first.click()

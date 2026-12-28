@@ -50,7 +50,7 @@ def acciones(p):
     q('#al-n').press('Enter')
     expect(q('#sheet')).to_be_hidden()
     assert p.evaluate("state.enfoque.agendaHoy.items.filter(x=>x.t==='Yoga' && !x.h).length") == 1
-    q('[data-ag-por-horas]').click()
+    q('[data-agc-vista=cal]').click()
     expect(q('#view-agenda .agc-sc')).to_be_in_viewport()
     expect(q('#view-agenda .agc-dia')).not_to_have_attribute('open','')
     # Un toque en un hueco toma la hora de la cuadrícula. Cerrar no crea la actividad.

@@ -143,7 +143,6 @@ def integracion(browser):
     p.locator('[aria-controls=ag-util-metas]').tap()
     expect(p.locator('#ag-libres')).to_be_hidden()
     p.locator('[data-ag-hoy]').tap()
-    p.locator('.ag-elegir-vista summary').tap()
     for vista in ('cal', 'una', 'lista'):
         p.locator('[data-agc-vista=' + vista + ']').tap()
         expect(titulo).to_have_value('Mi borrador')

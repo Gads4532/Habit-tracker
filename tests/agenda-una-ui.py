@@ -11,13 +11,32 @@ APP = "https://app.test/?v=agenda"
 
 def probar(browser, ancho):
     p = browser.new_page(viewport={"width": ancho, "height": 844},
+                         has_touch=ancho < 600, is_mobile=ancho < 600,
                          timezone_id="America/Caracas", service_workers="block")
     errores = []
     p.on("pageerror", lambda e: errores.append(str(e)))
     p.route("**/*", lambda r: r.fulfill(body=HTML, content_type="text/html")
             if r.request.url == APP else r.fulfill(json={}))
+    p.add_init_script("localStorage.setItem('habit-solo-local','1')")
     p.clock.set_fixed_time("2026-12-05T13:00:00Z")
     p.goto(APP)
+    vistas = p.get_by_role("group", name="Ver la agenda como", exact=True)
+
+    def selector(activa, hoy=True):
+        opciones = ["Lista", "Una a una", "Calendario"] if hoy else ["Lista", "Calendario"]
+        expect(vistas).to_be_in_viewport(ratio=1)
+        expect(vistas.get_by_role("button")).to_have_text(opciones)
+        expect(vistas.locator("[aria-pressed=true]")).to_have_text(activa)
+        # Consulta y mide en el mismo repintado, también al iniciar la cuenta local.
+        assert p.evaluate("""() => {
+            const n = document.querySelector('#view-agenda').shadowRoot.querySelector('.agc-seg');
+            return n.scrollWidth <= n.clientWidth + 1 && [...n.children].every(b =>
+                b.offsetHeight >= 44 && b.offsetWidth >= 44 && b.scrollWidth <= b.clientWidth + 1);
+        }""")
+
+    # Disponibles también antes de planificar el día y sin desplegar Detalles.
+    selector("Lista")
+    expect(p.locator("#ag-detalles")).to_have_attribute("aria-expanded", "false")
     p.evaluate("""() => {
       const a = state.enfoque.agendaHoy;
       a.ocultos = ['sueno:bajar'];
@@ -29,8 +48,22 @@ def probar(browser, ancho):
       save();
     }""")
     p.reload()
-    p.locator(".ag-elegir-vista summary").click()
-    p.get_by_role("button", name="Una a una", exact=True).click()
+    selector("Lista")
+    if ancho == 320:
+        p.evaluate("document.documentElement.style.fontSize='200%'")
+        selector("Lista")
+        p.evaluate("document.documentElement.style.fontSize=''")
+    expect(p.get_by_role("button", name="Calendario", exact=True)).to_have_count(1)
+    p.get_by_role("button", name="Una a una", exact=True).press("Enter")
+    selector("Una a una")
+    expect(vistas.locator("[aria-pressed=true]")).to_be_focused()
+    # En otra fecha Lista es el equivalente de Una a una. Volver a pulsar
+    # la opción ya activa conserva la preferencia para hoy.
+    p.locator('.agd-hnav [data-agd="-1"]').click()
+    selector("Lista", hoy=False)
+    vistas.get_by_role("button", name="Lista", exact=True).click()
+    p.locator('.agd-nav [data-agd="0"]').click()
+    selector("Una a una")
     tarjeta = p.locator(".ag-una")
     titulo = tarjeta.get_by_role("heading")
     expect(titulo).to_have_text("Preparar la exposición")
@@ -47,11 +80,19 @@ def probar(browser, ancho):
     expect(titulo).to_have_text("Ensayar en voz alta")
     expect(tarjeta).to_contain_text("Paso 2 de 2")
     assert p.evaluate("state.tareas.items.find(x=>x.id==='exposicion').hecha")
-    p.get_by_role("button", name="Calendario",exact=True).click()
-    expect(p.locator("[data-agc-vista=cal]")).to_have_attribute("aria-pressed","true")
+    calendario = vistas.get_by_role("button", name="Calendario", exact=True)
+    if ancho < 600:
+        calendario.tap()
+    else:
+        calendario.click()
+    selector("Calendario")
+    p.locator('.agd-hnav [data-agd="1"]').click()
+    selector("Calendario", hoy=False)
+    p.locator('.agd-nav [data-agd="0"]').click()
+    selector("Calendario")
     p.get_by_role("button", name="Lista", exact=True).click()
+    selector("Lista")
     expect(p.locator(".ag-una")).to_have_count(0)
-    p.locator(".ag-elegir-vista summary").click()
     p.get_by_role("button", name="Una a una",exact=True).click()
     expect(titulo).to_have_text("Ensayar en voz alta")
     boton.click()

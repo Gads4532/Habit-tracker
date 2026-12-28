@@ -94,6 +94,10 @@ details[open] summary:after{transform:rotate(180deg)}
 footer{padding:10px 13px;border-top:1px solid var(--l);background:var(--c);justify-content:space-between;flex-wrap:wrap}
 footer .primary,footer .marcar{flex:1;min-width:100px}
 footer .marcar{font-size:1rem}
+footer .completar-seccion{flex:1 1 15rem;overflow-wrap:anywhere}
+footer .correccion button{min-height:44px}
+footer [role=alert]{width:100%;font-size:.9rem}
+@media(max-width:480px){footer:has(.completar-seccion) > button{width:100%}}
 .lector{padding:0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .pestanas:not([hidden]){display:grid;grid-template-columns:1fr 1fr;flex:none;background:var(--c);border-bottom:1px solid var(--l)}
 .pestanas button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:7px 4px;color:var(--m);border:0;border-radius:0}
@@ -193,7 +197,7 @@ export function lecturasDeEjercicio(libro,x){
 }
 
 export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,seleccion,tituloSesion,
-  auditoria=false,intentos,anotarIntento,hoy,ejercicioInicial,indiceInicial,buscar}) {
+  auditoria=false,intentos,anotarIntento,completarSeccion,hoy,ejercicioInicial,indiceInicial,buscar}) {
   if (document.querySelector('revision-privada')) return;
   const host=document.createElement('revision-privada'), raiz=host.attachShadow({mode:'open'});
   document.body.append(host);
@@ -216,6 +220,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   let moduloMaterial=-1;
   let sesion=[], enSesion=false, posicionSesion=0;
   let historial=null, ultimaCorreccion=null, abrirBuscador=false;
+  const lotes=new Map();
   const recorrido=()=>historial?.orden || (enSesion?sesion:lista);
   const pendienteSesion=()=>sesion.find(x=>!hecho(x));
   const temporal=new Map();
@@ -543,8 +548,36 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       <h1>${esc(t.name)}</h1>${seg(n,t.ex.length)}<div class="linea"><span>${n} de ${t.ex.length} hechos</span>${boton('leer',libro.archivos&&!esLibro?'Ver PDF':'Leer el tema')}</div>
       <div class="linea">${['Todos','Pendientes','Hechos'].map(k=>`<button data-filtro="${k}" aria-pressed="${filtro===k}">${k}</button>`).join('')}</div>
       </div><div class="numeros${esLibro?' libro':''}">${visibles.map(x=>`<button title="Ejercicio ${etiqueta(x)}" data-n="${x.n}" aria-pressed="${hecho(x)}">${hecho(x)?'✓ ':''}${etiqueta(x)}<small>p. ${numero(x.p)}</small></button>`).join('')}</div>
-      ${visibles.length?'':'<p class="aviso">No hay ejercicios con este filtro.</p>'}`;
-    acciones(boton('inicio','Ver todos los temas'));
+      ${visibles.length?'':`<p class="aviso">${filtro==='Pendientes'?'Sección completada.':'Aún no has marcado ejercicios en esta sección.'}</p>`}`;
+    const lote=lotes.get(t);
+    const completar=completarSeccion && n<t.ex.length && filtro!=='Hechos'
+      ? boton('completarSeccion','Marcar todos como hechos','primary completar-seccion') : '';
+    const aviso=lote ? `<div class="correccion" role="status"><span>${lote.cantidad} ${lote.cantidad===1?'ejercicio marcado':'ejercicios marcados'}</span>${boton('deshacerSeccion','Deshacer')}</div>` : '';
+    acciones(aviso+boton('inicio','Ver todos los temas')+completar);
+  }
+  function cambiarSeccion(deshacer){
+    if(vista!=='tema'||!completarSeccion)return;
+    const posicion=main.scrollTop;
+    try{
+      if(deshacer){
+        lotes.get(tema).deshacer();
+        lotes.delete(tema);
+      }else{
+        const lote=completarSeccion(tema.id,tema.ex);
+        if(lote.cantidad){
+          lotes.set(tema,lote);
+          // Evitar que una baja anterior restaure un segundo intento en el historial.
+          if(ultimaCorreccion && !ultimaCorreccion.d && tema.ex.includes(ultimaCorreccion.x))ultimaCorreccion=null;
+        }
+      }
+    }catch{
+      pie.querySelector('[role=alert]')?.remove();
+      pie.insertAdjacentHTML('afterbegin','<div role="alert">No se guardó el cambio. Inténtalo de nuevo.</div>');
+      return;
+    }
+    irTema(tema);
+    main.scrollTop=posicion;
+    (pie.querySelector('[data-a=deshacerSeccion], [data-a=completarSeccion]') || pie.querySelector('button')).focus({preventScroll:true});
   }
   function abrir(x){
     if (!x) return;
@@ -775,6 +808,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       case 'inicio':inicio();break;
       case 'sesion':irSesion();break;
       case 'auditoria':auditar();break;
+      case 'completarSeccion':cambiarSeccion(false);break;
+      case 'deshacerSeccion':cambiarSeccion(true);break;
       case 'intentos':auditar(seleccionado);break;
       case 'masHechos':historial.tope+=40;revisarHechos();break;
       case 'deshacer':if(ultimaCorreccion)corregir(ultimaCorreccion,ultimaCorreccion.antes,true);break;

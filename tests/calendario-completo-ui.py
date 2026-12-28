@@ -7,7 +7,7 @@ APP = 'https://app.test/?v='
 HTML = (Path(__file__).resolve().parents[1] / 'index.html').read_bytes()
 
 
-def probar(browser, ancho):
+def probar(browser, ancho, sin_hora=False):
     movil = ancho < 600
     p = browser.new_page(viewport={'width': ancho, 'height': 850}, service_workers='block',
                          is_mobile=movil, has_touch=movil, timezone_id='America/Caracas')
@@ -18,7 +18,7 @@ def probar(browser, ancho):
             if r.request.url.startswith(APP) else r.fulfill(json={}))
     p.clock.set_fixed_time('2026-12-10T14:00:00Z')
     p.goto(APP + 'agenda')
-    p.evaluate("""() => {
+    p.evaluate("""sinHora => {
       const d = today();
       const r = est.crear({nombre:'Parcial', materiaNombre:'Estadística', temas:['Probabilidad'],
         fecha:dayKey(addDays(new Date(),12)), metaTipo:'ej', metaEj:40, config:{diasAntes:14,ejDia:4}});
@@ -28,7 +28,7 @@ def probar(browser, ancho):
         {id:'r', rutina:true, nombre:'Rutina de la mañana'},
         ...['Primer paso', 'Segundo paso', 'Tercer paso'].map((nombre,i)=>({
           id:'h'+i, nombre, padre:'r', orden:i, modo:'check', meta:1, dias:[0,1,2,3,4,5,6],
-          horas:['06:20'], duracionesHora:{'06:20':2}, creado:d, beneficios:[], contras:[]
+          horas:sinHora ? [] : ['06:20'], duracionesHora:{'06:20':2}, creado:d, beneficios:[], contras:[]
         }))
       ];
       state.log.h2 = {[d]:'full'};
@@ -43,7 +43,7 @@ def probar(browser, ancho):
       state.tareas.items.push({id:'extra', titulo:'Encargo con fecha', fecha:d, lista:'inbox', hecha:false});
       state.enfoque.objetivos.push({id:'obj1', t:'Repasar apuntes', fecha:d, hecho:false});
       save();
-    }""")
+    }""", sin_hora)
     p.reload()
 
     def tocar(control):
@@ -57,8 +57,32 @@ def probar(browser, ancho):
         filas = indice.locator('.agc-salto')
         expect(filas.first).to_be_hidden()
         expect(calendario.locator('.agc-sc')).to_be_visible()
+        es_agenda = calendario.get_attribute('data-agc-ctx') == 'ag'
+        cab = calendario.locator('.agc-b .agc-cubierta[data-agc-desplegar="r"]').first
+        if es_agenda:
+            expect(cab).to_have_attribute('aria-expanded', 'false')
+            paso = calendario.locator('.agc-s').filter(has_text='Primer paso').first
+            expect(paso).to_be_hidden()
+            tocar(cab)
+            expect(paso).to_be_visible()
+            expect(paso.locator('.agc-tt')).to_have_text('1. Primer paso')
+            editar = calendario.locator('.agc-b [data-rutina-editar="r"]').first
+            expect(editar).to_be_visible()
+            assert paso.bounding_box()['x'] + paso.bounding_box()['width'] <= cab.bounding_box()['x']
+            tocar(editar)
+            expect(p.locator('#rut-dia-inicio')).to_have_value('06:20')
+            p.keyboard.press('Escape')
+            expect(p.locator('#sheet')).to_be_hidden()
         tocar(indice.locator('summary'))
         expect(filas.first).to_be_visible()
+        if es_agenda:
+            grupo = indice.locator('[data-agc-desplegar="r"]')
+            expect(grupo).to_have_attribute('aria-expanded', 'true')
+            tocar(grupo)
+            expect(filas.filter(has_text='Segundo paso')).to_be_hidden()
+            expect(paso).to_be_hidden()
+            tocar(grupo)
+            expect(filas.filter(has_text='Segundo paso')).to_contain_text('2. Segundo paso')
         for nombre in ['Primer paso', 'Segundo paso', 'Tercer paso', 'Preparar la mochila',
                        'Recoger el pedido', 'Lectura de madrugada', 'Encargo con fecha', 'Estudio para Estadística']:
             expect(filas.filter(has_text=nombre)).to_have_count(1)
@@ -122,6 +146,10 @@ def probar(browser, ancho):
         expect(filas.first).to_be_hidden()
         tocar(indice.locator('summary'))
         expect(filas.first).to_be_visible()
+        if es_agenda:
+            expect(cab).to_have_attribute('aria-expanded', 'false')
+            expect(filas.filter(has_text='Tercer paso')).to_be_hidden()
+            tocar(grupo)
         for nombre, minutos in ampliadas.items():
             expect(filas.filter(has_text=nombre)).to_contain_text(f'{minutos} min')
             tocar(reloj(nombre))
@@ -139,9 +167,26 @@ def probar(browser, ancho):
             expect(destino).to_be_in_viewport()
         return filas
 
-    tocar(p.locator('[data-ag-por-horas]'))
+    tocar(p.locator('[data-agc-vista=cal]'))
     expect(p.locator('[data-agc-vista="cal"]')).to_have_attribute('aria-pressed', 'true')
     expect(p.locator('#ag-detalles')).to_have_attribute('aria-expanded', 'false')
+    if sin_hora:
+        calendario = p.locator('.agc:visible')
+        control = calendario.locator('.agc-tray [data-agc-desplegar="r"]')
+        paso = calendario.locator('.agc-tray .agc-chip').filter(has_text='Segundo paso')
+        expect(control).to_have_attribute('aria-expanded','false')
+        expect(paso).to_be_hidden()
+        tocar(control)
+        expect(paso).to_be_visible()
+        expect(paso).to_have_text('2. Segundo paso')
+        tocar(calendario.locator('.agc-dia summary'))
+        tocar(calendario.locator('.agc-dia .agc-salto').filter(has_text='Segundo paso'))
+        expect(paso).to_be_focused()
+        assert calendario.evaluate('el => el.scrollWidth <= el.clientWidth+1')
+        assert not errores, errores
+        print(ancho, 'rutina sin hora, salto al paso sin desbordar', flush=True)
+        p.close()
+        return
     filas = comprobar()
     # La actividad que empieza tras tres pasos de dos minutos no tapa el último paso.
     assert p.locator('.agc').evaluate("""cal => {
@@ -198,6 +243,24 @@ def probar(browser, ancho):
         p.evaluate('window.temp.dejar()')
     tocar(p.locator('[data-cd-ir="1"]'))
     expect(p.locator('#view-caldia .agc-dia [data-ag-play]')).to_have_count(0)
+    if ancho == 390:
+        # El hábito anterior queda visible aunque le siga una rutina cerrada.
+        p.goto(APP + 'agenda')
+        p.evaluate("""() => {
+          const h=state.habits.find(x=>x.id==='h0');
+          state.habits.push({id:'externo',nombre:'Actividad previa',modo:'check',meta:1,
+            dias:h.dias,horas:['06:12'],duracionesHora:{'06:12':15},creado:today(),beneficios:[],contras:[]});
+          h.despues='externo';
+          save();
+        }""")
+        p.reload()
+        anterior = p.locator('.agc-b').filter(has_text='Actividad previa')
+        expect(anterior.locator('.agc-tt').first).to_have_text('Actividad previa')
+        rutina = p.locator('.agc-b[data-agc-rut="Rutina de la mañana"]')
+        expect(rutina).to_have_attribute('data-agc-s','387')
+        expect(rutina.locator('.agc-s').first).to_be_hidden()
+        tocar(rutina.locator('[data-agc-desplegar]'))
+        expect(rutina.locator('.agc-tt')).to_have_text(['1. Primer paso','2. Segundo paso','3. Tercer paso'])
     assert not errores, errores
     print(ancho, 'día completo, estudio, tareas, pasos cortos, saltos y filtros', flush=True)
     p.close()
@@ -207,6 +270,7 @@ if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which('chromium'))
         try:
+            probar(browser, 320, sin_hora=True)
             for ancho in [320,390,1280]:
                 probar(browser, ancho)
         finally:

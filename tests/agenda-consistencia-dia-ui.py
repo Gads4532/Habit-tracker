@@ -85,10 +85,35 @@ def probar(browser, ancho):
     assert q('.ag-enlaces-dia').evaluate('''e => e.compareDocumentPosition(
         e.getRootNode().querySelector('#ag-tablero-hoy')) & Node.DOCUMENT_POSITION_PRECEDING''')
     rutina = q('#ag-tablero-hoy [data-rut="noche"]')
-    expect(rutina.locator('.ag-pasos-hoy')).to_contain_text('Journaling')
-    tocar(rutina.locator('.ag-pasos-hoy'))
-    expect(rutina.locator('.ag-sub')).to_have_count(2)
-    expect(rutina.locator('.ag-pasos-hoy')).to_have_count(0)
+    abrir = rutina.locator('.t[data-exp]')
+    pasos = rutina.locator('.ag-sub')
+    def comprobar_cerrada():
+        expect(abrir).to_have_attribute('aria-expanded', 'false')
+        expect(pasos).to_have_count(0)
+        expect(rutina).not_to_contain_text('Journaling')
+        expect(rutina).not_to_contain_text('Leer')
+
+    comprobar_cerrada()
+    tocar(abrir)
+    expect(abrir).to_have_attribute('aria-expanded', 'true')
+    expect(pasos).to_have_count(2)
+    for i, nombre in enumerate(['Journaling', 'Leer'], 1):
+        paso = pasos.nth(i-1)
+        expect(paso.locator('.hb-nombre')).to_contain_text(nombre)
+        numero = paso.locator('.hb-paso-num')
+        expect(numero).to_be_visible()
+        assert numero.inner_text().split('⠿')[0].strip() == str(i)
+        assert paso.evaluate("""el => {
+          const n = el.querySelector('.hb-paso-num').getBoundingClientRect();
+          const c = el.querySelector('.ag-box').getBoundingClientRect();
+          return el.scrollWidth <= el.clientWidth+1 && n.right <= c.left+1 &&
+            Math.abs((n.top+n.bottom)-(c.top+c.bottom)) < 2;
+        }""")
+    tocar(pasos.first.locator('.ag-box'))
+    expect(pasos.first.locator('.ag-box')).to_have_attribute('aria-pressed', 'true')
+    expect(pasos.first.locator('.hb-paso-num')).to_be_visible()
+    tocar(rutina.locator('.ag-rut-box'))
+    comprobar_cerrada()
     plazos = q('.ag-plazos [data-ag-meta="estudios"]')
     expect(plazos).to_have_count(1)
     expect(plazos).to_contain_text('Resolver la guía')
