@@ -80,10 +80,10 @@ def comprobar(browser, ancho):
     expect(banda).to_contain_text('Aviso de prueba')
     p.locator('#av-cerrar').click()
     p.clock.fast_forward(31000)
-    expect(banda).to_be_visible()
-    expect(banda).to_contain_text('Leer <guía>')
+    # La actividad en curso reemplaza la copia flotante, sin leer el aviso.
+    expect(p.locator('#seg-actividad')).to_have_text('Leer <guía>')
+    expect(banda).to_be_hidden()
     comprobar_campana(p, pendientes=True)
-    p.locator('#av-cerrar').click()
     p.reload()
     comprobar_campana(p, pendientes=True)
     expect(banda).to_be_hidden()
@@ -187,7 +187,8 @@ def comprobar_push(browser):
       save();
     }""")
     p.clock.fast_forward(31000)
-    expect(p.locator('#av-banda')).to_contain_text('Música')
+    expect(p.locator('#seg-actividad')).to_have_text('Música')
+    expect(p.locator('#av-banda')).to_be_hidden()
     p.evaluate("window.avAbierto('?n=h-h2&previsto=' + Date.now(), true)")
     comprobar_campana(p)
     expect(p.locator('#av-banda')).to_be_hidden()

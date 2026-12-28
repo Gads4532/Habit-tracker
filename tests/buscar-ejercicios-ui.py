@@ -153,6 +153,13 @@ def probar(browser, ancho):
             control.locator('xpath=ancestor::details[1]/summary').tap()
         control.select_option(value=valor)
 
+    # La lupa global lleva el texto a la búsqueda de materiales sin reescribirlo.
+    p.locator('#buscar-opciones').tap()
+    p.locator('#buscar-opciones-campo').fill('vehiculos')
+    p.locator('#buscar-opciones-lista').get_by_text('Buscar en mis ejercicios', exact=True).tap()
+    expect(campo).to_have_value('vehiculos')
+    expect(resultados.first).to_have_attribute('data-be-clave','D4-2')
+    p.locator('#be-cerrar').tap()
     entrar('estudio')
     buscar('deposito cilindrico', 'demo-calc', '5.2-3')
     buscar('vehiculos', 'demo-est', 'D4-2')

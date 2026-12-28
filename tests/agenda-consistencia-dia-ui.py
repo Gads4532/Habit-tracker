@@ -1,4 +1,4 @@
-"""Agenda muestra cada meta del día sin desplegar paneles y guarda en la fecha elegida."""
+"""Agenda permite desplegar las metas del día y guarda en la fecha elegida."""
 from pathlib import Path
 from shutil import which
 
@@ -51,9 +51,19 @@ def probar(browser, ancho):
     panel = q("#ag-cs-hoy")
     botones = panel.locator("[data-cs-hoy-anotar]")
     detalles = q("#ag-detalles")
+    acceso = q(".ag-ver-metas")
 
     def tocar(control):
         control.tap() if movil else control.click()
+
+    def desplegar(cuenta):
+        expect(acceso).to_be_visible()
+        expect(acceso).to_have_attribute("aria-controls", "ag-cs-hoy")
+        expect(acceso).to_have_attribute("aria-expanded", "false")
+        expect(acceso).to_contain_text(cuenta)
+        expect(panel).to_be_hidden()
+        tocar(acceso)
+        expect(acceso).to_have_attribute("aria-expanded", "true")
 
     def comprobar(dia, n):
         expect(panel).to_be_visible()
@@ -67,9 +77,13 @@ def probar(browser, ancho):
         tocar(q(f'[data-agd-fecha="2026-12-{dia}"]'))
 
     expect(detalles).to_have_attribute("aria-expanded", "false")
+    expect(acceso).to_be_in_viewport()
+    desplegar("0/5")
     comprobar(30, 5)
     expect(panel.get_by_role("heading", name="Metas de consistencia")).to_be_in_viewport()
-    assert panel.evaluate("e => e.previousElementSibling.matches('.ag-enlaces-dia')")
+    assert panel.evaluate("e => e.previousElementSibling.matches('.ag-atajos-dia')")
+    assert q('.ag-enlaces-dia').evaluate('''e => e.compareDocumentPosition(
+        e.getRootNode().querySelector('#ag-tablero-hoy')) & Node.DOCUMENT_POSITION_PRECEDING''')
     rutina = q('#ag-tablero-hoy [data-rut="noche"]')
     expect(rutina.locator('.ag-pasos-hoy')).to_contain_text('Journaling')
     tocar(rutina.locator('.ag-pasos-hoy'))
@@ -87,10 +101,12 @@ def probar(browser, ancho):
     comprobar(30, 5)
     p.reload()
     expect(detalles).to_have_attribute("aria-expanded", "true")
+    desplegar("0/5")
     comprobar(30, 5)
-    tocar(q(".ag-ver-metas"))
+    tocar(acceso)
     expect(panel).to_be_hidden()
     tocar(detalles)
+    desplegar("0/5")
     comprobar(30, 5)
     tocar(botones.first)
     q("#cd-mas").click()
@@ -123,6 +139,7 @@ def probar(browser, ancho):
     comprobar(23, 4)
     expect(panel.locator("button")).to_have_count(0)
     tocar(q('.agd-nav [data-agd="0"]'))
+    desplegar("1/5")
     comprobar(30, 5)
     expect(panel.locator("header strong")).to_have_text("1/5")
     assert not errores, errores

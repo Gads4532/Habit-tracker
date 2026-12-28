@@ -17,6 +17,8 @@ def comprobar(browser, ancho):
             if r.request.url == APP else r.fulfill(json={}))
     p.route("https://app.test/libro.mjs", lambda r: r.fulfill(
         path=Path(__file__).resolve().parents[1] / "libro.mjs", content_type="text/javascript"))
+    # La vista completa conserva el cartel en los apartados secundarios.
+    p.add_init_script("localStorage.setItem('op-vista','completa');if(!localStorage.getItem('ag-detalles-hoy'))localStorage.setItem('ag-detalles-hoy','0')")
     p.clock.set_fixed_time("2026-12-12T14:00:00Z")
     p.goto(APP)
     cartel = p.locator("#ag-cartel-dia")
@@ -30,8 +32,10 @@ def comprobar(browser, ancho):
 
     def recorrer(mensaje, abrir_detalles=False):
         for vista in vistas:
+            if vista == "finanzas":  # Abre otra aplicación en un diálogo.
+                continue
             p.locator(f'nav.tabs [data-view="{vista}"]').evaluate("b => b.click()")
-            if vista in ("agenda", "libro", "emociones"):
+            if vista in ("agenda", "libro", "emociones", "caldia", "quehacer", "proposito", "aprendizaje", "patrones"):
                 expect(cartel).to_be_hidden()
                 if vista == "agenda":
                     if abrir_detalles:
@@ -100,7 +104,7 @@ def comprobar(browser, ancho):
     expect(titulo).to_have_text("Día agendado")
     expect(abrir).to_be_visible()
     assert not errores, errores
-    print(ancho, len(vistas), "apartados, ambos estados y acceso directo a hoy", flush=True)
+    print(ancho, len(set(vistas) - {"finanzas"}), "apartados, ambos estados y acceso directo a hoy", flush=True)
     p.close()
 
 

@@ -95,7 +95,9 @@ def medir(page, repeticiones):
       }
       await frame();
       const contar=s=>panel.querySelectorAll(s).length, caja=panel.getBoundingClientRect();
-      return {tarjetas:contar('.pr-widget'),hexagonos:contar('[data-pr-grupo] .pr-hex'),
+      const agenda=document.querySelector('#pr-agenda');
+      return {agenda:agenda?agenda.getBoundingClientRect().top+scroll.scrollTop:null,
+              tarjetas:contar('.pr-widget'),hexagonos:contar('[data-pr-grupo] .pr-hex'),
               alto:caja.height,fin:caja.bottom+scroll.scrollTop,ancho:innerWidth,altoVentana:innerHeight,
               desborde:Math.max(panel.scrollWidth-panel.clientWidth,document.documentElement.scrollWidth-innerWidth),
               muestras};
@@ -208,6 +210,8 @@ def probar(browser, etiqueta, contenido, pantalla, repeticiones):
         print(f"  Portada: {r['tarjetas']} tarjetas y {r['hexagonos']} hexágonos de áreas de Propósito.")
         print(f"  Alto del panel: {r['alto']:.0f} px. Final desde arriba: {r['fin']:.0f} px "
               f"({r['fin']/alto:.2f} pantallas). Desborde horizontal: {r['desborde']} px.")
+        if r['agenda'] is not None:
+            print(f"  Agenda empieza a {r['agenda']:.0f} px del inicio.")
         for nombre, serie in zip(['JS', 'JS + estilos y distribución'], zip(*r['muestras'])):
             assert median(serie) > 0
             print(f'  {nombre}: mediana {median(serie):.2f} ms, p90 {sorted(serie)[ceil(.9*len(serie))-1]:.2f} ms')

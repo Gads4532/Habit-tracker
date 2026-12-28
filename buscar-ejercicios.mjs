@@ -151,7 +151,7 @@ mark{background:var(--suave);color:var(--a);font-weight:600}
 }
 `;
 
-export function buscarEjercicios({cursos,pedir,vigente,intentos,abrir,alCerrar,cursoInicial='',temaInicial=''}) {
+export function buscarEjercicios({cursos,pedir,vigente,intentos,abrir,alCerrar,cursoInicial='',temaInicial='',textoInicial=''}) {
   if(document.querySelector('buscador-ejercicios') || !vigente()) return;
   const host=document.createElement('buscador-ejercicios'), raiz=host.attachShadow({mode:'open'});
   document.body.append(host);
@@ -194,6 +194,7 @@ export function buscarEjercicios({cursos,pedir,vigente,intentos,abrir,alCerrar,c
   };
   $('#be-cerrar').onclick=cerrar;
   dlg.oncancel=e=>{e.preventDefault();cerrar()};
+  campo.value=textoInicial;
   materia.value=cursoInicial;
   function temas() {
     const previo=temaPendiente || tema.value;

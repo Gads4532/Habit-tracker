@@ -2,6 +2,12 @@
 
 Antes «Habit Tracker». La dirección y los datos se mantienen.
 
+## Vista sencilla · 2.76.0
+
+[Agenda](https://gads4532.github.io/Habit-tracker/?v=agenda) conserva Lista, Una a una y Calendario. Toca el nombre de una actividad para editarla. Desde la lupa puedes buscar actividades de hoy, tareas, hábitos y ejercicios. Para cambiar el nivel de detalle, busca **Nivel de detalle** en Ajustes.
+
+La [guía de simplicidad](SIMPLICIDAD.md) reúne accesos, fuentes, pruebas y resultados de la comparación. El [artículo de simplicidad](AGENTS.md) se aplica a los cambios futuros.
+
 ## Agenda y consistencia · 2.74.0
 
 Mientras haya una actividad pendiente en su intervalo, la verás fija encima de las pestañas. **Sí, estoy en ello** registra que estás trabajando y deja el resultado pendiente. **Aún no** ofrece empezar o reprogramar cuando la actividad lo permite. Si se solapan varias, se muestra primero la que tiene el reloj en marcha y, en su defecto, la de inicio más reciente. Al terminar el intervalo se actualiza el encabezado.

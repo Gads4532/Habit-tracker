@@ -29,7 +29,11 @@ def probar(b,ancho):
       save();
     }""")
     p.reload()
-    expect(q('.pr-global strong')).to_be_in_viewport()
+    # Las actividades y las áreas quedan antes del gráfico de avance.
+    expect(q('#pr-agenda [data-pr-hoy]')).to_be_in_viewport(ratio=1)
+    expect(q('[data-pr-agrupadas]')).to_be_in_viewport()
+    expect(q('.pr-global strong')).to_be_visible()
+    assert q('#pr-agenda').bounding_box()['y'] < q('.pr-global strong').bounding_box()['y']
     q('[data-pr-individuales]').click()
     expect(q('.pr-objetivo')).to_contain_text('Aprender idiomas')
     expect(q('.pr-objetivo .pr-dato')).to_contain_text('80%')
