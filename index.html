@@ -2061,7 +2061,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.72.2';
+const APP_VERSION = '2.72.3';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -3782,6 +3782,10 @@ function mergeStates(a, b) {
   if (a.patrones || b.patrones) out.patrones=ptFusionar(a.patrones,b.patrones);
   if (a.registroActividad || b.registroActividad) out.registroActividad=regUnir(a.registroActividad,b.registroActividad);
   if ((older.inicioCuenta?.mod||0)>(newer.inicioCuenta?.mod||0)) out.inicioCuenta=older.inicioCuenta;
+  // Una copia antigua de la misma solicitud nunca deshace su confirmación.
+  const pa=older.pausaWidgets, pb=newer.pausaWidgets;
+  if (pa && pb && pa.para===pb.para && (pa.solicitada>pb.solicitada ||
+      (pa.solicitada===pb.solicitada && pa.aplicada && !pb.aplicada))) out.pausaWidgets=pa;
   if (older.altasNocturnas || newer.altasNocturnas) out.altasNocturnas = { ...older.altasNocturnas, ...newer.altasNocturnas };
   if ((older.permisoNocturno?.dia || '') > (out.permisoNocturno?.dia || '')) out.permisoNocturno = older.permisoNocturno;
   if ((older.despertoEl || '') > (out.despertoEl || '')) out.despertoEl = older.despertoEl;
@@ -4251,6 +4255,8 @@ async function connectSupabase() {
       throw new Error('Estado de cuenta incompleto');
     const remote = normalize(row.data);
     const merged = mergeStates(JSON.parse(JSON.stringify(state)), remote);
+    if (remote.pausaWidgets && !remote.pausaWidgets.aplicada && vigente())
+      window.pausaWidgetsDeCuenta?.(uid,remote.pausaWidgets,merged);
     const localChanged = canon(merged) !== canon(state);
     const remoteChanged = canon(merged) !== canon(remote);
     if (!vigente()) throw new Error('sin sesión');
@@ -47264,6 +47270,23 @@ function atInicioInfo() {
     return typeof info?.widgets === 'boolean' && Array.isArray(info.fijados) ? info : null;
   } catch { return null; }
 }
+// Solo la lectura autenticada de la cuenta puede solicitar una pausa. Una
+// importación local o la versión web no deben consumirla. Se confirma con
+// la sincronización normal, sin cambiar las opciones de Agenda ni sus alarmas.
+function pausaWidgetsDeCuenta(uid,solicitud,mezcla) {
+  const p=mezcla.pausaWidgets, puente=window.OrgAndroid;
+  if (!uid || uid!==uidLocal || saliendoPerfil || solicitud?.para!==uid || p?.para!==uid ||
+      solicitud.aplicada || p.aplicada || !Number.isSafeInteger(p.solicitada) || p.solicitada<=0 ||
+      solicitud.solicitada!==p.solicitada || typeof puente?.desactivarWidgets!=='function' ||
+      typeof puente.widgetsInicioVisibles!=='function' || !atInicioInfo()) return;
+  try {
+    if (puente.widgetsInicioVisibles()) puente.desactivarWidgets();
+    if (puente.widgetsInicioVisibles()!==false) return;
+    mezcla.pausaWidgets={...p,aplicada:Date.now()};
+    if (sheet.open && $('#mw-control')) atEstado();
+  } catch (e) { console.warn('Pausa de widgets en Android',e); }
+}
+window.pausaWidgetsDeCuenta=pausaWidgetsDeCuenta;
 // El mismo control se comparte entre la campana y Widgets. La visibilidad es
 // propia de este teléfono. Ocultar los widgets nunca borra la selección de hoy.
 function mwEstadoTelefono(info,flotante) {
