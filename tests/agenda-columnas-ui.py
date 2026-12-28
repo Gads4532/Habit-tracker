@@ -54,6 +54,8 @@ def probar(browser, ancho):
 
     def abrir():
         pulsar(p.locator('#ag-add'))
+        expect(p.locator('#aa-tipos')).to_have_value('libre')
+        p.locator('#aa-tipos').select_option('tarea')
         expect(tablero).to_be_visible()
         expect(columnas).to_have_count(6)
         assert p.locator('#sheet-body').evaluate('el => el.scrollWidth <= el.clientWidth + 1')

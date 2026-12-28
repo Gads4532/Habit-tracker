@@ -59,6 +59,8 @@ def probar(browser, ancho):
       gSetCfg({clientId:G_CLIENT,ok:true,token:'prueba',exp:Date.now()+3600000});
     }""")
     p.locator("#ag-add").click()
+    expect(p.locator("#aa-tipos")).to_have_value("libre")
+    p.locator("#aa-tipos").select_option("tarea")
     filas = p.locator("#aa-tareas")
     expect(p.locator("#aa-tareas-sync")).to_contain_text("Última actualización")
     # Las listas se ven de entrada, incluso las vacías. La paginación es de Google.

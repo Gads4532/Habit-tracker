@@ -96,6 +96,7 @@ def comprobar(browser, ancho):
     el('#buscar-opciones').click()
     el('#buscar-opciones-campo').fill('apartados')
     el('#buscar-opciones-campo').press('Enter')
+    el('#ap-lista').get_by_text('Propósito y metas', exact=True).click()
     el('#ap-lista [data-ir=proposito]').click()
     expect(area).to_be_visible()
     el('#open-ajustes').click()

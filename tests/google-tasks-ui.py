@@ -151,6 +151,8 @@ def verificar(browser, width):
     nativo.route("https://tasks.googleapis.com/**", tareas_android)
     app.evaluate("document.querySelector('.tabs .tab[data-view=agenda]').click()")
     app.locator("#ag-add").click()
+    expect(app.locator("#aa-tipos")).to_have_value("libre")
+    app.locator("#aa-tipos").select_option("tarea")
     expect(app.locator("#aa-tareas").get_by_text("Preparar mi clase",exact=True)).to_be_visible(timeout=12000)
     assert app.evaluate("OP_ANDROID && gCfg().grantOwner === 'u' && !gCfg().nativo && usos.length === 0")
     assert "refresh" in acciones and "connect" not in acciones

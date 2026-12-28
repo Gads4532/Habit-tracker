@@ -55,6 +55,10 @@ def probar(browser, ancho):
         expect(indice).to_be_visible()
         expect(indice.locator('summary')).to_contain_text('Día completo')
         filas = indice.locator('.agc-salto')
+        expect(filas.first).to_be_hidden()
+        expect(calendario.locator('.agc-sc')).to_be_visible()
+        tocar(indice.locator('summary'))
+        expect(filas.first).to_be_visible()
         for nombre in ['Primer paso', 'Segundo paso', 'Tercer paso', 'Preparar la mochila',
                        'Recoger el pedido', 'Lectura de madrugada', 'Encargo con fecha', 'Estudio para Estadística']:
             expect(filas.filter(has_text=nombre)).to_have_count(1)
@@ -115,6 +119,9 @@ def probar(browser, ancho):
             p.evaluate('window.temp.dejar()')
         # La actividad y los extras (tarea con fecha y objetivo) conservan su duración.
         p.reload()
+        expect(filas.first).to_be_hidden()
+        tocar(indice.locator('summary'))
+        expect(filas.first).to_be_visible()
         for nombre, minutos in ampliadas.items():
             expect(filas.filter(has_text=nombre)).to_contain_text(f'{minutos} min')
             tocar(reloj(nombre))
@@ -132,8 +139,9 @@ def probar(browser, ancho):
             expect(destino).to_be_in_viewport()
         return filas
 
-    tocar(p.locator('.ag-elegir-vista summary'))
-    tocar(p.locator('[data-agc-vista="cal"]'))
+    tocar(p.locator('[data-ag-por-horas]'))
+    expect(p.locator('[data-agc-vista="cal"]')).to_have_attribute('aria-pressed', 'true')
+    expect(p.locator('#ag-detalles')).to_have_attribute('aria-expanded', 'false')
     filas = comprobar()
     # La actividad que empieza tras tres pasos de dos minutos no tapa el último paso.
     assert p.locator('.agc').evaluate("""cal => {
@@ -154,11 +162,17 @@ def probar(browser, ancho):
         p.mouse.up()
         expect(bloque).to_have_attribute('data-agc-s', '1230')
         expect(filas.filter(has_text='Preparar la mochila')).to_contain_text('8:30 PM–8:50 PM')
+    expect(p.locator('[data-ag-pest="habito"]')).to_be_hidden()
+    tocar(p.locator('#ag-detalles'))
+    expect(p.locator('#ag-detalles')).to_have_attribute('aria-expanded', 'true')
+    tocar(p.locator('.ag-ver-filtros'))
     tocar(p.locator('[data-ag-pest="habito"]'))
     expect(filas.filter(has_text='Encargo con fecha')).to_have_count(0)
     expect(filas.filter(has_text='Segundo paso')).to_have_count(1)
     tocar(p.locator('[data-ag-pest="todo"]'))
     expect(filas.filter(has_text='Encargo con fecha')).to_have_count(1)
+    tocar(p.locator('#ag-detalles'))
+    expect(p.locator('.ag-ver-filtros')).to_be_hidden()
     p.reload()
     expect(filas.filter(has_text='Estudio para Estadística')).to_have_count(1)
     p.goto(APP + 'caldia')
@@ -171,9 +185,15 @@ def probar(browser, ancho):
     if ancho == 390:
         # Volver a Calendario después de iniciar el reloj en otra vista.
         boton = '.agc-dia [data-ag-play="noche"]'
-        p.locator('.tab[data-view="agenda"]').evaluate('el => el.click()')
+        def abrir_vista(nombre):
+            tocar(p.locator('#buscar-opciones'))
+            campo = p.locator('#buscar-opciones-campo')
+            campo.fill(nombre)
+            campo.press('Enter')
+        abrir_vista('Agenda')
+        tocar(p.locator('#view-agenda .agc-dia summary'))
         tocar(p.locator('#view-agenda ' + boton))
-        p.locator('.tab[data-view="caldia"]').evaluate('el => el.click()')
+        abrir_vista('Calendario')
         expect(p.locator('#view-caldia ' + boton)).to_have_attribute('data-estado', 'corre')
         p.evaluate('window.temp.dejar()')
     tocar(p.locator('[data-cd-ir="1"]'))

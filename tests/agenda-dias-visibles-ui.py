@@ -1,4 +1,4 @@
-"""Los siete días y las tres partes del día son visibles sin abrir Detalles."""
+"""La semana queda a mano y las franjas vacías aparecen al arrastrar o abrir Detalles."""
 from pathlib import Path
 from shutil import which
 
@@ -34,6 +34,9 @@ def probar(browser, ancho):
     semana = p.get_by_role('navigation', name='Días de la semana', exact=True)
     dias = semana.locator('button')
 
+    def tocar(control):
+        control.tap() if movil else control.click()
+
     def ver(fecha):
         expect(dias).to_have_count(7)
         expect(semana).to_be_in_viewport(ratio=1)
@@ -53,8 +56,12 @@ def probar(browser, ancho):
                         (b.right <= dia.left || b.left >= dia.right || b.top >= dia.bottom));
             }"""), (ancho, fecha)
         for nombre in ['Mañana', 'Tarde', 'Noche']:
-            grupo = p.get_by_role('region', name=nombre, exact=True)
-            expect(grupo.locator('h3')).to_be_visible()
+            grupo = p.locator(f'#view-agenda .ag-franja[aria-label="{nombre}"]')
+            expect(grupo).to_have_count(1)
+            if fecha == HOY and not grupo.locator('.ag-it').count():
+                expect(grupo).to_be_hidden()
+            else:
+                expect(grupo.locator('h3')).to_be_visible()
         assert p.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
 
     def ir(fecha):
@@ -70,6 +77,31 @@ def probar(browser, ancho):
     expect(dias.locator('strong')).to_have_text(['28','29','30','31','1','2','3'])
     expect(p.locator('.ag-terminadas summary')).to_have_text('Completadas (1)')
     expect(p.locator('[data-id=n]')).to_be_visible()
+    tarde = p.locator('#ag-tablero-hoy .ag-franja[aria-label="Tarde"]')
+    expect(tarde).to_be_hidden()
+    asa = p.locator('[data-id=n] [data-asa-visual]')
+    asa.scroll_into_view_if_needed()
+    if movil:
+        sesion = p.context.new_cdp_session(p)
+        caja = asa.bounding_box()
+        sesion.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[
+            {'x':caja['x'] + caja['width']/2, 'y':caja['y'] + caja['height']/2}]})
+    else:
+        asa.hover()
+        p.mouse.down()
+    expect(tarde.locator('.ag-destino')).to_be_visible()
+    if movil:
+        sesion.send('Input.dispatchTouchEvent', {'type':'touchCancel','touchPoints':[]})
+    else:
+        p.mouse.up()
+    expect(tarde).to_be_hidden()
+    tocar(p.locator('#ag-detalles'))
+    expect(tarde.locator('h3')).to_be_visible()
+    expect(p.locator('.ag-terminadas')).to_have_count(0)
+    expect(p.locator('[data-id=m]')).to_be_visible()
+    tocar(p.locator('#ag-detalles'))
+    expect(tarde).to_be_hidden()
+    expect(p.locator('[data-id=m]')).to_be_hidden()
     ir('2026-12-28')
     if ancho == 320:
         p.evaluate("document.documentElement.style.fontSize = '200%'")

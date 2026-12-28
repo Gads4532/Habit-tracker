@@ -161,6 +161,8 @@ def comprobar(browser, ancho, caso):
                 assert p.evaluate("!gValid() && gCfg().exp < Date.now()")
             if vista == "agenda":
                 p.locator("#ag-add").click()
+                expect(p.locator("#aa-tipos")).to_have_value("libre")
+                p.locator("#aa-tipos").select_option("tarea")
                 expect(p.locator("#aa-buscar")).to_be_visible()
                 p.locator("#aa-buscar").fill("tarea local")
                 p.locator("#aa-close").click()
