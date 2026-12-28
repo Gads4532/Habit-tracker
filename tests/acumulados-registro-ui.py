@@ -208,6 +208,8 @@ def comprobar_estudio(p, abrir, hoja):
     expect(acumuladas).to_have_count(3)
     for titulo in ['Teoría de física', 'Serie de actividades', 'Álgebra']:
         expect(acumuladas.filter(has_text=titulo)).to_have_count(1)
+    expect(acumuladas.filter(has_text='Álgebra').locator('strong').first).to_have_text('Álgebra')
+    expect(hoja).not_to_contain_text('Práctica')
     assert hoja.evaluate("el=>el.scrollWidth <= el.clientWidth+1")
     # Quitar de la lista de estudio no anota ni borra la actividad original.
     fisica = acumuladas.filter(has_text='Teoría de física')

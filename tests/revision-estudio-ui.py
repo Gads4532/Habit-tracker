@@ -153,6 +153,14 @@ def probar(browser, ancho):
     }""", ruta) == [['1.1-1'], '2026-09-10', 1, 1, 0]
     agenda.click()
     pagina(13)
+    # Una sección de libro cuenta ejercicios sueltos y mantiene la fecha previa.
+    lector.locator('[data-a=atras]').click()
+    lector.get_by_role('button', name='Marcar todos como hechos').press('Enter')
+    expect(lector.locator('.cab')).to_contain_text('2 de 2 hechos')
+    assert p.evaluate('id=>[est.real(id).ej,est.real(id).min]',ruta) == [2,0]
+    lector.get_by_role('button',name='Deshacer',exact=True).press('Enter')
+    expect(lector.locator('.cab')).to_contain_text('1 de 2 hechos')
+    assert p.evaluate('id=>[est.real(id).ej,est.real(id).min]',ruta) == [1,0]
     lector.locator('[data-a=cerrar]').click()
     expect(lector).to_have_count(0)
     assert not errores, errores

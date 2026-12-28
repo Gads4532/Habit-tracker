@@ -12,6 +12,9 @@ La pantalla de entrada debe responder **qué hago ahora**. Para planificar el re
 | Mover una actividad | Toca su nombre, ajusta la hora o la fecha y guarda. **+1 día** aparece cuando el bloque admite traslado. También puedes buscar un hueco. |
 | Corregir una tarea o un hábito | Escribe el nombre en la lupa o usa Ctrl + K o ⌘ + K. Elige el resultado que indica **Editar tarea** o **Editar hábito**. |
 | Encontrar un ejercicio | Si tienes materiales, escribe una palabra del enunciado en la lupa. **Buscar en mis ejercicios** lleva la consulta a Estudio. |
+| Completar una guía | En **Ejercicios**, abre la sección desde Estudio o Agenda. En **Todos** o **Pendientes**, pulsa **Marcar todos como hechos**. Usa **Deshacer** en esa sección mientras el lector siga abierto. Después puedes corregir cada intento en el historial. |
+| Consultar una rutina | Pulsa el nombre de la rutina para ver sus pasos numerados. En **Una a una** verás el paso que toca. |
+| Revisar estudios acumulados | Pulsa la materia para consultar el tema, la duración y el avance de esa sesión. |
 | Ver la constancia | Abre **Consistencia** en Prioridades o Agenda. Revisa lo registrado antes de añadir otro dato. |
 | Adaptar la interfaz | Busca **Nivel de detalle**. Elige **Sencilla** o **Completa** en Ajustes. Se guarda en este dispositivo por perfil. |
 
@@ -65,6 +68,24 @@ Una pantalla se puede sentir cargada incluso con muy pocos botones si todos tien
 
 Las guías de [jerarquía visual](https://www.nngroup.com/articles/visual-hierarchy-ux-definition/) e [iconos](https://www.nngroup.com/articles/icon-usability/) ofrecen criterios de diseño. Para accesibilidad usamos como referencias [contraste](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html), [redistribución del contenido](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) y [ampliación de texto](https://www.w3.org/TR/WCAG22/#resize-text) de WCAG 2.2. El objetivo habitual para acciones principales es una altura táctil de 44 píxeles CSS o más. Para texto corriente sobre un fondo uniforme se busca al menos 4,5 a 1.
 
+## Ejercicios y Agenda en 2.76.1
+
+En la guía de prueba «Media aritmética», el primer ejercicio ya estaba hecho. El recorrido empieza en la sección abierta y termina en el mismo resumen, con 10 de 10 hechos. Antes había que abrir el segundo ejercicio, marcar nueve, avanzar ocho veces y volver. El nuevo botón registra solo esos nueve, cada uno con su hora. El tiempo de estudio se anota aparte.
+
+| Medición con la misma guía | 2.76.0 | 2.76.1 |
+|---|---:|---:|
+| Pulsaciones | 19 | 1 |
+| Escrituras locales del perfil | 9 | 1 |
+| Páginas del material solicitadas durante la acción | 2 | 0 |
+| Mediana del recorrido en móvil emulado | 2.962 ms | 255 ms |
+| Mediana del recorrido en escritorio | 2.298 ms | 268 ms |
+
+Se alternaron tres recorridos por versión y ancho en Chromium con Playwright, a 390 y 1280 px, con perfiles ficticios y servicios simulados. Los tiempos incluyen la automatización y excluyen la carga inicial. No miden la velocidad de una persona ni la sincronización en producción. Los archivos HTML y del lector crecieron en conjunto unos 10 kB sin comprimir.
+
+En Agenda, elegir **Una a una** desde la lista pasa de dos pulsaciones a una. Ver los pasos de una rutina cuesta una pulsación al abrirla. El botón indica si está abierta, siguiendo la [guía de desplegables de W3C](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/). Como referencia, [Todoist](https://www.todoist.com/es/features) documenta varias vistas de la misma información. Aquí la fecha y la actividad se conservan al cambiar de vista.
+
+En Prioridades se mantuvieron las 47 metas de prueba y la distancia al final del resumen en ambos anchos. En los hexágonos de Prioridades y Patrones, **80** representa una media de 80 sobre 100. El guion indica que faltan datos.
+
 ## Qué medimos en la versión 2.76.0
 
 En Chromium, con datos ficticios de 47 metas SMART, 17 áreas, 13 hábitos y 141 etapas, medimos la posición del comienzo de la sección Agenda dentro de Prioridades. La versión anterior ya mostraba una actividad arriba. Lo que estaba lejos era la sección con los accesos para actuar sobre el día.
@@ -91,6 +112,9 @@ Con Python, Playwright, Chromium, Git y Node disponibles, en la raíz del proyec
 
 ```sh
 python3 tests/simplicidad-ui.py
+python3 tests/revision-lote-ui.py
+python3 tests/agenda-una-ui.py
+python3 tests/agenda-rutina-una-ui.py
 python3 tests/agenda-edicion-rapida-ui.py
 python3 tests/prioridades-agenda-ui.py
 python3 tests/calendario-completo-ui.py

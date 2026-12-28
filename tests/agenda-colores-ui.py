@@ -99,11 +99,11 @@ def probar(browser, ancho, tema):
     preparar(p)
     lista = p.locator('.ag-tablero')
     inicial = colores(lista)
-    # La fecha, la vista y añadir comparten línea. Las herramientas de hoy
-    # quedan en una segunda línea incluso en un teléfono pequeño.
+    # Las tres vistas permanecen visibles entre la fecha y las herramientas.
     barra = p.locator('.ag-simple .ag-top')
     assert barra.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
-    for grupo in [('.agd-hnav', '.ag-elegir-vista', '#ag-add'),
+    for grupo in [('.agd-hnav', '#ag-add'),
+                  ('[data-agc-vista=lista]', '[data-agc-vista=una]', '[data-agc-vista=cal]'),
                   ('.ag-editar-horas', '.ag-ver-metas', '.ag-ver-filtros', '.ag-menu summary')]:
         cajas = [barra.locator(s).bounding_box() for s in grupo]
         assert all(c and c['height'] >= 44 for c in cajas), cajas

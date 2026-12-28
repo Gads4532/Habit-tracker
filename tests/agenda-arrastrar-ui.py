@@ -106,6 +106,8 @@ def probar(browser, ancho):
     p.reload()
     rutina.locator('.t[data-exp]').click()
     expect(pasos.first).to_have_attribute('data-ref', 'h1')
+    expect(pasos.first.locator('.hb-paso-num')).to_have_attribute('aria-label', 'Mover paso 1 · Tomar notas')
+    expect(pasos.last.locator('.hb-paso-num')).to_have_attribute('aria-label', 'Mover paso 2 · Leer')
     assert not errores, errores
     print(ancho, 'Orden, franja, hora, rutina y pasos en la vista compacta tras recargar')
     p.close()

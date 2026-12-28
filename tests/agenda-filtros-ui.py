@@ -87,7 +87,6 @@ def comprobar(browser, ancho):
     visibles('Repasar álgebra')
     expect(excluir).to_have_attribute('aria-pressed', 'true')
     expect(chip('habito')).to_have_attribute('aria-pressed', 'true')
-    pulsar(p.locator('.ag-elegir-vista summary'))
     pulsar(p.locator('[data-agc-vista="cal"]'))
     expect(p.locator('.agc-vista')).to_contain_text('Repasar álgebra')
     expect(p.locator('.agc-vista')).not_to_contain_text('Caminar')

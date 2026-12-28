@@ -106,7 +106,6 @@ def probar(browser, ancho):
     expect(p.locator('.ag-ver-filtros')).to_have_text('Pendientes')
     expect(salto.locator('small')).to_have_text('Siguiente')
     expect(salto).to_have_accessible_name('Ir a Preparar la mochila · Siguiente')
-    tocar(p.locator('.ag-elegir-vista summary'))
     tocar(p.locator('[data-agc-vista=cal]'))
     expect(salto).to_be_hidden()
     tocar(p.locator('[data-agc-vista=lista]'))

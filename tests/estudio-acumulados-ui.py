@@ -40,6 +40,7 @@ def comprobar(browser, ancho):
         return [r.plan.length, est.meta(r).deuda, est.sesInfo(r).S, estAcumulados().map(b=>b.id)];
     }""") == [4, 0, 4, ids[:2]]
     assert p.evaluate("estAcumulados().map(b=>b.d)") == ['2026-09-10', '2026-09-11']
+    assert p.evaluate("estAcumulados().map(b=>b.titulo)") == ['Álgebra', 'Álgebra']
     expect(p.locator('#eu-hoy-b .eu-b')).to_have_attribute('data-b',ids[2])
     assert p.evaluate("""() => {
         const e=state.enfoque, v=e.vacaciones, q=e.agQuitHist;
@@ -63,8 +64,13 @@ def comprobar(browser, ancho):
     acumulados.locator('summary').click()
     filas = acumulados.locator('[data-eu-recuperar]')
     expect(filas).to_have_count(2)
+    for fila in filas.all():
+        expect(fila).to_contain_text('Álgebra')
+        expect(fila).not_to_contain_text('Ecuaciones de primer grado')
+        expect(fila.locator('small')).to_contain_text('0/40 min')
     assert acumulados.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     filas.first.click()
+    expect(p.locator('#sheet-body h2').first).to_contain_text('Ecuaciones de primer grado')
     p.locator('#sheet-body [data-sp-registrar]').click()
     p.locator('#sp-min').fill('15')
     p.locator('#sp-ej').fill('2')

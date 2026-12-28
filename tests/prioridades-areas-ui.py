@@ -97,8 +97,15 @@ def probar(browser, ancho):
     grupo = grupos.filter(has_text=AREA)
     expect(grupo).to_be_visible()
     expect(grupos.filter(has_text='Estudio')).to_be_visible()
-    # La fase 2 todavía no aporta su 0 % al 50 % de la fase actual.
-    assert '50%' in ''.join(grupo.locator('.pr-porcentaje').inner_text().split())
+    # La fase 2 queda fuera. La media de las dos metas de esta fase es (50 + 0) / 2.
+    centro = panel.locator('.pr-global')
+    expect(centro).to_have_text('25')
+    expect(grupo.locator('.pr-media')).to_have_text('50')
+    for boton, texto in ((grupo, f'{AREA} · Media 50 de 100'),
+                         (centro, 'Fase 1 · Media 25 de 100 · 0 de 2 metas cumplidas')):
+        expect(boton).to_have_attribute('title', texto)
+        expect(boton).to_have_accessible_name(texto)
+    expect(panel.locator('[data-pr-fila-area]').filter(has_text=AREA)).to_contain_text('50%')
 
     # La misma acción y el mismo proyecto cuentan una sola vez en el área.
     bienestar = ['Caminar por la montaña', 'Correr por el parque']
@@ -155,12 +162,29 @@ def probar(browser, ancho):
 
     ver_individuales()
     sin_desborde(panel.locator('.pr-pan'))
+    valores = page.evaluate('Object.values(PT.areas())')
+    medidos = [v for v in valores if v is not None]
+    media = int(sum(medidos) / len(medidos) + 0.5)
+    expect(panel.locator('.pr-areas b')).to_have_text(str(media))
+    expect(panel.locator('.pr-areas')).to_have_accessible_name(f'Patrones · Áreas de vida · Media {media} de 100')
     for i, nombre in enumerate(INDICADORES):
         indicador = panel.locator(f'[data-pr-indicador="{i}"]')
         expect(indicador).to_contain_text(nombre)
         expect(indicador.locator('svg').first).to_be_visible()
+        nota = valores[i]
+        texto = f'{nombre} · ' + ('Sin datos' if nota is None else f'Media {nota} de 100')
+        expect(indicador).to_have_accessible_name(texto)
+        expect(indicador).to_have_attribute('title', texto)
         indicador.click()
         expect(q('#view-patrones')).to_be_visible()
+        expect(q('.pt-score')).to_have_text(str(media))
+        expect(q('.pt-score')).to_have_accessible_name(f'Áreas de vida · Media {media} de 100')
+        for boton in (q(f'.pt-hex[data-area="{i}"]'), q(f'.pt-indicador[data-area="{i}"]')):
+            expect(boton).to_have_accessible_name(texto)
+            expect(boton).to_have_attribute('title', texto)
+        esperado = 'Sin datos' if nota is None else str(nota)
+        expect(q(f'.pt-indicador[data-area="{i}"] strong')).to_have_text(esperado)
+        expect(q('#pt-explica .pt-line strong').first).to_have_text(esperado)
         sin_desborde(q('#pt-explica'))
         expect(q('#pt-explica')).to_contain_text(nombre)
         page.evaluate('prAmpliar()')
