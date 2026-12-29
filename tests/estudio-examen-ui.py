@@ -29,7 +29,7 @@ def probar(browser, ancho):
     p.locator('[data-turno]').first.fill('2')
     p.locator('[data-turno]').first.press('Tab')
     p.locator('#op-ok').click()
-    fila = p.locator('.ag-it.ag-est').filter(has_text='Estudio para Cálculo II').first
+    fila = p.locator('.ag-it.ag-est').filter(has_text='Cálculo II').first
     expect(fila.locator('.ag-tema')).to_have_css('font-weight','700')
     expect(fila.locator('.ag-jornada > strong')).to_have_text('1/3')
     expect(fila.locator('.ag-avance strong')).to_have_text(['0/2','0/3'])

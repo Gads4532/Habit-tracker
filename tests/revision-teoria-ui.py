@@ -27,7 +27,7 @@ def probar(browser, ancho):
     p.evaluate("""async () => {
         const {abrirRevision} = await import('./revision-estudio.mjs');
         window.hechos = {};
-        window.abrir = id => {
+        window.abrir = (id,indice=false) => {
             const guia = id === 'D1', nombre = guia ? 'Estadística básica' : 'Cálculo II';
             const tema = guia ? 'Medidas de tendencia central' : 'Integración';
             const name = guia ? 'Media aritmética' : 'Antiderivación';
@@ -39,7 +39,7 @@ def probar(browser, ancho):
             if (guia) indiceInicial.archivos = [
                 {archivo:10, tipo:'Teoría', tema, nombre:name, start:1, end:2},
                 {archivo:13, tipo:'Guía', tema, nombre:name, start:3, end:4, seccion:id}];
-            abrirRevision({nombre, indiceInicial, ejercicioInicial:id+'-1', vigente:()=>true,
+            abrirRevision({nombre, indiceInicial, ejercicioInicial:indice?'':id+'-1', vigente:()=>true,
                 marcas:()=>hechos, marcar:k=>{hechos[k]={d:'2026-09-10'}}, salir:()=>{},
                 pedir:async k=>{
                     const c = document.createElement('canvas');
@@ -101,8 +101,32 @@ def probar(browser, ancho):
         assert p.evaluate('hechos') == {}
         lector.locator('[data-a=cerrar]').click()
         expect(lector).to_have_count(0)
+    # En Cálculo no hace falta elegir antes un número de ejercicio.
+    p.evaluate("abrir('5.1',true)")
+    acceso = lector.get_by_role('button', name='Ver teoría', exact=True)
+    acceso.click()
+    pagina(teoria, 356)
+    lector.locator('[data-a=atras]').click()
+    lector.locator('[data-tema="0"]').click()
+    acceso.press('Enter')
+    pagina(teoria, 356)
+    expect(lector.locator('.ficha')).to_contain_text('Antiderivación')
+    lector.locator('[data-a=atras]').click()
+    expect(lector.locator('.cab')).to_contain_text('0 de 1 hechos')
+    acceso.click()
+    pagina(teoria, 356)
+    lector.locator('[data-a=masPagina]').click()
+    pagina(teoria, 357)
+    ejercicio.click()
+    pagina(ejercicio, 358)
+    teoria.click()
+    pagina(teoria, 357)
+    lector.get_by_role('button', name='Abrir libro').click()
+    expect(lector.locator('#ri-pag')).to_have_value('357')
+    assert p.evaluate('hechos') == {}
+    lector.locator('[data-a=cerrar]').click()
     assert not errores, errores
-    print(ancho, 'Ejercicio y Teoría conservan página, zoom y desplazamiento sin registrar intentos.')
+    print(ancho, 'Teoría desde el índice y la sección. Las pestañas conservan página, zoom y posición sin registrar intentos.')
     p.close()
 
 

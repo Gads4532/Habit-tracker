@@ -30,7 +30,7 @@ def probar(browser, sabado):
             p.locator('.ag-menu summary').click()
         p.locator('#ag-org:visible, #ag-reorganizar:visible').click()
         p.locator('#op-ok').click()
-        ruta=p.locator('.ag-it.ag-est').filter(has_text='Estudio para Cálculo II').first
+        ruta=p.locator('.ag-it.ag-est').filter(has_text='Cálculo II').first
         expect(ruta).to_be_visible()
         p.clock.fast_forward(31000)
     expect(modal).to_be_visible()
@@ -140,6 +140,9 @@ def probar_nube(browser):
         if '/rest/v1/estados?' in r.request.url and r.request.method=='GET' and 'eq.uno' in r.request.url:
             pendientes.append(r)
             return
+        if '/rest/v1/estados?' in r.request.url and r.request.method=='PATCH' and 'eq.uno' in r.request.url:
+            # Confirmar la versión guardada. Una respuesta vacía simularía un conflicto.
+            return r.fulfill(json=[{'updated_at':r.request.post_data_json['updated_at']}])
         r.fulfill(json=[] if '/rest/' in r.request.url else {})
     ctx.route('**/*',simular)
     p = ctx.new_page()
