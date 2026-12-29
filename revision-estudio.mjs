@@ -216,7 +216,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   let libro, grupos=[], lista=[], planCurso=[], paginas=[], conjunto=[], seleccionado=null, filtro='Todos', vista='inicio', modo='', pagina=0, zoom=1, revision=0;
   let abiertos = new Set([0]), posicion=0, lector, buscarMaterial='', posicionMaterial=0, origen='';
   const pestanas=$('.pestanas');
-  let lecturas=[], lectura=0, posiciones={};
+  let lecturas=[], lectura=0, posiciones={}, origenTeoria='';
   let moduloMaterial=-1;
   let sesion=[], enSesion=false, posicionSesion=0;
   let historial=null, ultimaCorreccion=null, abrirBuscador=false;
@@ -235,6 +235,12 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     const ultimo=planCurso.reduce((a,x)=>hecho(x) && (!a || registros[clave(x)].mod>=registros[clave(a)].mod)?x:a,null);
     return (ultimo && planCurso.find(x=>x.seccion===ultimo.seccion&&!hecho(x))) || planCurso.find(x=>!hecho(x));
   };
+  // La consulta de teoría no cambia las marcas. También se puede repasar una sesión terminada.
+  function referenciaTeoria(){
+    if(vista==='tema') return tema.ex.find(x=>hecho(x)===(filtro==='Hechos')) || tema.ex[0];
+    if(enSesion) return pendienteSesion() || sesion[0];
+    return foco() || planCurso[0] || lista[0];
+  }
   const ok=()=>dlg.open && vigente();
   const cerrar=()=>dlg.close();
   const scrollPrevio=document.body.style.overflow;
@@ -280,6 +286,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
         if(ejercicio){abrir(ejercicio);return}
       }
       if(auditoria){auditar();return}
+      if(directo==='teoria' && lista.length){abrir(referenciaTeoria(),true);return}
       if(enSesion){
         const prox=pendienteSesion();
         if(directo && prox) abrir(prox); else irSesion();
@@ -296,6 +303,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       <div class="linea"><b>${n} de ${total} hechos</b>${prox?'':'<span>✓ Lista completa</span>'}</div>
       ${seg(n,total)}
       ${prox?boton('seguir',`<span>Continuar · ${esc(prox.seccion)} · Ej. ${etiqueta(prox)}</span><span>→</span>`,'primary'):''}
+      ${lecturasDeEjercicio(libro,prox || sesion[0]).length?boton('teoria','Ver teoría'):''}
       </div>
       <div class="tema">${sesion.map((x,i)=>`<button class="seccion" data-sesion="${i}">
         <span><b>${esc(x.seccion)} · Ejercicio ${etiqueta(x)}</b><small>${esc(x.nombre)} · p. ${numero(x.p)}</small></span>
@@ -332,7 +340,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       </div>
       <nav>${boton('auditoria','Revisar hechos','historial')}
         ${libro.archivos?boton('archivos','Material · '+libro.archivos.length+' archivos')+(libro.evaluacion?boton('evaluacion',esc(libro.evaluacion.titulo)):''):
-          boton('libro','Libro de cálculo')+boton('plan','Plan de evaluación')}</nav>
+          (lista.length?boton('teoria','Ver teoría'):'')+boton('libro','Libro de cálculo')+boton('plan','Plan de evaluación')}</nav>
       ${grupos[0]?.bloque?'':'<h2>'+(libro.archivos?'Ejercicios por tema':'Temas por parcial')+'</h2>'}
       ${grupos.map((g,i)=>(g.bloque?'<h2 class="sub">'+esc(g.bloque)+'</h2>':g.extra?'<h2 class="sub">Fuera del plan</h2><small>Práctica opcional. Se cuenta por separado.</small>':i===3&&!libro.archivos?'<h2 class="sub">Repaso del curso</h2>':'')+fila(g,i)).join('')}
       <p class="meta">${libro.guias?'Al terminar todos los ejercicios de una guía sumas un documento.':'Cada ejercicio cuenta una vez.'} Registra el tiempo real de estudio al terminar la sesión.</p>`;
@@ -545,7 +553,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     const n=contar(t.ex), esLibro=archivoDe(t.start)?.tipo==='Libro';
     const visibles=t.ex.filter(x=>filtro==='Todos'||hecho(x)===(filtro==='Hechos'));
     main.innerHTML=`<div class="cab"><small>Sección ${esc(t.id)} · ${libro.archivos?esc(archivoDe(t.start)?.tipo):'Págs. '+t.start+'–'+t.end}</small>
-      <h1>${esc(t.name)}</h1>${seg(n,t.ex.length)}<div class="linea"><span>${n} de ${t.ex.length} hechos</span>${boton('leer',libro.archivos&&!esLibro?'Ver PDF':'Leer el tema')}</div>
+      <h1>${esc(t.name)}</h1>${seg(n,t.ex.length)}<div class="linea"><span>${n} de ${t.ex.length} hechos</span>${libro.archivos&&!esLibro?boton('leer','Ver PDF'):boton('teoria','Ver teoría')}</div>
       <div class="linea">${['Todos','Pendientes','Hechos'].map(k=>`<button data-filtro="${k}" aria-pressed="${filtro===k}">${k}</button>`).join('')}</div>
       </div><div class="numeros${esLibro?' libro':''}">${visibles.map(x=>`<button title="Ejercicio ${etiqueta(x)}" data-n="${x.n}" aria-pressed="${hecho(x)}">${hecho(x)?'✓ ':''}${etiqueta(x)}<small>p. ${numero(x.p)}</small></button>`).join('')}</div>
       ${visibles.length?'':`<p class="aviso">${filtro==='Pendientes'?'Sección completada.':'Aún no has marcado ejercicios en esta sección.'}</p>`}`;
@@ -579,12 +587,22 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     main.scrollTop=posicion;
     (pie.querySelector('[data-a=deshacerSeccion], [data-a=completarSeccion]') || pie.querySelector('button')).focus({preventScroll:true});
   }
-  function abrir(x){
+  function abrir(x,verTeoria=false){
     if (!x) return;
     seleccionado=x;
     lecturas=lecturasDeEjercicio(libro,x);
     lectura=0;posiciones={};
     tema=conjunto.find(t=>t.ex.includes(x));
+    origenTeoria=verTeoria?(enSesion?'sesion':vista):'';
+    if(verTeoria){
+      if(!lecturas.length){
+        if(libro.archivos) biblioteca(-1);
+        else mostrar('tema',tema.start);
+        return;
+      }
+      mostrar('teoria',lecturas[0].start);
+      return;
+    }
     mostrar('ejercicio',x.p);
   }
   function atras(){
@@ -596,6 +614,9 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     else if(vista==='inicio' && sesion.length) irSesion();
     else if(vista==='inicio'||vista==='sesion') cerrar();
     else if(vista!=='visor') inicio();
+    else if(modo==='teoria' && origenTeoria==='tema') irTema(tema);
+    else if(modo==='teoria' && origenTeoria==='sesion') irSesion();
+    else if(modo==='teoria' && origenTeoria==='inicio') inicio();
     else if(modo==='teoria') cambiarPestana('ejercicio');
     else if(historial) revisarHechos();
     else if(ejercicioInicial && modo==='ejercicio') cerrar();
@@ -629,6 +650,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
   }
   function cambiarPestana(tipo){
     if(tipo===modo || pestanas.hidden)return;
+    origenTeoria='';
     const visor=$('.papel');
     // Conservar solo la página visible de la otra pestaña, sin volver a pedir el PDF.
     const destino=posiciones[tipo];
@@ -643,7 +665,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
     cambiarPestana(e.key==='Home'?'ejercicio':e.key==='End'?'teoria':modo==='teoria'?'ejercicio':'teoria');
   };
   function mostrar(tipo,p,anterior){
-    const continuar=tipo==='teoria' && modo==='teoria' && pagina>=lecturas[lectura].start && pagina<=lecturas[lectura].end;
+    const continuar=tipo==='teoria' && vista==='visor' && modo==='teoria' && pagina>=lecturas[lectura].start && pagina<=lecturas[lectura].end;
     const desplazamiento=continuar?$('.papel').scrollLeft:0;
     modo=tipo;pagina=p;vista='visor';
     const ej=modo==='ejercicio',plan=modo==='plan',x=seleccionado;
@@ -691,6 +713,7 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       ${ej?`<div class="pista" role="status">${p===x.p?'Pulsa + para ampliar el ejercicio resaltado.':'Consultando otra página del material.'}</div>`:''}`;
     if(ej) actualizarPie();
     else if(teoria){
+      if(!libro.archivos) acciones(boton(enSesion?'sesion':'inicio',enSesion?'Ver sesión':'Ver temas')+boton('leer','Abrir libro'));
       const selector=$('#ri-lectura');
       if(selector)selector.onchange=()=>{
         lectura=+selector.value;
@@ -817,7 +840,8 @@ export function abrirRevision({nombre,directo,pedir,vigente,marcas,marcar,salir,
       case 'archivos':biblioteca(vista==='visor'?moduloMaterial:-1);break;
       case 'evaluacion':evaluacion();break;
       case 'seguir':abrir(enSesion?pendienteSesion():foco());break;
-      case 'leer':mostrar('tema',tema.start);break;
+      case 'teoria':abrir(referenciaTeoria(),true);break;
+      case 'leer':mostrar('tema',vista==='visor'?pagina:tema.start);break;
       case 'libro':mostrar('libro',libro.inicio);break;
       case 'plan':mostrar('plan',1);break;
       case 'descargar':descargar(b);break;

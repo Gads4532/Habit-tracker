@@ -13,7 +13,7 @@ TIPOS = {
     'Ordenar la mesa': 'Tarea',
     'Regar la planta': 'Tarea recurrente',
     'Preparar presupuesto': 'Tarea · Trabajo',
-    'Estudio para Geometría': 'Estudio',
+    'Geometría': 'Estudio',
     'Visita al museo': 'Actividad',
 }
 
@@ -75,7 +75,7 @@ def colores(lista):
         resultados[nombre] = datos
     # La tarea y la actividad de estudio comparten área con la sesión, con matices propios.
     assert resultados['Preparar presupuesto'][0] == 'trabajo'
-    for nombre in [*estudio, 'Estudio para Geometría']:
+    for nombre in [*estudio, 'Geometría']:
         assert resultados[nombre][0] == 'estudio'
     for indice in (1, 2, 3):
         assert len({resultados[n][indice] for n in TIPOS}) == len(TIPOS), resultados

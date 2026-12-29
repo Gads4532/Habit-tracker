@@ -84,11 +84,11 @@ def probar(browser, ancho, sin_hora=False):
             tocar(grupo)
             expect(filas.filter(has_text='Segundo paso')).to_contain_text('2. Segundo paso')
         for nombre in ['Primer paso', 'Segundo paso', 'Tercer paso', 'Preparar la mochila',
-                       'Recoger el pedido', 'Lectura de madrugada', 'Encargo con fecha', 'Estudio para Estadística']:
+                       'Recoger el pedido', 'Lectura de madrugada', 'Encargo con fecha', 'Estadística']:
             expect(filas.filter(has_text=nombre)).to_have_count(1)
         expect(filas.filter(has_text='Tercer paso')).to_contain_text('Hecha')
         expect(filas.filter(has_text='Lectura de madrugada')).to_contain_text('3:10 AM–3:30 AM')
-        expect(filas.filter(has_text='Estudio para Estadística')).to_contain_text('6:00 PM–6:50 PM')
+        expect(filas.filter(has_text='Estadística')).to_contain_text('6:00 PM–6:50 PM')
         expect(filas.filter(has_text='Recoger el pedido')).to_contain_text('Sin hora')
         # Tocar ▶ inicia esa actividad. El texto sigue llevando al bloque.
         def reloj(nombre):
@@ -112,7 +112,7 @@ def probar(browser, ancho, sin_hora=False):
             expect(p.locator('#sheet-body')).to_be_hidden()
 
         for nombre, ref in [('Segundo paso', 'h1'), ('Encargo con fecha', 'extra'),
-                            ('Estudio para Estadística', None), ('Recoger el pedido', None),
+                            ('Estadística', None), ('Recoger el pedido', None),
                             ('Repasar apuntes', 'obj1')]:
             boton = reloj(nombre)
             id = boton.get_attribute('data-ag-play')
@@ -219,7 +219,7 @@ def probar(browser, ancho, sin_hora=False):
     tocar(p.locator('#ag-detalles'))
     expect(p.locator('.ag-ver-filtros')).to_be_hidden()
     p.reload()
-    expect(filas.filter(has_text='Estudio para Estadística')).to_have_count(1)
+    expect(filas.filter(has_text='Estadística')).to_have_count(1)
     p.goto(APP + 'caldia')
     filas = comprobar()
     tocar(p.locator('[data-cd-f="habito"]'))

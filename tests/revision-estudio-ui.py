@@ -23,7 +23,7 @@ INDICE = {
 
 def probar(browser, ancho):
     errores = []
-    p = browser.new_page(viewport={'width': ancho, 'height': 820}, has_touch=True, is_mobile=True,
+    p = browser.new_page(viewport={'width': ancho, 'height': 820}, has_touch=ancho<600, is_mobile=ancho<600,
                          timezone_id='America/Caracas', service_workers='block')
     p.set_default_timeout(20000)
     p.on('pageerror', lambda e: errores.append(str(e)))
@@ -83,8 +83,32 @@ def probar(browser, ancho):
         expect(lector.locator('[data-a=hecho]')).to_be_visible()
         assert lector.locator('dialog').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
+    def ver_teoria(vista, pendiente):
+        marcas = 'state.enfoque.revisionEstudio.demo.hechos'
+        antes = p.evaluate(marcas)
+        acceso = p.locator(f'#view-{vista} [data-ri-teoria=demo]')
+        expect(acceso).to_contain_text('Ver teoría')
+        assert acceso.evaluate("""el => el.offsetHeight >= 44 &&
+            el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1""")
+        acceso.click()
+        expect(lector.get_by_role('tab', name='Teoría')).to_have_attribute('aria-selected', 'true')
+        # La lectura de ambos ejercicios empieza en la página 12.
+        imagen = lector.locator('.hoja img')
+        expect(imagen).to_be_visible()
+        expect(imagen).to_have_js_property('naturalWidth', 312)
+        expect(lector.locator('[data-a=hecho]')).to_be_hidden()
+        ejercicio = lector.get_by_role('tab', name='Ejercicio', exact=True)
+        ejercicio.click()
+        expect(ejercicio).to_have_attribute('aria-selected', 'true')
+        pagina(pendiente)
+        expect(lector.locator('[data-a=hecho]')).to_have_attribute('aria-pressed', 'false')
+        lector.locator('[data-a=cerrar]').click()
+        expect(lector).to_have_count(0)
+        assert p.evaluate(marcas) == antes
+
     estudio = p.locator('#view-estudio [data-revisar=demo]')
     expect(estudio).to_contain_text('0 de 2')
+    ver_teoria('estudio', 12)
     estudio.click()
     continuar = lector.locator('[data-a=seguir]')
     expect(continuar).to_contain_text('Ej. 1')
@@ -146,6 +170,7 @@ def probar(browser, ancho):
     p.evaluate("document.querySelector('[data-view=agenda]').click()")
     agenda = p.locator('#view-agenda [data-revisar=demo]')
     expect(agenda).to_contain_text('1 de 2')
+    ver_teoria('agenda', 13)
     assert p.evaluate("""id => {
         const marcas = state.enfoque.revisionEstudio.demo.hechos;
         const real = est.real(id);
@@ -164,11 +189,11 @@ def probar(browser, ancho):
     lector.locator('[data-a=cerrar]').click()
     expect(lector).to_have_count(0)
     assert not errores, errores
-    print(ancho, 'Lectura, marca, recarga y continuación desde Agenda verificadas', flush=True)
+    print(ancho, 'Teoría, ejercicio pendiente, marca, recarga y continuación desde Agenda verificados', flush=True)
     p.close()
 
 
 if __name__ == '__main__':
     with sync_playwright() as pw, pw.chromium.launch(executable_path=which('chromium')) as browser:
-        for ancho in [320, 390]:
+        for ancho in [320, 390, 1280]:
             probar(browser, ancho)

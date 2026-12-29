@@ -14,7 +14,8 @@ La pantalla de entrada debe responder **qué hago ahora**. Para planificar el re
 | Encontrar un ejercicio | Si tienes materiales, escribe una palabra del enunciado en la lupa. **Buscar en mis ejercicios** lleva la consulta a Estudio. |
 | Completar una guía | En **Ejercicios**, abre la sección desde Estudio o Agenda. En **Todos** o **Pendientes**, pulsa **Marcar todos como hechos**. Usa **Deshacer** en esa sección mientras el lector siga abierto. Después puedes corregir cada intento en el historial. |
 | Consultar una rutina | Pulsa el nombre de la rutina para ver sus pasos numerados. En **Una a una** verás el paso que toca. |
-| Revisar estudios acumulados | Pulsa la materia para consultar el tema, la duración y el avance de esa sesión. |
+| Consultar el tema de una sesión | En Estudio o Agenda, pulsa la materia para abrir la ficha. Las listas muestran la materia, el horario y el avance. |
+| Leer la teoría de Cálculo | Pulsa **Ver teoría** junto a la materia o dentro de la sección que quieras repasar. Alterna entre **Teoría** y **Ejercicio** sin perder la página ni marcar el ejercicio. |
 | Ver la constancia | Abre **Consistencia** en Prioridades o Agenda. Revisa lo registrado antes de añadir otro dato. |
 | Adaptar la interfaz | Busca **Nivel de detalle**. Elige **Sencilla** o **Completa** en Ajustes. Se guarda en este dispositivo por perfil. |
 
@@ -112,6 +113,7 @@ Con Python, Playwright, Chromium, Git y Node disponibles, en la raíz del proyec
 
 ```sh
 python3 tests/simplicidad-ui.py
+python3 tests/solo-materia-ui.py
 python3 tests/revision-lote-ui.py
 python3 tests/agenda-una-ui.py
 python3 tests/agenda-rutina-una-ui.py
