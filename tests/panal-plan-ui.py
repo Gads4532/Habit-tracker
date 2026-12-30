@@ -92,6 +92,45 @@ def probar(browser, ancho):
         }''')
         for lista in (hexagonos, filas):
             assert lista.evaluate_all('els => els.every(e => e.getClientRects().length)')
+        # Medir el texto de cada línea, incluso cuando el icono o el porcentaje
+        # ocupan más espacio que el elemento del lado opuesto.
+        desplazados, distribucion = panel.locator('.pr-bloque').evaluate_all("""grupos => {
+          const errores = [], distribucion = [];
+          const centro = r => (r.left + r.right) / 2;
+          function titulo(el, contenedor) {
+            const rango = document.createRange();
+            rango.selectNodeContents(el);
+            const lineas = [...rango.getClientRects()].filter(r => r.width > 0);
+            const x = centro(contenedor.getBoundingClientRect());
+            if (!lineas.length || lineas.some(r => Math.abs(centro(r) - x) > 2))
+              errores.push([el.textContent, x, lineas.map(centro)]);
+          }
+          for (const grupo of grupos) {
+            const botones = [...grupo.querySelectorAll('[data-pr-fila-area]')];
+            if (!botones.length) continue;
+            titulo(grupo.querySelector('summary'), grupo);
+            const filas = new Map();
+            for (const boton of botones) {
+              titulo(boton.querySelector('span'), boton);
+              const rect = boton.getBoundingClientRect();
+              if (!filas.has(rect.top)) filas.set(rect.top, []);
+              filas.get(rect.top).push(rect);
+            }
+            const x = centro(grupo.getBoundingClientRect());
+            distribucion.push([...filas.values()].map(fila => fila.length));
+            for (const fila of filas.values()) {
+              const medio = (fila[0].left + fila.at(-1).right) / 2;
+              if (Math.abs(medio - x) > 2)
+                errores.push(['Fila de ' + fila.length + ' áreas', x, medio]);
+            }
+          }
+          return [errores, distribucion];
+        }""")
+        assert not desplazados, (ancho, desplazados)
+        if ancho == 1280:
+            assert distribucion == [[2, 2], [2, 2], [2, 2], [3]], distribucion
+        else:
+            assert all(n == 1 for grupo in distribucion for n in grupo), distribucion
         sin_desborde(panel)
 
     def abrir(boton, reservar=False):
@@ -155,6 +194,11 @@ def probar(browser, ancho):
         expect(practica).to_be_hidden()
 
     comprobar_areas()
+    titulo = panel.locator('.pr-bloque summary').first
+    titulo.press('Enter')
+    expect(filas.first).to_be_hidden()
+    titulo.press('Enter')
+    expect(filas.first).to_be_visible()
     panel.locator('.pr-todas').click()
     expect(page.locator('#pr-mis-metas article')).to_have_count(45)
     page.locator('[data-pr-otros]').click()
