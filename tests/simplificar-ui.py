@@ -38,7 +38,11 @@ def probar(browser, ancho):
         save();
     }""")
     p.reload()
-    expect(p.locator('#pr-nueva')).to_be_in_viewport(ratio=1)
+    actividades = p.locator('#pr-agenda .pd-panel > [data-pd-fila]')
+    expect(actividades.locator('.pd-titulo')).to_have_text(['Leer informes', 'Preparar la clase'])
+    expect(actividades.last).to_be_in_viewport(ratio=1)
+    expect(p.locator('#pr-nueva')).to_be_visible()
+    assert p.locator('#pr-nueva').bounding_box()['y'] > actividades.last.bounding_box()['y']
     assert p.locator('#pr-nueva').bounding_box()['y'] < p.locator('[data-edit]').bounding_box()['y']
     controles = [plan.locator(i) for i in ['#ag-abrir-hoy', '#as-manana', '#as-calendario']]
     expect(plan.locator('.ag-pendiente')).to_be_hidden()
