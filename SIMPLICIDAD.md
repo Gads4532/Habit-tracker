@@ -6,7 +6,7 @@ La pantalla de entrada debe responder **qué hago ahora**. Para planificar el re
 
 | Quiero… | Camino corto |
 |---|---|
-| Ver qué toca | En Prioridades, mira **Agenda de hoy**. Pulsa **Ver día** para abrirla. |
+| Ver qué toca | Prioridades empieza con **Agenda de hoy**. Los pendientes aparecen por hora, con los que no tienen hora al final. Pulsa **Ver día** para abrir la agenda completa. |
 | Ver las horas | En Agenda, pulsa **Calendario**. Vuelve con **Lista**. **Una a una** sirve para trabajar con una sola actividad visible. |
 | Crear algo | Pulsa **+**, ponle nombre y pulsa **Añadir** o Intro. En el calendario de hoy, toca un espacio libre para proponer esa hora. |
 | Mover una actividad | Toca su nombre, ajusta la hora o la fecha y guarda. **+1 día** aparece cuando el bloque admite traslado. También puedes buscar un hueco. |

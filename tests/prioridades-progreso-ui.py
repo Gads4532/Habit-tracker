@@ -29,11 +29,13 @@ def probar(b,ancho):
       save();
     }""")
     p.reload()
-    # Las actividades y las áreas quedan antes del gráfico de avance.
+    # Incluso con metas activas, la agenda queda por encima de ambos paneles.
     expect(q('#pr-agenda [data-pr-hoy]')).to_be_in_viewport(ratio=1)
-    expect(q('[data-pr-agrupadas]')).to_be_in_viewport()
+    expect(q('[data-pr-agrupadas]')).to_be_visible()
     expect(q('.pr-global strong')).to_be_visible()
-    assert q('#pr-agenda').bounding_box()['y'] < q('.pr-global strong').bounding_box()['y']
+    agenda=q('#pr-agenda').bounding_box()
+    for selector in ('#pr-progreso','#ag-plan','#pr-diarias'):
+        assert q(selector).bounding_box()['y']>=agenda['y']+agenda['height']-1, selector
     q('[data-pr-individuales]').click()
     expect(q('.pr-objetivo')).to_contain_text('Aprender idiomas')
     expect(q('.pr-objetivo .pr-dato')).to_contain_text('80%')
@@ -45,11 +47,11 @@ def probar(b,ancho):
         etiqueta=q(f'.pr-widget[data-clave="smart:m{i}"] .pr-area')
         expect(etiqueta).to_be_visible()
         expect(etiqueta).to_contain_text(area)
-    expect(q('.pr-objetivo .pr-dato b')).to_be_in_viewport()
-    expect(q('.pr-resumen [data-pr-hoy]')).to_be_visible()
+    expect(q('.pr-objetivo .pr-dato b')).to_be_visible()
+    expect(q('#pr-agenda [data-pr-hoy]')).to_be_visible()
     expect(q('.pr-resumen [data-pr-revision]')).to_be_visible()
     expect(q('#pr-progreso [data-pr-ampliar], #pr-progreso [data-pr-resumir]')).to_have_count(0)
-    expect(q('#pr-progreso .pr-tit')).to_be_in_viewport(ratio=1)
+    expect(q('#pr-progreso .pr-tit')).to_be_visible()
     expect(q('.pr-todas')).to_contain_text('Buscar')
     expect(q('.pr-otras [data-pr-ficha]')).to_have_count(3)
     expect(q('.pr-dato b')).to_have_text(['80%','60%','40%','0%'])
@@ -109,7 +111,7 @@ def probar(b,ancho):
     expect(q('.pr-plazo')).to_contain_text('Fase 1 (3 meses)')
     if ancho>940:
         assert q('#pr-diarias').bounding_box()['x']>q('#pr-progreso').bounding_box()['x']
-    assert p.evaluate("['#pr-progreso','#pr-diarias','#ag-plan','.pr-directos'].every(s=>{const b=document.querySelector(s);return b.scrollWidth<=b.clientWidth+1})")
+    assert p.evaluate("['#pr-agenda','#pr-progreso','#pr-diarias','#ag-plan','.pr-directos'].every(s=>{const b=document.querySelector(s);return b.scrollWidth<=b.clientWidth+1})")
     q('.pr-todas').click()
     expect(q('#pr-mis-metas article')).to_have_count(4)
     assert q('.pr-hoja').evaluate("e=>e.scrollWidth<=e.clientWidth+1")

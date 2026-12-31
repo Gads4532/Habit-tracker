@@ -70,6 +70,9 @@ def probar(browser, ancho):
         expect(panel).to_have_attribute("data-cs-agenda-dia", "2026-12-" + str(dia))
         expect(panel.locator(".ag-cs-fila:visible")).to_have_count(n)
         expect(panel).not_to_contain_text("Archivada")
+        horario = q(".ag-lista" if dia == 30 else ".agd-rows").last
+        caja = horario.bounding_box()
+        assert caja and panel.bounding_box()['y'] >= caja['y'] + caja['height'] - 1, dia
         assert panel.evaluate("""el => el.scrollWidth <= el.clientWidth + 1 &&
           [...el.querySelectorAll('button')].every(b => b.getBoundingClientRect().height >= 44)""")
 

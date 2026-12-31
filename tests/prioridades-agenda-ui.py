@@ -9,6 +9,18 @@ HTML = (Path(__file__).resolve().parents[1] / 'index.html').read_bytes()
 APP = 'https://app.test/?v=prioridades'
 
 
+def comprobar_agenda_primero(p):
+    agenda = p.locator('#pr-agenda')
+    expect(agenda).to_have_count(1)
+    expect(agenda.locator('#pd-ag-t')).to_be_in_viewport(ratio=1)
+    caja = agenda.bounding_box()
+    # Medir el orden visual en ambas columnas, independientemente del orden del DOM.
+    for selector in ('#pr-progreso', '#ag-plan', '#pr-diarias', '.pr-directos'):
+        abajo = p.locator(selector)
+        expect(abajo).to_be_visible()
+        assert abajo.bounding_box()['y'] >= caja['y'] + caja['height'] - 1, selector
+
+
 def comprobar_rutina_y_estudio(p):
     js, q = p.evaluate, p.locator
     js("""()=>{
@@ -91,7 +103,26 @@ def probar(browser, ancho):
     p.goto(APP, timeout=30000)
     js, q = p.evaluate, p.locator
     assert not errores, errores
-    expect(q('#pr-agenda')).to_be_visible()
+    comprobar_agenda_primero(p)
+    # Ni el orden de guardado ni el destacado deben desplazar una cita.
+    js("""()=>{
+        state.enfoque.agendaHoy={fecha:today(),organizado:Date.now(),ocultos:['sueno:bajar'],items:[
+          {id:'x',t:'Lectura',tipo:'libre',h:'16:00',min:20},
+          {id:'a',t:'Llamar a casa',tipo:'libre',h:'',min:10},
+          {id:'o',t:'Estadística básica',tipo:'libre',h:'13:10',min:45},
+          {id:'y',t:'Revisar el informe',tipo:'libre',h:'09:15',min:10},
+          {id:'b',t:'Cálculo II',tipo:'libre',h:'14:30',min:40},
+          {id:'z',t:'Actividad completada',tipo:'libre',h:'12:00',min:45,hecho:true}]};
+        prPintarAgenda();
+    }""")
+    comprobar_agenda_primero(p)
+    expect(q('#pr-agenda .pd-panel > [data-pd-fila] .pd-titulo')).to_have_text([
+        'Revisar el informe', 'Estadística básica', 'Cálculo II', 'Lectura', 'Llamar a casa'])
+    expect(q('#pr-agenda [data-pr-hoy] .pd-fin')).to_have_text('Ahora')
+    q('#buscar-opciones').click()
+    q('#buscar-opciones-campo').fill('Revisar el informe')
+    expect(q('#buscar-opciones-lista button').filter(has_text='Revisar el informe')).to_have_count(1)
+    p.keyboard.press('Escape')
     js("""()=>{
         localStorage.setItem('accesos-prioritarios',JSON.stringify(['agenda','journal','hoy','estudio']));
         const e=state.enfoque;
@@ -108,6 +139,7 @@ def probar(browser, ancho):
     }""")
     assert not errores, errores
     assert js("()=>{const copia=JSON.stringify(state);prPintarAgenda();return JSON.stringify(state)===copia}")
+    comprobar_agenda_primero(p)
     resumen = q('#pr-consistencia summary')
     agua = q('[data-pd-meta=agua]')
     expect(q('#pr-agenda [data-pr-hoy]')).to_be_in_viewport(ratio=1)
@@ -164,6 +196,7 @@ def probar(browser, ancho):
     q('#cd-ok').click()
     expect(resumen).to_contain_text('1 de 2')
     q('[data-pd-dia]').click()
+    expect(q('#pr-agenda')).to_be_hidden()
     acceso = q('.ag-ver-metas')
     expect(acceso).to_have_attribute('aria-expanded', 'false')
     expect(acceso).to_contain_text('1/2')
@@ -176,6 +209,7 @@ def probar(browser, ancho):
     q('#ag-cs-hoy [data-cs-todas]').click()
     expect(q('#view-consistencia [data-cs-card=clase]')).to_contain_text('Se retoma el 11 de enero')
     p.reload()
+    comprobar_agenda_primero(p)
     expect(resumen).to_contain_text('1 de 2')
     expect(agua).to_be_hidden()
     resumen.click()
