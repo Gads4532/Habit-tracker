@@ -49,6 +49,14 @@
   html, body { height:100%; min-height:0; overflow:hidden; }
   #marco-app { height:100%; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
   #noche-aviso { flex:none; }
+  #est-aviso { flex:none; max-height:26dvh; overflow:auto; background:color-mix(in srgb,var(--green) 8%,var(--bg)); border-bottom:1px solid var(--line); }
+  #est-aviso[hidden] {display:none}
+  #est-aviso button {display:block; text-align:left; color:var(--text); background:transparent; border:0; border-radius:0;
+    max-width:980px; min-height:44px; margin:auto; width:100%; padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));
+    white-space:normal; overflow-wrap:anywhere; font:inherit; line-height:1.35}
+  #est-aviso b {display:block; color:var(--green); font-size:.94rem}
+  #est-aviso span {display:block; font-size:.86rem; line-height:1.35}
+  #est-aviso button:focus-visible {outline:2px solid var(--green);outline-offset:-3px}
   #seg-entrada{flex:none;padding:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 9px max(14px,env(safe-area-inset-left));
     background:color-mix(in srgb,var(--green) 8%,var(--bg));border-bottom:1px solid color-mix(in srgb,var(--green) 24%,var(--bg))}
   /* Un solo aviso, sin desplazar el horario fuera de la pantalla. */
@@ -1710,6 +1718,9 @@ main:has(#view-prioridades:not([hidden])) #pr-columna{display:block;scroll-margi
   <button type="button" id="av-cerrar" aria-label="Cerrar aviso">×</button>
 </aside>
 <aside id="seg-entrada" aria-label="Actividad en curso" hidden></aside>
+<aside id="est-aviso" aria-label="Estudio antes del ocio" hidden>
+  <button type="button" aria-haspopup="dialog"><b></b><span>Si seguimos el protocolo, podemos salir bien y seguir con el grupo. Si no nos preparamos, corremos el riesgo de reprobar y atrasarnos.</span></button>
+</aside>
 <div id="pantalla-app"><div id="contenido-app">
 <main>
   <section class="upd" id="op-android-upd" hidden aria-labelledby="op-android-titulo">
@@ -2215,7 +2226,7 @@ if (authPersistida) {
   }
 }
 let KEY = claveCuenta('habit-tracker-v1'), PREV_KEY = claveCuenta('habit-tracker-prev');
-const APP_VERSION = '2.76.4';
+const APP_VERSION = '2.77.0';
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6], DAY_L = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const EST_BLOQUES_MIN = [25, 40, 50, 90];   // Disponible al normalizar las rutas al cargar el estado.
 const $ = s => document.querySelector(s);
@@ -2952,6 +2963,50 @@ function acumIds(H) {
     filas.forEach((it,i)=>{ if (acumTipo(it) && !it.id) it.id='prev:'+d+':'+i; });
 }
 
+// Las preferencias son de la cuenta. Cada bloque conserva el primer inicio real y
+// el primer vencimiento. Solo un cierre o su deshacer explícito (fin:0) cambian el fin.
+function reFusion(...fuentes) {
+  const sello=v=>Number.isSafeInteger(v) && v>0 && v<=8640000000000000;
+  const registros=new Map();
+  let cfg;
+  for (const f of fuentes) {
+    if (!f || !hbFechaValida(f.desde) || typeof f.activa!=='boolean' || !sello(f.mod)) continue;
+    if (!cfg || f.mod>cfg.mod || (f.mod===cfg.mod && (f.activa!==cfg.activa ? !f.activa : f.desde>cfg.desde)))
+      cfg={desde:f.desde,activa:f.activa,mod:f.mod};
+    for (const [id,x] of Object.entries(f.registros || {})) {
+      if (!id || id.length>400 || Object.hasOwn(Object.prototype,id) || !sello(x?.mod)) continue;
+      const previo=registros.get(id);
+      const r={mod:x.mod};
+      if (sello(x.inicio)) {
+        r.inicio=x.inicio;
+        r.modo=x.modo==='Lock In'?'Lock In':'Estudio';
+      }
+      if (sello(x.limite)) r.limite=x.limite;
+      if (sello(x.tardio)) r.tardio=x.tardio;
+      if (sello(x.fin) || x.fin===0) r.fin=x.fin;
+      if (previo) {
+        if (previo.inicio && (!r.inicio || previo.inicio<r.inicio ||
+            (previo.inicio===r.inicio && previo.modo==='Lock In'))) {
+          r.inicio=previo.inicio; r.modo=previo.modo;
+        }
+        if (previo.tardio && (!r.tardio || previo.tardio<r.tardio)) r.tardio=previo.tardio;
+        if (previo.fin!==undefined && (r.fin===undefined || previo.mod>r.mod ||
+            (previo.mod===r.mod && previo.fin<r.fin))) r.fin=previo.fin;
+        if (previo.mod>r.mod || (previo.mod===r.mod && (previo.limite||0)<(r.limite||0))) {
+          if (previo.limite) r.limite=previo.limite; else delete r.limite;
+        }
+        r.mod=Math.max(previo.mod,r.mod);
+      }
+      // Un móvil sin conexión pudo observar el plazo sin conocer un cierre a tiempo.
+      if (r.fin && r.fin<r.tardio) delete r.tardio;
+      if (r.fin && r.fin<r.inicio) { delete r.inicio; delete r.modo; }
+      if (r.tardio) r.limite=r.tardio;
+      registros.set(id,r);
+    }
+  }
+  return cfg && {...cfg,registros:Object.fromEntries(registros)};
+}
+
 // Seguimiento de Agenda. Respuestas, observaciones del horario y preferencias se combinan por separado.
 // Una observación nunca crea una respuesta ni una marca de cumplimiento.
 function segUnir(...fuentes) {
@@ -2985,6 +3040,10 @@ function normEnfoque(e) {
       !Number.isSafeInteger(energia.en) || energia.en<=0 || !Number.isSafeInteger(energia.mod) ||
       !hbFechaValida(energia.dia)) delete e.energiaActual;
   if (e.seguimiento) e.seguimiento = segUnir(e.seguimiento);
+  if (e.reglasEstudio) {
+    const reglas=reFusion(e.reglasEstudio);
+    if (reglas) e.reglasEstudio=reglas; else delete e.reglasEstudio;
+  }
   if (e.revisionEstudio) e.revisionEstudio = riFusion(e.revisionEstudio);
   const d = new Date(), hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   if (!Array.isArray(e.apps)) e.apps = [['ig', 'Instagram', 'https://www.instagram.com/'], ['tt', 'TikTok', 'https://www.tiktok.com/'], ['yt', 'YouTube', 'https://m.youtube.com/'], ['x', 'X', 'https://x.com/'], ['fb', 'Facebook', 'https://www.facebook.com/']].map(([id, nombre, url]) => ({ id, nombre, url }));
@@ -4073,6 +4132,7 @@ function mergeStates(a, b) {
     ...(eN.recuperaciones || eO.recuperaciones ? {recuperaciones:acumFusion(eN.recuperaciones,eO.recuperaciones)} : {}),
     ...(eN.energiaActual || eO.energiaActual ? {energiaActual:(eO.energiaActual?.mod||0)>(eN.energiaActual?.mod||0) ? eO.energiaActual:eN.energiaActual} : {}),
     ...(eN.seguimiento || eO.seguimiento ? { seguimiento: segUnir(eN.seguimiento,eO.seguimiento) } : {}),
+    ...(eN.reglasEstudio || eO.reglasEstudio ? {reglasEstudio:reFusion(eN.reglasEstudio,eO.reglasEstudio)} : {}),
     ...(eN.revisionEstudio || eO.revisionEstudio ? { revisionEstudio: riFusion(eN.revisionEstudio, eO.revisionEstudio) } : {}),
     ...(eN.avisosEstudio || eO.avisosEstudio ? { avisosEstudio: avisosEstudioFusion(eN.avisosEstudio, eO.avisosEstudio) } : {}),
     ...(eN.rachaCierre || eO.rachaCierre ? { rachaCierre: raCierreFusion(eN.rachaCierre, eO.rachaCierre) } : {}),   // 2.26.0 (RA) · los días cerrados
@@ -8540,7 +8600,7 @@ function pintarPrioridades(editar, mensaje = '') {
     (panel.querySelector(destino) || panel.querySelector(`[data-quitar="${subir || bajar}"]`))?.focus();
   };
 }
-function renderAll() { window.agRefrescarSelectorTareas?.(); if (view === 'prioridades') pintarPrioridades(); try { window.estFechasSync?.(); window.medallasRevisar?.(); } catch {} render(); if (view === 'inicio') window.renderInicio?.(); if (view === 'quehacer') window.renderQueHacer?.(); if (view === 'identidad') window.renderIdentidad?.(); if (view === 'proposito') window.renderProposito?.(); if (view === 'metas') window.renderMetas?.(); if (view === 'espiritu') window.renderEspiritu?.(); if (view === 'enfoque') window.renderEnfoque?.(); if (view === 'ia') window.renderIA?.(); if (agEnVista()) window.renderAgendaTab?.(); if (view === 'bloques') window.renderBloques?.(); if (view === 'estudio') window.renderEstudio?.(); if (view === 'journal') window.renderJournal?.(); if (view === 'aprendizaje') window.renderAprendizaje?.(); if (view === 'emociones') window.renderEmociones?.(); if (view === 'libro') window.renderLibro?.(); if (view === 'pizarra') window.renderPizarras?.(); if (view === 'bienestar') window.renderBienestar?.(); if (view === 'cal') renderCal(); if (view === 'tareas') renderTareas(); if (view === 'analisis') renderAnalisis(); window.PT?.refrescar(); }
+function renderAll() { window.refrescarReglasEstudio?.(); window.agRefrescarSelectorTareas?.(); if (view === 'prioridades') pintarPrioridades(); try { window.estFechasSync?.(); window.medallasRevisar?.(); } catch {} render(); if (view === 'inicio') window.renderInicio?.(); if (view === 'quehacer') window.renderQueHacer?.(); if (view === 'identidad') window.renderIdentidad?.(); if (view === 'proposito') window.renderProposito?.(); if (view === 'metas') window.renderMetas?.(); if (view === 'espiritu') window.renderEspiritu?.(); if (view === 'enfoque') window.renderEnfoque?.(); if (view === 'ia') window.renderIA?.(); if (agEnVista()) window.renderAgendaTab?.(); if (view === 'bloques') window.renderBloques?.(); if (view === 'estudio') window.renderEstudio?.(); if (view === 'journal') window.renderJournal?.(); if (view === 'aprendizaje') window.renderAprendizaje?.(); if (view === 'emociones') window.renderEmociones?.(); if (view === 'libro') window.renderLibro?.(); if (view === 'pizarra') window.renderPizarras?.(); if (view === 'bienestar') window.renderBienestar?.(); if (view === 'cal') renderCal(); if (view === 'tareas') renderTareas(); if (view === 'analisis') renderAnalisis(); window.PT?.refrescar(); }
 
 // ---------- Tareas: listas ilimitadas, una tarea por línea, completadas aparte.
 let tareasShowDone = false, justDoneTask = null, newTaskId = null, undoneTask = null, cleanJust = false;
@@ -12230,6 +12290,7 @@ function descansoForm() {
   $('#ds-go').onclick = () => { closeSheet(); startFocus(tipo, min, '', 0, 'descanso'); };
 }
 function startFocus(que, min, pro = '', animo = 0, tipo = 'enfoque') {
+  if (tipo!=='estudio' && reEsperarOcio(que)) return;
   avSilencio(min);   // 2.12 · los avisos callan mientras dura la sesión
   ES.sesion = { inicio: Date.now(), min, que, pro, animo, tipo, ints: 0, fuera: 0, impulsos: 0 };
   guardar(); showFocus(); buzz(15);
@@ -21032,6 +21093,7 @@ function agItemSheet(it0, abrir = false) {
   const cortaMv = abrir === 'hora' && !fijo && !ok && !agHojaSinHora(it);   // 2.21 (A) · lo hecho: la hora está en «Más»
   showSheet(`<p class="paso">${esc(agCategoriaTexto(it))}${it.h ? ` · ${fmtHora(it.h)}` : ''}${it.min ? ` · ${fmtMin(it.min)}` : ''}</p><h2>${esc(it.t)}</h2>
     ${it.tipo === 'habito' && hbRutDe(f) ? `<button type="button" class="outline" id="ai-rutina">Editar rutina y horario de este subhábito</button>` : ''}
+    ${it.tipo==='estudio'?reFila(it.ref,true):''}
     ${agHojaCortaHtml(it, ok, cortaMv)}
     ${(() => { const k = relKeyIt(it), r = relVal(k); return relChipsHtml('ai-rel', r.set ? r.v : 0, k); })()}
     <details class="ai-mas" id="ai-mas"${abrir && !cortaMv ? ' open' : ''}><summary>Más</summary><button type="button" class="link" id="ai-categoria">Cambiar categoría</button>
@@ -24824,6 +24886,7 @@ function agFocoHecho(it) {
 // Marcar (o desmarcar) por el camino de siempre (agMarcar) y ofrecer «Deshacer» en el aviso.
 function agMarcarAviso(it, hecho) {
   const antes = agHecho(it); if (hecho === undefined) hecho = !antes;
+  if (hecho && it.tipo==='estudio' && rePedirInicio(it.ref)) return;
   if (hecho && it.tipo==='estudio' && !window.exCuantoNo && !exBloque(it.ref)?.preparada &&
       (estCompensacionInfo(it.ref) || exBloque(it.ref)?.compensacion)) return exCompletar(it.ref,{marcar:exCompDeAg(it.ref,it.id)});
   if (hecho && it.tipo === 'estudio' && exRegistrarPreparada(it.ref)) return;
@@ -25915,6 +25978,7 @@ function segTick(forzar=false) {
   const k=today()+hhmm(new Date());
   if (!forzar && k===segMinuto) return;
   segMinuto=k;
+  reActualizar();
   if (ES.agendaHoy?.fecha!==today()) return;
   const panel=(view==='agenda'?agW:view==='caldia'?cdW:null)?.querySelector('[data-seg-panel]');
   const filas=segFilas();
@@ -26144,6 +26208,7 @@ function qhOpcional(a) {
 }
 function qhIdeas(pausa) {
   const L=pausa?[]:qhFuentes();
+  const pendientes=rePendientes().length;
   const ocio=[
     ['Escucha una canción',5,'Elige una que te guste y deja el teléfono boca abajo.'],
     ['Mira por la ventana',2,'Fíjate en tres cosas que normalmente pasas por alto.'],
@@ -26151,7 +26216,7 @@ function qhIdeas(pausa) {
     ['Lee por placer',15,'Abre el libro que tengas a mano y disfruta unas páginas.'],
     ['Da un paseo sin pantalla',20,'Elige un recorrido corto y deja el teléfono en el bolsillo.']
   ];
-  for (const [titulo,min,detalle] of ocio)
+  if (!pendientes) for (const [titulo,min,detalle] of ocio)
     L.push({id:'ocio:'+titulo,tipo:'ocio',titulo,min,detalle,energia:min>10?2:1,prioridad:min===5?13:10,
       accion:pausa?'Ver idea':'Empezar pausa',abrir:()=>qhPausa(titulo,min,detalle)});
   if (!pausa) {
@@ -26179,6 +26244,7 @@ function qhIdeas(pausa) {
     detalle:'¿Qué te gustaría recordar de hoy?',accion:'Abrir diario',abrir:()=>irA('journal')});
   if (!pausa && ppFicha(0).paso) L.push({id:'proposito',tipo:'mas',titulo:ppFicha(0).paso,min:0,energia:2,prioridad:20,
     detalle:'Un paso de tu propósito.',accion:'Ver propósito',abrir:()=>irA('proposito')});
+  if (pendientes) return L.filter(x=>x.tipo!=='ocio' && !reEsOcio(x.titulo));
   const premios=new Set([...L.map(x=>x.incentivo),'Escuchar una canción favorita','Disfrutar una bebida sin mirar el teléfono',
     'Tomar cinco minutos de sol o aire fresco','Leer unas páginas por puro gusto','Reservar un rato para tu pasatiempo'].filter(x=>typeof x==='string' && x.trim()));
   for (const titulo of premios)
@@ -26222,7 +26288,8 @@ function qhPintar() {
   const mas=visibles.filter(y=>y!==x), t=p.tipo;
   const ficha=y=>`<span class="qh-tipo">${qhIcono(y.tipo)} ${QH_TIPOS[y.tipo][0]}</span>${y.min?`<span>${y.min} min</span>`:''}${y.tipo!=='incentivos'?`<span>${y.breve?'Primer paso':'Esfuerzo '+y.energia+'/5'}</span>`:''}`;
   const alternativa=lista.some(y=>y.tipo===t || (t==='agenda' && y.enAgenda));
-  const sinIdea=alternativa?'Puedes probar con otra categoría o ajustar tu tiempo y energía.':'No quedan actividades disponibles para este momento.';
+  const espera=rePendientes().length>0;
+  const sinIdea=espera && (t==='ocio'||t==='incentivos')?'Completa el estudio de hoy y los acumulados para desbloquear el ocio. Puedes descansar entre bloques.':alternativa?'Puedes probar con otra categoría o ajustar tu tiempo y energía.':'No quedan actividades disponibles para este momento.';
   const boton=(dato,valor,nombre,activo,etiqueta='')=>`<button type="button" data-qh-${dato}="${esc(valor)}" aria-pressed="${activo}"${etiqueta?` aria-label="${esc(etiqueta)}"`:''}>${nombre}</button>`;
   const informe=propia?'Registrada a las '+new Date(ES.energiaActual.en).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'})+' · Hasta 2 h':'Sugerencia · Toca un número para registrarla';
   const html=`
@@ -26250,7 +26317,7 @@ function qhPintar() {
         <h2>${alternativa?'Nada encaja con estos filtros':'Sin opciones ahora en '+esc(QH_TIPOS[t]?.[0])}</h2>
         <p>${sinIdea}</p>`}
       </div>
-      ${x && x.tipo!=='incentivos'?`
+      ${x && x.tipo!=='incentivos' && !espera?`
         <button type="button" class="qh-premio" data-qh-tipo="incentivos">
           ${qhIcono('incentivos')}<span><small>Incentivo al terminar</small>${esc(premio)}</span><span aria-hidden="true">›</span>
         </button>`:''}
@@ -31131,6 +31198,7 @@ function spGuardar(r,b,d,h,reserva,objetivo,deshacer = false) {
 }
 function estGuardarTurno(r,b,d,h,m,meta,compensacion) {
   const origen=b.d, mod=Math.max(Date.now(),(+b.preparada?.mod||0)+1,(+b.compensacion?.mod||0)+1,(+r.cambiado||0)+1);
+  reAntesDeMover(r,b);
   segMovimiento({tipo:'estudio',ref:b.id,t:meta?.titulo || b.t || r.nombre,h:b.h,min:b.min},origen,d,h);
   Object.assign(b,{d,h,min:m,hFija:true});
   if (meta) b.preparada={...meta,mod};
@@ -31165,6 +31233,7 @@ function estGuardarTurno(r,b,d,h,m,meta,compensacion) {
     if (r.fechasH) r.fechasH=estFechasHash(r);
   }
   estSesC?.delete(r); estEjC?.delete(r);
+  reTrasMover(b);
   guardar(compensacion ? {exigirLocal:true} : undefined);
   const eb = estEnriquecer(r,b); estAvisar('bloque',eb,null); return eb;
 }
@@ -31243,6 +31312,254 @@ function estAcumulado(r,b,hoy,fuera) {
   return b.d < hoy && !r.hechos?.[b.id] && !estRepartido(r,b) && !fuera.has(b.id) &&
     !window.acumVacaciones?.(b.d) && !(ES.agQuitHist?.[b.d]?.['estudio:'+b.id] > 0);
 }
+
+// Reglas de estudio. Las horas acreditadas siguen siendo las de Estudio.
+// El aviso comparte el marco fijo de Agenda. Al tocarlo se abre la misma
+// ficha de la ruta, incluso si se llega desde otra pantalla de la app.
+function reEsOcio(titulo) {
+  const t=String(titulo||'').trim();
+  return /^(?:(?:tiempo de |rato de )?(?:ocio|entretenimiento|videojuegos?|gaming)|jugar$|jugar(?: al?| con| en)? (?:la |el )?(?:play(?:station)?|xbox|switch|fifa|videojuegos?|fortnite|minecraft|consola)|(?:ver |mirar )?(?:netflix|tiktok|reels)|(?:ver |mirar )(?:una |la )?(?:series?|películas?))\b/i.test(t);
+}
+function reEsperarOcio(titulo) {
+  if (!reEsOcio(titulo) || !rePendientes().length) return false;
+  reProtocolo();
+  return true;
+}
+function rePintarAviso() {
+  const panel=document.getElementById('est-aviso');
+  if (!panel) return;
+  const activa=!!state?.enfoque && !saliendoPerfil && reActiva();
+  const pendientes=activa ? rePendientes() : [];
+  const mostrar=activa && (pendientes.length || estRutas().some(r=>!r.terminada && r.fecha>=today() && r.plan?.some(b=>b.d>=today())));
+  panel.hidden=!mostrar;
+  if (!mostrar) return;
+  const n=pendientes.length, tarde=pendientes.filter(b=>reRegistro(b.id)?.tardio).length;
+  const etiqueta=n ? `Estudio primero · ${n} ${n===1?'pendiente':'pendientes'}${tarde?' · '+tarde+(tarde===1?' tardío':' tardíos'):''} ›` : 'Estudio al día · Ocio disponible ›';
+  const cab=panel.querySelector('b');
+  if(cab.textContent!==etiqueta) cab.textContent=etiqueta;
+}
+function reActualizar() {
+  if (!state?.enfoque || saliendoPerfil) { document.getElementById('est-aviso').hidden=true; return; }
+  reRevisar();
+  rePintarAviso();
+}
+function reProtocolo() {
+  if (!reActiva()) return;
+  reActualizar();
+  const lista=rePendientes(), ahora=today();
+  const anteriores=lista.filter(b=>b.d<ahora).length;
+  const filas=lista.map(b=>`<button type="button" class="outline wide" data-re-abrir="${esc(b.id)}">
+    ${esc(b.materia||b.rutaNombre)} · ${b.d<ahora?esc(euFL(b.d))+' · ':''}${b.h?esc(fmtHora(b.h)):'Sin hora'}${reRegistro(b.id)?.tardio?' · Tardío':''}${reRegistro(b.id)?.inicio?' · En curso':''}</button>`).join('');
+  showSheet(`<section data-sin-hecho><p class="paso">Protocolo de estudio</p>
+    <h2>${lista.length?'Primero el estudio':'Ocio disponible'}</h2>
+    <p>${esc(document.querySelector('#est-aviso span').textContent)}</p>
+    <p class="meta">${lista.length?`Hoy quedan ${lista.length-anteriores} y hay ${anteriores} acumulados. Juegos y entretenimiento esperan hasta que termines todos. Puedes descansar entre bloques.`:'No quedan bloques de hoy ni acumulados.'}</p>
+    <div class="actions stack">${filas}</div>
+    <p class="meta">Marca el inicio aquí o desde la Agenda de Lock In. Al terminar, registra tu avance y confirma el cierre. Si pasa una hora desde el fin previsto, queda como tardío aunque lo completes después.</p>
+    <button class="link" type="button" data-re-historial>Historial de sesiones</button></section>`);
+}
+function reResumenTexto(x) {
+  if (!x) return '';
+  const cuando=en=>(dayKey(new Date(en))===today()?'':dayKey(new Date(en))+' ')+fmtHora(hhmm(new Date(en)));
+  return [x.inicio?'Inicio · '+cuando(x.inicio):x.fin?'Sin inicio registrado':'',
+    x.fin?'Fin · '+cuando(x.fin):'', x.tardio?'Tardío desde '+cuando(x.tardio):''].filter(Boolean).join(' · ');
+}
+function reFila(id,detalle=false) {
+  const x=reRegistro(id), aplica=reAplica(id);
+  if (!aplica && !x) return '';
+  const texto=reResumenTexto(x);
+  const limite=aplica && !x?.tardio && reLimite(estBloque(id));
+  const aviso=detalle && aplica ? `<p class="meta">${esc(document.querySelector('#est-aviso span').textContent)}</p>`:'';
+  const meta=limite && detalle ? 'Tardío desde '+fmtHora(hhmm(new Date(limite)))+(dayKey(new Date(limite))!==today()?' · '+dayKey(new Date(limite)):''):'';
+  return `<div data-re-fila="${esc(id)}" data-sin-hecho>${aviso}
+    ${texto||meta?`<p class="meta${x?.tardio?' amber':''}">${esc([texto,meta].filter(Boolean).join(' · '))}</p>`:''}
+    ${aplica && !x?.inicio ? `<button type="button" class="primary" data-re-iniciar="${esc(id)}">Marcar inicio</button>`:''}
+  </div>`;
+}
+function rePedirInicio(id) {
+  if (!reAplica(id) || reRegistro(id)?.inicio) return false;
+  euBloqueSheet(id);
+  toast('Marca el inicio antes de registrar el cierre.');
+  return true;
+}
+function reArrancar(id) {
+  if (!reAplica(id) || reRegistro(id)?.inicio) return true;
+  if (!reIniciar(id)) { toast('No se guardó el inicio. Vuelve a intentarlo.'); return false; }
+  rePintarAviso();
+  segProgramarEntrada();
+  return true;
+}
+document.querySelector('#est-aviso button').onclick=()=>{
+  const pendientes=rePendientes();
+  if(pendientes.length===1) euBloqueSheet(pendientes[0].id);
+  else reProtocolo();
+};
+document.addEventListener('click',e=>{
+  const boton=e.composedPath().find(x=>x.matches?.('[data-re-iniciar],[data-re-abrir],[data-re-historial]'));
+  if (!boton || !boton.isConnected || saliendoPerfil || !reActiva()) return;
+  if (boton.hasAttribute('data-re-historial')) return euHistorial();
+  const id=boton.dataset.reIniciar || boton.dataset.reAbrir;
+  if (!reAplica(id)) return reProtocolo();
+  if (boton.dataset.reIniciar) {
+    if (!estJornadaPermitida(id) || !reArrancar(id)) return;
+    if (view==='agenda') renderAg();
+    if (view==='estudio') renderEstudio();
+  }
+  euBloqueSheet(id);
+});
+window.refrescarReglasEstudio=reActualizar;
+
+function reActiva() {
+  const c=ES.reglasEstudio;
+  return c?.activa===true && hbFechaValida(c.desde) && c.desde<=today();
+}
+function reRegistro(id) {
+  const R=ES.reglasEstudio?.registros;
+  return R && Object.hasOwn(R,id) ? R[id] : null;
+}
+function reElegible(r,b,hoy,fuera,cerrando=false) {
+  if (!r || r.archivada || r.terminada || !b || b.d>hoy ||
+      fuera.has(b.id) || (!cerrando && r.hechos?.[b.id])) return false;
+  // estMarcar también puede llamar una vez escrita la marca. Revisar la jornada
+  // tal como estaba antes de cerrarla, sin volver a abrirla en los datos.
+  if (b.d<hoy) {
+    const previa=cerrando && r.hechos?.[b.id] ? {...r,hechos:{}} : r;
+    if (!estAcumulado(previa,b,hoy,fuera)) return false;
+  }
+  const fila=filaDuracionDia('estudio',b.id,b.d);
+  if (fila?.mov || fila?.oc || agEnPausa({tipo:'estudio',ref:b.id},b.d)) return false;
+  const clave='estudio:'+b.id, A=ES.agendaHoy?.fecha===b.d ? ES.agendaHoy : null;
+  const P=!A?.organizado && (ES.agendaPlanes?.[b.d] || (ES.agendaPlan?.fecha===b.d && ES.agendaPlan));
+  return ![A,P].some(plan=>plan && (agQuitado(plan,clave) ||
+    plan.ocultos?.some(k=>k===b.id || k===clave || k===fila?.id)));
+}
+function reAplica(id) {
+  if (!reActiva()) return false;
+  const r=estRutaDeBloque(id);
+  return !!r && reElegible(r,r.plan.find(b=>b.id===id),today(),estSesFueraSet(r));
+}
+function reHorario(b) {
+  const fila=filaDuracionDia('estudio',b.id,b.d), anterior=b.d<today();
+  // Las fotos de jornadas anteriores conservan la hora y los minutos efectivos,
+  // aunque ya no lleven las banderas de edición manual.
+  const manual=!b.preparada && !b.compensacion;
+  const h=fila && (manual && fila.horaHoy || anterior) ? fila.h : b.h;
+  const min=fila && (manual && fila.minMan || anterior) ? fila.min : b.min;
+  return {h:estH(h),min:min || b.min};
+}
+function rePendientes() {
+  if (!reActiva()) return [];
+  const hoy=today(), lista=[];
+  for (const r of estRutas()) {
+    const fuera=estSesFueraSet(r);
+    for (const b of r.plan) if (reElegible(r,b,hoy,fuera))
+      lista.push({...estEnriquecer(r,b),...reHorario(b)});
+  }
+  return lista.sort(estSesCron);
+}
+function reLimite(b) {
+  // También cuentan los acumulados anteriores, sin penalizarlos retroactivamente.
+  if (b.d<ES.reglasEstudio.desde) return 0;
+  const {h,min}=reHorario(b);
+  return h ? new Date(b.d+'T'+h+':00').getTime()+(Number(min)+60)*60000 : 0;
+}
+// El retraso nace al vencer el margen, incluso si entonces la app estaba cerrada.
+// Una vez ocurrido conserva el plazo original aunque después cambie el horario.
+function reAnotar(b,en,datos={}) {
+  const previo=reRegistro(b.id), limite=previo?.tardio || reLimite(b);
+  const tarde=limite>0 && en>=limite;
+  if (!Object.keys(datos).length && (previo?.tardio || (!tarde && (!previo || (previo.limite || 0)===limite)))) return false;
+  const x={...previo,...datos,mod:Math.max(en,(previo?.mod || 0)+1)};
+  if (limite) x.limite=limite; else delete x.limite;
+  if (tarde) x.tardio=limite;
+  if (x.fin && x.fin<x.tardio) delete x.tardio;
+  if (x.fin && x.fin<x.inicio) { delete x.inicio; delete x.modo; }
+  (ES.reglasEstudio.registros ||= {})[b.id]=x;
+  return true;
+}
+function reAntesDeMover(r,b) {
+  if (reActiva() && reElegible(r,b,today(),estSesFueraSet(r))) reAnotar(b,Date.now());
+}
+function reTrasMover(b) {
+  const previo=reRegistro(b.id);
+  if (reActiva() && previo && !previo.fin && !previo.tardio) reAnotar(b,Date.now());
+}
+function reIniciar(id,modo='Estudio') {
+  if (!reAplica(id)) return false;
+  const previo=reRegistro(id);
+  if (previo?.inicio) return true;
+  const en=Date.now(), b=estBloque(id), dia=today();
+  // El lanzador y la pregunta «¿Estás haciendo …?» leen el mismo registro.
+  // Al iniciar a mano no se crea un segundo reloj ni se acredita progreso.
+  let R, k;
+  if (ES.agendaHoy?.fecha===dia) {
+    const it=ES.agendaHoy.items?.find(x=>x.tipo==='estudio' && x.ref===id && !x.mov && !x.oc);
+    if (it && segActivo(it)) {
+      const x=segBase(it,dia,reHorario(b).h);
+      R=segDatos().registros;
+      if (!Object.values(R).some(v=>v.estado==='curso' && !v.anulado && segId(v)===segId(x))) {
+        k=crypto.randomUUID();
+        R[k]={...x,estado:'curso',en,mod:en,desfase:new Date(en).getTimezoneOffset(),
+          nota:'Estoy en ello',pregunta:'¿Estás haciendo '+x.t+'?',motivo:'',paso:''};
+      }
+    }
+  }
+  reAnotar(b,en,{inicio:en,modo:modo==='Lock In'?'Lock In':'Estudio'});
+  try { guardar({exigirLocal:true}); } catch {
+    if (k) delete R[k];
+    if (previo) ES.reglasEstudio.registros[id]=previo;
+    else delete ES.reglasEstudio.registros[id];
+    return false;
+  }
+  return true;
+}
+function reRevisar() {
+  if (!reActiva() || !Array.isArray(ES.estudio?.rutas)) return false;
+  const en=Date.now(), hoy=today(), desde=ES.reglasEstudio.desde;
+  const inicioDia=new Date(desde+'T00:00:00').getTime(), inicios=new Map();
+  const vigente=t=>Number.isSafeInteger(t) && t>=inicioDia && t<=en;
+  // «Estoy en ello» puede venir de cualquier cliente. La nota, los minutos y
+  // la hora declarada del estudio no acreditan por sí solos un inicio o cierre.
+  for (const x of Object.values(ES.seguimiento?.registros || {})) {
+    if (x?.anulado || x?.estado!=='curso' || x.tipo!=='estudio' || !vigente(x.en) ||
+        !hbFechaValida(x.dia) || x.dia<desde || x.dia>hoy || !x.clave?.startsWith('estudio:')) continue;
+    const id=x.clave.slice(8);
+    if (!inicios.has(id) || x.en<inicios.get(id)) inicios.set(id,x.en);
+  }
+  let cambio=false;
+  for (const r of estRutas()) {
+    const fuera=estSesFueraSet(r);
+    for (const b of r.plan) {
+      const previo=reRegistro(b.id), hecho=r.hechos[b.id], inicio=inicios.get(b.id), datos={};
+      if (b.d<desde && !previo && !inicio && !vigente(hecho?.anotadoEn)) continue;
+      if (!reElegible(r,b,hoy,fuera,true)) continue;
+      const fin=previo?.fin || (vigente(hecho?.anotadoEn) ? hecho.anotadoEn : 0);
+      if (inicio && (!fin || inicio<=fin) && (!previo?.inicio || inicio<previo.inicio)) {
+        datos.inicio=inicio; datos.modo='Estudio';
+      }
+      if (hecho) {
+        // Sin inicio verificable, la ficha conserva solo el fin y muestra «Sin inicio».
+        if (!fin || (previo?.fin && !datos.inicio)) continue;
+        datos.fin=fin;
+      } else if (previo?.fin) {
+        if (!(r.deshechos?.[b.id]>=previo.fin)) continue;
+        datos.fin=0;
+      }
+      if (reAnotar(b,datos.fin || en,datos)) cambio=true;
+    }
+  }
+  if (cambio) guardarAlPintar(guardar);
+  return cambio;
+}
+// Se persiste en la misma escritura de estMarcar, nunca en un guardado aparte.
+function reCerrar(id,hecho,ms=Date.now()) {
+  const previo=reRegistro(id);
+  if (!reActiva() || (!previo && !hecho) || (hecho && previo?.fin)) return;
+  const r=estRutaDeBloque(id,true), b=r?.plan.find(x=>x.id===id);
+  if (!b || (!previo && !reElegible(r,b,today(),estSesFueraSet(r),true))) return;
+  reAnotar(b,ms,{fin:hecho?ms:0});
+}
+
 function estReservado(r,desde) {
   const fuera = estSesFueraSet(r);
   return (r.plan || []).reduce((n,b) => n + (estAcumulado(r,b,desde,fuera)
@@ -31969,6 +32286,8 @@ function estTemaHecho(r, temaId) {
 function estMarcar(id, hecho = true, { min, ej, nota, en, cantidad = 0, previas = [] } = {}) {
   const r = estRutaDeBloque(id, true); if (!r) return null;
   const sesion = r.plan.find(b=>b.id === id);
+  if (hecho && reAplica(id) && !reRegistro(id)?.inicio) return null;
+  if (hecho && r.hechos[id] && reRegistro(id)?.fin) return null;
   if (hecho && sesion?.preparada) {
     const p = sesion.preparada, a = spAvance(r,sesion);
     if (r.hechos[id] || !Number.isInteger(min) || min < 0 || !Number.isInteger(cantidad) || cantidad < 0 ||
@@ -31993,10 +32312,13 @@ function estMarcar(id, hecho = true, { min, ej, nota, en, cantidad = 0, previas 
     const t0 = antes ? +antes.en || 0 : 0; delete r.hechos[id];
     if (antes) { const D = r.deshechos && typeof r.deshechos === 'object' && !Array.isArray(r.deshechos) ? r.deshechos : (r.deshechos = {}); D[id] = Math.max(Date.now(), t0 + 1); const dk = Object.keys(D); if (dk.length > 400) for (const k of dk.sort((x, y) => D[x] - D[y]).slice(0, dk.length - 400)) delete D[k]; }
   }
+  reCerrar(id,hecho,hecho ? r.hechos[id].anotadoEn : Date.now());
   estTemaHecho(r, b.tema);
   if (b.preparada) spSincronizarPlan(r,r.cambiado = Math.max(Date.now(),r.cambiado+1));
   guardar();
-  const eb = estEnriquecer(r, b); if (antes) eb.anterior = antes; estAvisar('bloque', eb, !!hecho); return eb;
+  const eb = estEnriquecer(r, b); if (antes) eb.anterior = antes; estAvisar('bloque', eb, !!hecho);
+  rePintarAviso();
+  return eb;
 }
 function estMover(id, fecha, hora, min, opts = {}) {
   const r = estRutaDeBloque(id, true); if (!r) return null;
@@ -32004,9 +32326,11 @@ function estMover(id, fecha, hora, min, opts = {}) {
   if (b.compensacion || (!opts.deshacer && estVencido(r,b))) return estMoverCompensacion(r,b,fecha || b.d,hora ?? b.h);
   fecha = estF(fecha);
   if (b.preparada) return spGuardar(r,b,fecha || b.d,hora ?? b.h,min,null,opts.deshacer);
+  reAntesDeMover(r,b);
   if (fecha && fecha >= hoy && r.fecha && fecha < r.fecha) b.d = fecha;
   if (min > 0 && min <= 720) b.min=Math.round(min);
   if (hora !== undefined) { b.h = estH(hora); if (b.h) b.hFija = true; else delete b.hFija; }   // 2.17.1 (E)
+  reTrasMover(b);
   estOrdenarPlan(r); try { estSesRenum(r); } catch {} r.cambiado = Date.now(); guardar();   // 2.22.5 (R) · los números siguen el orden del plan
   const eb = estEnriquecer(r, b); estAvisar('bloque', eb, null); return eb;
 }
@@ -33082,6 +33406,7 @@ function euWirePend(cont, pintar) {
 function euEmpezar(id) {
   const E = EU(), b = E ? euBloqueDe(id) : null; if (!b) return;
   if (exBloqueConEjercicios(b, E.ruta(b.ruta))) { exModoExamen(id); return; }
+  if (!reArrancar(id)) return;
   closeSheet(); irA('enfoque'); startFocus(E.textoBloque(b), Math.max(5, Math.min(120, b.min || 25)), '', 0, 'estudio');
   if (ES.sesion) { ES.sesion.est = b.id; guardar(); euMinimosFoco(b.id); }   // queda en el registro local del teléfono junto con la sesión
 }
@@ -33098,6 +33423,7 @@ function euHechoDesde(cont, id, pintar) {
   box.querySelector('[data-si]').onclick = () => euMarcar(id, euNum(euPickLeer(box, 'ej-' + id, b.ej), b.ej, 0, 10000), pintar);
 }
 function euMarcar(id, ej, pintar) {
+  if (rePedirInicio(id)) return;
   if (!window.exCuantoNo && !exBloque(id)?.preparada && (estCompensacionInfo(id) || exBloque(id)?.compensacion))
     return exCompletar(id,{volver:()=>{closeSheet();pintar?.();}});
   if (exRegistrarPreparada(id, { ej, volver: () => { closeSheet(); pintar?.(); } })) return;
@@ -33362,8 +33688,9 @@ function spResumen(r,b) {
 function spControles(r,b,material=false) {
   if (!b?.preparada || r.archivada) return '';
   const id = esc(b.id), p = b.preparada;
-  return `<div class="sp-controles"><p class="meta">${esc(spResumen(r,b))}</p><div>
-    ${!r.hechos[b.id] ? `<button type="button" class="outline" data-sp-registrar="${id}">Registrar avance</button>
+  const iniciar=reAplica(b.id) && !reRegistro(b.id)?.inicio;
+  return `<div class="sp-controles"><p class="meta">${esc(spResumen(r,b))}</p>${reFila(b.id,material && iniciar)}<div>
+    ${!r.hechos[b.id] ? `<button type="button" class="outline" data-sp-registrar="${id}"${iniciar?' hidden':''}>${reRegistro(b.id)?.inicio?'Registrar avance o terminar':'Registrar avance'}</button>
     <button type="button" class="link" data-sp-editar="${id}">Editar o mover</button>` : '<strong class="green">Completada</strong>'}
     ${material && ES.revisionEstudio?.[p.curso] ? `<button type="button" class="link" data-sp-ver="${id}">Ver ejercicios</button>
       <button type="button" class="link" data-sp-teoria="${id}">Ver teoría</button>` : ''}
@@ -33428,6 +33755,7 @@ function spEditor(id) {
   };
 }
 function spRegistrar(id, {min, ej, volver, alGuardar} = {}) {
+  if (rePedirInicio(id)) return;
   const r = estRutaDeBloque(id), b = r?.plan.find(x=>x.id===id);
   if (!b?.preparada || r.hechos[id]) return;
   const p = b.preparada, a = spAvance(r,b);
@@ -34423,9 +34751,9 @@ function euBloqueSheet(id) {
     ${b.compensacion?`<p class="meta">Compensación del ${esc(euFL(b.compensacion.desde))} · ${esc(compCarga(b.compensacion))}</p>`:''}
     ${pendiente?compBoton(id,'primary wide'):b.compensacion && !b.hecho && !b.preparada?
       `<button type="button" class="outline wide" data-compensar="${esc(id)}">Editar compensación</button>`:''}
-    ${spControles(r,b,true)}
+    ${b.preparada ? spControles(r,b,true) : reFila(id,true)}
     ${progreso ? `<p class="meta">${progreso}</p>` : ''}
-    ${!b.hecho ? `<div class="actions stack" style="margin-top:6px"><button class="primary" id="eu-b-go" aria-label="Empezar acción: ${b.min} min de enfoque">Empezar acción</button>${b.preparada ? ''
+    ${!b.hecho ? `<div class="actions stack" style="margin-top:6px"><button class="primary" id="eu-b-go" aria-label="${reAplica(id) && exBloqueConEjercicios(b,r) ? 'Modo examen' : 'Empezar acción: '+b.min+' min de enfoque'}">${reAplica(id) && exBloqueConEjercicios(b,r) ? 'Modo examen' : 'Empezar acción'}</button>${b.preparada ? ''
       : protegida ? (b.d<=hoy?`<button type="button" class="outline" data-comp="${esc(b.id)}">Registrar lo estudiado</button>`:'')
       : `${b.ej ? euEjChips('eu-b-ej', b.ej, r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) : ''}<button class="outline" id="eu-b-ok" data-guarda>Marcar hecho</button>${r && r.terminada ? '' : `<button class="link" data-comp="${esc(b.id)}" style="min-height:44px">Completar</button>`}`}</div>`
       : `<p class="meta">${b.hechoInfo ? `${b.hechoInfo.min} min${b.hechoInfo.ej ? ` · ${esc(euEjT(b.hechoInfo.ej, r))}` : ''}${b.hechoInfo.nota ? ` · ${esc(b.hechoInfo.nota)}` : ''}` : ''}</p><div class="actions" style="margin-top:0"><button class="link" data-exq-abrir="${esc(b.id)}" style="min-height:44px">Cambiar lo estudiado</button><button class="link" id="eu-b-undo">Desmarcar</button></div>`}
@@ -34501,7 +34829,7 @@ function euHistSesiones() {
       const detalle = [tipo, (manual ? plan.get(x.preparadaId) : b)?.preparada?.titulo || temas.get(manual ? x.tema : b?.tema), r.terminada ? 'Terminada' : r.archivada ? 'Archivada' : ''].filter(Boolean).join(' · ');
       filtros.set(r.id, nombre);
       const prevista = (manual ? plan.get(x.preparadaId) : b)?.d;
-      const horas = [prevista && prevista!==d && 'Prevista para el '+prevista,
+      const horas = [!manual && reResumenTexto(reRegistro(id)),prevista && prevista!==d && 'Prevista para el '+prevista,
         x.anotadoEn ? 'Anotada · '+regHoraTexto(x.anotadoEn,x.desfase) :
           x.en ? (manual?'Anotada':'Finalizada')+' · '+regHoraTexto(x.en) : '',
         x.editadoEn && 'Corregida · '+regHoraTexto(x.editadoEn,x.desfaseEdicion)].filter(Boolean);
@@ -34867,6 +35195,7 @@ function exTempMinDe(ref) {
 // Una sesión preparada se confirma con los datos reales. Congela solo su reloj
 // y consúmelo al guardar, también si se anotó un parcial. Al cancelar se puede reanudar.
 function exRegistrarPreparada(id, o = {}) {
+  if (rePedirInicio(id)) return true;
   const b = exBloque(id);
   if (!b?.preparada || b.hecho) return false;
   if (!window.est.jornadaPermitida(id)) return true;
@@ -34997,6 +35326,7 @@ function exModoExamen(id, opciones = {}) {
     form.onsubmit = e => {
       e.preventDefault();
       if (!form.reportValidity() || (auth?.uid || '') !== uid) return;
+      if (!reArrancar(id)) return;
       const limite = $('#ex-limite').valueAsNumber * 60000;
       const nuevo = { total:$('#ex-total').valueAsNumber, limite, vistos:0, resueltos:0, usado:0, fin:Date.now()+limite, terminado:false };
       if (leer() || guardarIntento(nuevo)) exModoExamen(id, opciones);
@@ -35076,6 +35406,7 @@ function euHistValoresValidos(body) {
   return true;
 }
 function exCompletar(id, o = {}) {
+  if (!o.historial && rePedirInicio(id)) return;
   const E = window.est, uid = uidLocal;
   const buscar = () => {
     if (!o.historial) return (typeof euBloqueDe === 'function' ? euBloqueDe(id) : null) || exBloque(id);
@@ -35089,7 +35420,7 @@ function exCompletar(id, o = {}) {
   if (!b.hecho && exRegistrarPreparada(id, { volver: o.volver })) return;
   if (!b.hecho && !E.jornadaPermitida(id)) return;
   let ejOn = false; try { ejOn = !!(r && (r.metaTipo === 'ej' || r.minEjSesion || E.ejOn(r) || +r.config.ejDia > 0)) || +b.ej > 0 || !!(b.hechoInfo && +b.hechoInfo.ej > 0); } catch {}
-  const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null, min = hi && b.preparada ? hi.min : Math.max(1, Math.round(+(hi ? hi.min : 0) || +b.min || 25)), ej = Math.max(0, Math.round(+(hi ? hi.ej : r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) || 0)), nota = hi ? String(hi.nota || '') : '';
+  const hi = b.hecho && b.hechoInfo ? b.hechoInfo : null, min = hi && b.preparada ? hi.min : Math.max(1, Math.round(+(hi ? hi.min : o.min) || +b.min || 25)), ej = Math.max(0, Math.round(+(hi ? hi.ej : r && (r.minEjSesion || E.ejOn(r)) ? 0 : b.ej) || 0)), nota = hi ? String(hi.nota || '') : '';
   let ses = ''; try { ses = E.sesTexto(b) || ''; } catch {}
   const cuando = o.historial ? euHistFecha(estDiaRegistro(r, hi, id)) : euCuando(b.d);
   const requerida=(!hi && estCompensacionInfo(id)) || (!b.preparada && b.compensacion);
@@ -35212,7 +35543,7 @@ function exSesDe(dias) {
 const exSesTxt = o => o.n ? `${fmtMin(o.min)} en ${o.n} ${o.n === 1 ? 'sesión anotada' : 'sesiones anotadas'}${o.ej ? `, ${exCantidadTotal(o.ej)}` : ''}` : '';
 // «Empezar» de un ítem de estudio: sesión de enfoque de tipo estudio; al terminar completa (o casi), el bloque queda hecho.
 function exEmpezar(it) {
-  if (!window.est.jornadaPermitida(it.ref)) return;
+  if (!window.est.jornadaPermitida(it.ref) || !reArrancar(it.ref)) return;
   const min = Math.max(5, Math.min(120, +it.min || 25));
   startFocus(it.t, min, '', 0, 'estudio');
   if (ES.sesion) { ES.sesion.est = it.ref; guardar(); euMinimosFoco(it.ref); }
@@ -35394,7 +35725,7 @@ function exAhora() {
 function exFocoFin(s, mins, completa) {
   if (!s || s.tipo !== 'estudio' || typeof s.est !== 'string' || !s.est || !exOk()) return null;
   const b = exBloque(s.est) || exSucesor(s);   // 2.14.1 (X) · replanificado durante la sesión: su sucesor
-  if (b?.preparada) return { b, marcado: b.hecho, mins };
+  if (b?.preparada || (b && reAplica(b.id))) return { b, marcado: b.hecho, mins };
   if (!b || b.hecho) return null;
   if (completa || mins >= b.min * 0.8) { const marcado = !!window.est.marcar(b.id, true, { min: Math.max(1, Math.round(mins)) }); return { b, marcado, mins }; }
   return { b, marcado: false, mins };
@@ -43242,8 +43573,8 @@ function xpTardeItems() {
   try { agCadena(A); } catch {}   // 2.20.2 · un encadenado vence una hora después de su hora efectiva (la del previo + su duración)
   let cadM = new Map(); try { cadM = agCadenaMapa(A); } catch {}
   const ahora = nowMin();
-  const vence = it => new Date(`${t}T${it.h}:00`).getTime() + XP_TARDE_MIN * 60000;
-  return A.items.filter(it => { if (!it || !it.h || ['evento', 'bt', 'examen', 'sueno'].includes(it.tipo) || !/^\d\d:\d\d$/.test(it.h) || toMin(it.h) + XP_TARDE_MIN > ahora) return false;
+  const vence = it => new Date(`${t}T${it.h}:00`).getTime() + (XP_TARDE_MIN + (it.tipo==='estudio' && reAplica(it.ref) ? agMinDe(it) : 0)) * 60000;
+  return A.items.filter(it => { if (!it || !it.h || ['evento', 'bt', 'examen', 'sueno'].includes(it.tipo) || !/^\d\d:\d\d$/.test(it.h) || toMin(it.h) + XP_TARDE_MIN > ahora || (it.tipo==='estudio' && Date.now()<vence(it))) return false;
     if (it.tipo === 'ini' || (it.tipo === 'libre' && it.extraIni)) return false;   // 2.21.9 (I) · las iniciativas son opcionales: no restan
     if (String(it.id || '').startsWith('auto:') && +it.alta > 0 && +it.alta >= vence(it)) return false;
     if (it.tipo === 'tarea') { const x = (HT().tareas?.items || []).find(y => y && y.id === it.ref); if (x && x.est && typeof x.est === 'object' && x.est.examen) return false; }   // 2.21.6 (C)
@@ -50454,6 +50785,8 @@ function tempEmpezar(it0, min, pomodoro = false) {
   const it = agPorId(it0?.id) || it0; if (!it) return;
   if (agHecho(it)) { toast('Ya está hecho.'); return; }
   if (ES.sesion) { toast('Ya hay una sesión de enfoque en marcha.'); return; }
+  if (it.tipo!=='estudio' && reEsperarOcio(it.t)) return;
+  if (it.tipo==='estudio' && !reArrancar(it.ref)) return;
   tempPreparar();   // 2.21.9 (T)
   const m = Math.max(1, Math.min(720, Math.round(+min || agMinDe(it)))), prev = tempAct(), ahora = Date.now();
   ES.temp = { id: it.id, d: today(), t: it.t, tipo: it.tipo || '', ref: it.ref || '', esp: it.esp || '', h: it.h || '', min: m, ext: 0, ini: ahora, fin: ahora + m * 60000 };   // 2.21 (H) · tipo y ref
@@ -50572,7 +50905,9 @@ function tempTick() {
       tempFinAviso(T, { tarde: Date.now() - T.fin > 60000 });
       ES.temp = null;
       tempParo('fin');
-      if (!exRegistrarPreparada(T.ref, { min: tempTrabajoMin(T, 0) })) {
+      if (reAplica(T.ref) && !exBloque(T.ref)?.preparada) {
+        exCompletar(T.ref,{min:tempTrabajoMin(T,0)});
+      } else if (!exRegistrarPreparada(T.ref, { min: tempTrabajoMin(T, 0) })) {
         exTempMinPoner(T);
         if (it) agMarcarAviso(it, true);
         else if (exBloque(T.ref) && !exBloque(T.ref).hecho) window.est.marcar(T.ref, true, { en: +T.fin, min: tempTrabajoMin(T) });
@@ -57492,7 +57827,11 @@ euBloqueSheet = (f => function (id) {
     if (b && !b.hecho && erVivaR(r) && go) {
       const x = erInfo(r, id), et = erEtq(x), run = erRun();
       go.insertAdjacentHTML('beforebegin', run && run.id === id ? `<p class="meta er-on">${esc(erMay(erRunEt(run)))} ${+run.pausa > 0 ? 'en pausa' : 'en marcha'}: <b data-er-clock>${fmtClock(erResta(run) / 1000)}</b></p>` : x ? `<button type="button" class="primary er-go" data-er-go="${esc(id)}" style="width:100%">${exBloqueConEjercicios(b, r) ? 'Modo examen' : 'Ejecutar ' + esc(et)}</button>` : '');
-      if (!(run && run.id === id) && x) go.className = 'outline';
+      if (!(run && run.id === id) && x) {
+        // Ejecutar y Empezar abren el mismo examen. Ofrecer un solo acceso.
+        if (reAplica(id) && exBloqueConEjercicios(b,r)) go.remove();
+        else go.className = 'outline';
+      }
     }
   } catch (e) { console.warn('Ejecutar bloque', e); }
   return v;
@@ -57543,6 +57882,7 @@ function erEjecutar(id) {
 }
 // o.callado: sin aviso (lo da quien llama). Lo que corría en la Agenda se quita y el Temporizador queda en pausa, como entre ellos.
 function erArrancar(r, b, et, o = {}) {
+  if (!reArrancar(b.id)) return;
   try { tempPreparar(); } catch {}
   let prevT = null, cedio = false;
   try { const T = tempAct(); if (T) { prevT = JSON.parse(JSON.stringify(T)); ES.temp = null; guardar(); tempParo(); try { tempRepintar(); } catch {} } } catch {}
@@ -57616,6 +57956,7 @@ function erCompletar(run, mins, o = {}) {
       exRegistrarPreparada(b.id, { min: Math.round(erLlevaMin(run)) });
       return null;
     }
+    if (reAplica(b.id)) { erPintar(); exCompletar(b.id, {min:mins}); return null; }
     mins = Math.max(1, Math.min(1440, Math.round(+mins || +run.min || 25)));
     // Con meta de ejercicios, la pregunta de siempre («¿Cuánto estudiaste?») sale para anotar los ejercicios reales; sin ella, no hace falta.
     let preg = false; try { preg = !!E.ejOn?.(r); } catch {}
