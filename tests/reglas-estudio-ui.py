@@ -88,6 +88,63 @@ def probar(browser, ancho, sincronizar=False):
     aviso = p.locator('#est-aviso')
     expect(aviso).to_be_visible()
     expect(aviso).to_contain_text('1 pendiente')
+    paso = aviso.locator('strong')
+    expect(paso).to_be_empty()
+    if not sincronizar:
+        p.evaluate("""() => {
+            state.habits.push({id:'inicio',nombre:'Rutina de prueba',rutina:true,creado:today()},
+              ...['a','b'].map(id=>({id,nombre:'Paso '+id,modo:'check',padre:'inicio',meta:1,
+                dias:[0,1,2,3,4,5,6],creado:today(),horas:[],beneficios:[],contras:[]})));
+            state.enfoque.recordatorioEstudio={rutina:'inicio',mod:Date.now(),
+              antes:'Tras mi rutina voy a la biblioteca.',despues:'Ahora voy a la biblioteca.'};
+            save(); renderAll();
+        }""")
+        expect(paso).to_have_text('Tras mi rutina voy a la biblioteca.')
+        p.evaluate("setMark(state.habits.find(h=>h.id==='a'),'full')")
+        expect(paso).to_have_text('Tras mi rutina voy a la biblioteca.')
+        p.evaluate("setMark(state.habits.find(h=>h.id==='b'),'full')")
+        expect(paso).to_have_text('Ahora voy a la biblioteca.')
+        assert 'Ahora voy a la biblioteca.' in p.evaluate("hbRutinaCele(state.habits.find(h=>h.id==='b'))")
+        p.reload()
+        expect(paso).to_have_text('Ahora voy a la biblioteca.')
+        p.evaluate("setMark(state.habits.find(h=>h.id==='a'),'')")
+        expect(paso).to_have_text('Tras mi rutina voy a la biblioteca.')
+        p.evaluate("setMark(state.habits.find(h=>h.id==='a'),'full')")
+        comprobar()
+        p.evaluate("""() => {
+            const mod=Date.now();
+            state.enfoque.recordatorioEstudio.preferido='a';
+            state.enfoque.lugaresActividad={sitios:{
+                a:{t:'Biblioteca',mod},b:{t:'Aula de lectura',condicion:'Solo con reserva',
+                confirmar:'Ya reservé',antes:'Estudiaré en el aula.',despues:'Ahora voy al aula.',mod}
+            },usos:{}};
+            save();renderAll();
+        }""")
+        aviso.locator('button').click()
+        lugar = hoja.locator('[data-lg]')
+        expect(lugar.locator('summary')).to_contain_text('Biblioteca')
+        lugar.locator('summary').click()
+        lugar.locator('[data-lg-op=b]').click()
+        expect(lugar).to_contain_text('Solo con reserva')
+        expect(paso).to_have_text('Ahora voy a la biblioteca.')
+        lugar.locator('[data-lg-volver]').click()
+        lugar.locator('[data-lg-op=b]').click()
+        lugar.locator('[data-lg-confirmado]').click()
+        expect(lugar.locator('summary')).to_contain_text('Aula de lectura')
+        expect(paso).to_have_text('Ahora voy al aula.')
+        expect(hoja.locator('[data-lg-aviso]')).to_contain_text('Ahora voy al aula.')
+        comprobar()
+        p.reload()
+        expect(paso).to_have_text('Ahora voy al aula.')
+        p.evaluate('id=>est.ui.bloqueSheet(est.ruta(id).plan[1].id)',ruta)
+        expect(lugar.locator('summary')).to_contain_text('Biblioteca')
+        p.evaluate('pruebaReglas.cerrar()')
+        abrir()
+        lugar.locator('summary').click()
+        lugar.locator('[data-lg-op=""]').click()
+        expect(paso).to_have_text('Ahora voy a la biblioteca.')
+        p.evaluate('pruebaReglas.cerrar()')
+        comprobar()
     expect(aviso).to_contain_text('podemos salir bien y seguir con el grupo')
     expect(aviso).to_contain_text('riesgo de reprobar')
     assert aviso.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1')
@@ -144,6 +201,7 @@ def probar(browser, ancho, sincronizar=False):
     abrir()
     expect(hoja.get_by_role('button', name='Modo examen', exact=True)).to_have_count(1)
     hoja.locator('[data-re-iniciar]').click()
+    expect(paso).to_have_text('Tras mi rutina voy a la biblioteca.')
     assert p.evaluate("""id => Object.values(state.enfoque.seguimiento?.registros || {})
         .filter(x=>x.estado==='curso' && x.clave==='estudio:'+id).length""", bloque)==1
     comprobar(inicio)
@@ -179,6 +237,7 @@ def probar(browser, ancho, sincronizar=False):
     comprobar(inicio, fin, corte)
     assert p.evaluate('xpSumaDia(state.enfoque.xpLog?.[today()],"estudio")') == xp
     expect(aviso).to_contain_text('Ocio disponible')
+    expect(paso).to_be_empty()
     p.evaluate('pruebaReglas.jugar()')
     assert p.evaluate("pruebaReglas.activa()==='Jugar FIFA'")
     assert not errores, errores
